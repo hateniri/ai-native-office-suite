@@ -1,37 +1,22 @@
-use super::{Revival, invalid, text, write_file};
-use crate::{BlockView, Change, Id, Op, Replica, Store, YrsStore};
+use super::{
+    Revival, invalid, load_with_ids, rich, text,
+    tree::{self, Tree},
+    write_file,
+};
+use crate::{Change, Op, Replica, Store, YrsStore};
 use office_core::{
-    Block, BlockKind, DocFile, Document, Inline, InlineKind, InlineValue, KnownBlock, SaveMode,
-    load, operations::block_text, save, snapshot::digest,
+    Block, BlockKind, DocFile, Document, SaveMode, operations::block_text, save, snapshot::digest,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs, io,
-    path::Path,
-};
+use std::{collections::BTreeSet, fs, io, path::Path};
 
 const BASE: &str = "import/jmd";
 const MAGIC: &[u8] = b"office-yrs/1\n";
 
 pub(super) fn document(bytes: &[u8]) -> io::Result<DocFile> {
-    match load(bytes).map_err(io::Error::other)? {
+    match load_with_ids(bytes)? {
         Document::Doc(doc) => Ok(doc),
         _ => Err(invalid("expected a JMD document")),
     }
-}
-
-fn plain(block: &KnownBlock) -> bool {
-    matches!(block.kind, BlockKind::Heading | BlockKind::Paragraph)
-        && block.content.iter().all(|i| {
-            i.extra.is_empty()
-                && match &i.kind {
-                    InlineKind::Known(InlineValue::Text { marks, .. }) => marks.is_empty(),
-                    InlineKind::Known(InlineValue::Link { href, content }) => {
-                        href.is_empty() && content.is_empty()
-                    }
-                    _ => false,
-                }
-        })
 }
 
 fn mutable_attr(key: &str) -> bool {
@@ -44,7 +29,7 @@ fn mutable_attr(key: &str) -> bool {
 
 pub struct JmdSession {
     replica: Replica<YrsStore>,
-    base: DocFile,
+    base: Tree,
 }
 
 impl JmdSession {
@@ -88,17 +73,25 @@ impl JmdSession {
             }
             after = Some(id);
         }
+        let base = replica.store.field(BASE).unwrap();
+        replica
+            .store
+            .apply_bytes(&tree::overlay(&document(base.as_bytes())?))?;
         Ok(replica.save())
     }
 
     pub fn join(actor: u8, state: &[u8]) -> io::Result<Self> {
-        let replica = Replica::join(actor, state)?;
+        let mut replica = Replica::join(actor, state)?;
         let baseline = replica
             .store
             .field(BASE)
             .ok_or_else(|| invalid("missing imported JMD"))?;
+        let doc = document(baseline.as_bytes())?;
+        if replica.store.field(tree::STRUCTURE).is_none() {
+            replica.store.apply_bytes(&tree::overlay(&doc))?;
+        }
         Ok(Self {
-            base: document(baseline.as_bytes())?,
+            base: Tree::from_doc(doc),
             replica,
         })
     }
@@ -109,20 +102,18 @@ impl JmdSession {
 
     pub fn edit(&mut self, op: &Op) -> io::Result<Vec<u8>> {
         let id = op.id();
+        let parent = self.base.parent(id);
+        let ancestors: Vec<_> = self.base.ancestors(id).collect();
+        let original = self.base.original(id);
         if let Op::Insert { .. } = op {
-            fn contains(blocks: &[Block], id: Id) -> bool {
-                blocks
-                    .iter()
-                    .any(|b| b.id() == Some(id) || contains(b.children(), id))
-            }
             if self.base.header.id == id
-                || contains(&self.base.blocks, id)
+                || original.is_some()
                 || self.replica.store.order().iter().any(|p| p.id == id)
             {
-                return Err(invalid("insert requires a fresh block ID"));
+                return Err(invalid("insert requires a fresh document-wide block ID"));
             }
-        } else if !self.replica.visible(id) {
-            return Err(invalid("target is not a visible top-level block"));
+        } else if !self.replica.visible(id) || ancestors.iter().any(|&p| !self.replica.visible(p)) {
+            return Err(invalid("target or its parent is not visible"));
         }
         if let Op::Insert {
             after: Some(anchor),
@@ -132,59 +123,93 @@ impl JmdSession {
             after: Some(anchor),
             ..
         } = op
-            && (*anchor == id || !self.replica.visible(*anchor))
+            && (*anchor == id
+                || self.base.parent(*anchor) != parent
+                || !self.replica.visible(*anchor))
         {
-            return Err(invalid("invalid placement anchor"));
+            return Err(invalid("placement requires a visible sibling anchor"));
         }
-        let original = self.base.blocks.iter().find(|b| b.id() == Some(id));
-        match op {
+        let in_table = ancestors.iter().any(|&p| {
+            matches!(self.base.original(p),
+            Some(Block::Known(b)) if b.kind == BlockKind::Table)
+        });
+        if in_table || (parent.is_some() && matches!(op, Op::Delete { .. })) {
+            return Err(invalid(
+                "nested deletion and editing Markdown table structure are outside this trial",
+            ));
+        }
+        let mut runs = Vec::new();
+        let decorated = matches!(original, Some(Block::Known(b)) if rich::rich(b));
+        let (mut change, at) = match op {
             Op::Splice {
                 at,
                 delete,
-                text: insert,
+                text: input,
                 ..
             } => {
-                if original.is_some_and(|b| !matches!(b, Block::Known(b) if plain(b))) {
-                    return Err(invalid(
-                        "text editing requires a plain heading or paragraph",
-                    ));
+                if original.is_some_and(|b| !matches!(b, Block::Known(b) if rich::editable_kind(b)))
+                {
+                    return Err(invalid("text editing requires a heading or paragraph"));
                 }
-                let edit = text::splice(id, &self.replica.store.text(id), *at, *delete, insert)?;
-                return Ok(self.replica.apply(&edit));
+                if let Some(Block::Known(b)) = original
+                    && decorated
+                {
+                    runs = rich::splice(b, &self.replica.store, *at, *delete, input)?;
+                    self.replica.mutation(id, false)
+                } else {
+                    self.replica.prepare(&text::splice(
+                        id,
+                        &self.replica.store.text(id),
+                        *at,
+                        *delete,
+                        input,
+                    )?)
+                }
             }
             Op::Insert {
                 after, text: value, ..
-            } => {
-                let edit = Op::Insert {
-                    id,
-                    after: *after,
-                    text: text::normalized(value)?,
-                };
-                return Ok(self.replica.apply(&edit));
-            }
+            } => self.replica.prepare(&Op::Insert {
+                id,
+                after: *after,
+                text: text::normalized(value)?,
+            }),
             Op::SetAttr { key, value, .. } => {
                 let key = text::normalized(key)?;
                 if !mutable_attr(&key)
                     || original.is_some_and(|b| {
                         !matches!(b, Block::Known(b)
-                    if matches!(b.kind, BlockKind::Heading | BlockKind::Paragraph)
-                       && b.attrs.get(&key).is_none_or(|v| v.is_string()))
+                    if rich::editable_kind(b) && b.attrs.get(&key).is_none_or(|v| v.is_string()))
                     })
                 {
                     return Err(invalid(
                         "attribute is structural or belongs to an opaque block",
                     ));
                 }
-                let edit = Op::SetAttr {
+                self.replica.prepare(&Op::SetAttr {
                     id,
                     key,
                     value: text::normalized(value)?,
-                };
-                return Ok(self.replica.apply(&edit));
+                })
             }
-            _ => {}
+            Op::Move { .. } | Op::Delete { .. } => self.replica.prepare(op),
+        };
+        for ancestor in ancestors {
+            self.replica.record_life(&mut change, ancestor, &at, false);
         }
-        Ok(self.replica.apply(op))
+        if parent.is_some() || decorated {
+            // Try the exact update on a private replica. CommonMark can otherwise
+            // reinterpret delimiter whitespace or a new sibling arrangement.
+            let mut probe = Self {
+                base: self.base.clone(),
+                replica: Replica::join(self.actor(), &self.state())?,
+            };
+            let frame = probe.replica.store.commit_texts(change, runs);
+            probe.snapshot()?;
+            self.receive(&frame)?;
+            Ok(frame)
+        } else {
+            Ok(self.replica.store.commit(change))
+        }
     }
 
     pub fn receive(&mut self, frame: &[u8]) -> io::Result<()> {
@@ -203,49 +228,27 @@ impl JmdSession {
         self.replica.notifications()
     }
 
-    fn project(&self) -> DocFile {
-        let original: BTreeMap<_, _> = self
-            .base
-            .blocks
-            .iter()
-            .map(|b| (b.id().unwrap(), b))
-            .collect();
-        let blocks = self
-            .replica
-            .view()
-            .blocks
-            .into_iter()
-            .map(|BlockView { id, text, attrs }| {
-                let mut block = original.get(&id).map_or_else(
-                    || Block::Known(KnownBlock::new(id, BlockKind::Paragraph)),
-                    |b| (*b).clone(),
-                );
-                if let Block::Known(b) = &mut block {
-                    if original.get(&id).is_none_or(|src| block_text(src) != text) {
-                        b.content = vec![if text.is_empty() {
-                            Inline::new(InlineValue::Link {
-                                href: String::new(),
-                                content: vec![],
-                            })
-                        } else {
-                            Inline::text(text)
-                        }];
-                    }
-                    b.attrs
-                        .extend(attrs.into_iter().map(|(k, v)| (k, v.into())));
-                }
-                block
-            })
-            .collect();
-        DocFile {
-            header: self.base.header.clone(),
-            blocks,
-            warnings: vec![],
-        }
-    }
-
     pub fn snapshot(&self) -> io::Result<Vec<u8>> {
-        save(&Document::Doc(self.project()), SaveMode::SingleText).map_err(io::Error::other)
+        self.replica.check_births()?;
+        let mut intended = self.base.project(&self.replica);
+        let bytes = save(&Document::Doc(intended.clone()), SaveMode::SingleText)
+            .map_err(io::Error::other)?;
+        let mut parsed = document(&bytes)?;
+        if save(&Document::Doc(parsed.clone()), SaveMode::SingleText).map_err(io::Error::other)?
+            != bytes
+        {
+            return Err(invalid("saved JMD is not stable on reserialization"));
+        }
+        // Markdown escapes can split an otherwise identical text run into
+        // several parser events. Compare all marks, text and semantic atoms.
+        rich::coalesce_blocks(&mut parsed.blocks);
+        rich::coalesce_blocks(&mut intended.blocks);
+        if parsed != intended {
+            return Err(invalid(
+                "JMD cannot represent these inline marks or block boundaries losslessly",
+            ));
+        }
+        Ok(bytes)
     }
 
     pub fn save_jmd(&self, path: &Path) -> io::Result<()> {

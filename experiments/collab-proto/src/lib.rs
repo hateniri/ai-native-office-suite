@@ -22,6 +22,19 @@ pub struct Change {
     pub text: Option<TextChange>,
 }
 
+impl Change {
+    fn attribute(&mut self, id: Id, key: &str, value: String, at: &Stamp) {
+        let attr = Attribute {
+            at: at.clone(),
+            value,
+        };
+        self.fields.push((
+            format!("attr/{id}/{}/{}/{key}", at.actor, at.sequence()),
+            serde_json::to_string(&attr).unwrap(),
+        ));
+    }
+}
+
 pub enum TextChange {
     Create(String),
     Splice {
@@ -104,6 +117,27 @@ impl<S: Store> Replica<S> {
     }
 
     pub fn apply(&mut self, op: &Op) -> Vec<u8> {
+        let (change, _) = self.prepare(op);
+        self.store.commit(change)
+    }
+
+    fn record_life(&self, change: &mut Change, id: Id, at: &Stamp, deleted: bool) {
+        let life = serde_json::to_string(&Life {
+            at: at.clone(),
+            deleted,
+        })
+        .unwrap();
+        change
+            .fields
+            .push((format!("life/{id}/{}", at.actor), life.clone()));
+        if self.trial == Trial::Integration {
+            change
+                .fields
+                .push((format!("event/{id}/{}/{}", at.actor, at.sequence()), life));
+        }
+    }
+
+    fn mutation(&self, id: Id, deleted: bool) -> (Change, Stamp) {
         let actor = self.actor;
         // A peer can receive B's edit to an unrelated block before A's
         // original update. Carry everything B observed, including A's clock.
@@ -119,50 +153,37 @@ impl<S: Store> Replica<S> {
         }
         clock[actor as usize] += 1;
         let at = Stamp { actor, clock };
-        let id = op.id();
-        let life = Life {
-            at: at.clone(),
-            deleted: matches!(op, Op::Delete { .. }),
-        };
         let mut change = Change {
             id,
-            fields: vec![
-                (
-                    format!("clock/{actor}"),
-                    serde_json::to_string(&at.clock).unwrap(),
-                ),
-                (
-                    format!("life/{id}/{actor}"),
-                    serde_json::to_string(&life).unwrap(),
-                ),
-            ],
+            fields: vec![(
+                format!("clock/{actor}"),
+                serde_json::to_string(&at.clock).unwrap(),
+            )],
             placement: None,
             text: None,
         };
-        if self.trial == Trial::Integration {
-            // An inbox must survive a subsequent edit that replaces the live frontier.
-            change.fields.push((
-                format!("event/{id}/{actor}/{}", at.sequence()),
-                serde_json::to_string(&life).unwrap(),
-            ));
-        }
+        self.record_life(&mut change, id, &at, deleted);
+        (change, at)
+    }
+
+    fn prepare(&self, op: &Op) -> (Change, Stamp) {
+        let id = op.id();
+        let (mut change, at) = self.mutation(id, matches!(op, Op::Delete { .. }));
         if let Op::Insert { after, .. } | Op::Move { after, .. } = op {
             assert_ne!(*after, Some(id), "a block cannot be its own anchor");
             let index = after.map_or(0, |anchor| positions(&self.store.order())[&anchor] + 1);
             change.placement = Some((index, Placement { id, at: at.clone() }));
         }
+        if self.actor != 0 && self.trial == Trial::Integration && matches!(op, Op::Insert { .. }) {
+            change.fields.push((
+                format!("birth/{id}/{}/{}", at.actor, at.sequence()),
+                String::new(),
+            ));
+        }
         match op {
             Op::Insert { text, .. } => change.text = Some(TextChange::Create(text.clone())),
             Op::SetAttr { key, value, .. } => {
-                let attr = Attribute {
-                    at: at.clone(),
-                    value: value.clone(),
-                };
-                // The actor and sequence make every attribute version immutable.
-                change.fields.push((
-                    format!("attr/{id}/{actor}/{}/{key}", at.sequence()),
-                    serde_json::to_string(&attr).unwrap(),
-                ));
+                change.attribute(id, key, value.clone(), &at);
             }
             Op::Splice {
                 at: offset,
@@ -189,7 +210,7 @@ impl<S: Store> Replica<S> {
             }
             Op::Move { .. } | Op::Delete { .. } => {}
         }
-        self.store.commit(change)
+        (change, at)
     }
 
     pub fn view(&self) -> View {

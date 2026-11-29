@@ -76,12 +76,38 @@ impl Store for YrsStore {
     }
 
     fn commit(&mut self, change: Change) -> Vec<u8> {
-        let text = change.text.map(|edit| {
-            (
-                self.doc.get_or_insert_text(format!("text/{}", change.id)),
-                edit,
-            )
-        });
+        self.commit_texts(change, Vec::new())
+    }
+
+    fn receive(&mut self, update: &[u8]) {
+        self.apply_bytes(update).unwrap();
+    }
+
+    fn save(&mut self) -> Vec<u8> {
+        self.doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    }
+}
+
+impl YrsStore {
+    pub(crate) fn named_text(&self, name: &str) -> String {
+        let text = self.doc.get_or_insert_text(name.to_owned());
+        text.get_string(&self.doc.transact())
+    }
+
+    pub(crate) fn commit_texts(
+        &mut self,
+        change: Change,
+        mut edits: Vec<(String, TextChange)>,
+    ) -> Vec<u8> {
+        if let Some(edit) = change.text {
+            edits.push((format!("text/{}", change.id), edit));
+        }
+        let texts: Vec<_> = edits
+            .into_iter()
+            .map(|(name, edit)| (self.doc.get_or_insert_text(name), edit))
+            .collect();
         let mut txn = self.doc.transact_mut();
         for (key, value) in change.fields {
             self.fields.insert(&mut txn, key, value);
@@ -90,7 +116,7 @@ impl Store for YrsStore {
             self.order
                 .insert(&mut txn, index as u32, serde_json::to_string(&p).unwrap());
         }
-        if let Some((target, edit)) = text {
+        for (target, edit) in texts {
             match edit {
                 TextChange::Create(s) => target.insert(&mut txn, 0, &s),
                 TextChange::Splice {
@@ -108,15 +134,5 @@ impl Store for YrsStore {
             }
         }
         txn.encode_update_v1()
-    }
-
-    fn receive(&mut self, update: &[u8]) {
-        self.apply_bytes(update).unwrap();
-    }
-
-    fn save(&mut self) -> Vec<u8> {
-        self.doc
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default())
     }
 }

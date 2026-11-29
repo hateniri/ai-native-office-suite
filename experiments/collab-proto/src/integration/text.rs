@@ -16,7 +16,7 @@ pub(super) fn normalized(input: &str) -> io::Result<String> {
 /// caller sees the NFC text saved by office-core. Cut only between native
 /// characters. Replacing a whole cluster to simulate an internal cut would
 /// duplicate its original characters under concurrent insertions.
-fn boundary(raw: &str, offset: usize) -> io::Result<usize> {
+pub(super) fn boundary(raw: &str, offset: usize) -> io::Result<usize> {
     let (mut native, mut visible) = (0, 0);
     for cluster in raw.graphemes(true) {
         if visible == offset {

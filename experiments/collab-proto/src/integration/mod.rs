@@ -1,9 +1,12 @@
 //! Yrs-only integration trial. Actor 0 imports the document once, then each
 //! editor uses their own stable slot in updates and on disk.
 mod cells;
+mod columns;
 mod jmd;
 pub mod measure;
+mod rich;
 mod text;
+mod tree;
 
 pub use cells::{CellState, SheetTrial};
 pub use jmd::JmdSession;
@@ -23,6 +26,17 @@ fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 
+fn load_with_ids(bytes: &[u8]) -> io::Result<office_core::Document> {
+    let doc = office_core::load(bytes).map_err(io::Error::other)?;
+    if let Some(issue) = office_core::validate(&doc)
+        .into_iter()
+        .find(|i| matches!(i.code, "duplicate_id" | "invalid_id"))
+    {
+        return Err(invalid(format!("{} at {}", issue.code, issue.location)));
+    }
+    Ok(doc)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Revival {
     pub recipient: u8,
@@ -31,6 +45,17 @@ pub struct Revival {
 }
 
 impl Replica<YrsStore> {
+    fn check_births(&self) -> io::Result<()> {
+        let mut ids = BTreeSet::new();
+        for (key, _) in self.store.fields() {
+            if let Some(birth) = key.strip_prefix("birth/")
+                && !ids.insert(birth.split('/').next().unwrap().to_owned())
+            {
+                return Err(invalid("two offline insertions used the same ULID"));
+            }
+        }
+        Ok(())
+    }
     fn importer() -> Self {
         Self {
             actor: 0,
