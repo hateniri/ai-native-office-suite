@@ -139,9 +139,9 @@ pub(crate) struct Pdf {
 }
 
 impl Pdf {
-    pub fn new(title: &str, format: &str) -> Result<Self> {
+    pub fn new(title: &str, subject: &str) -> Result<Self> {
         let title = CString::new(title)?;
-        let subject = CString::new(format)?;
+        let subject = CString::new(subject)?;
         let mut bytes = Box::new(Vec::<u8>::new());
         unsafe {
             let surface = cairo_pdf_surface_create_for_stream(

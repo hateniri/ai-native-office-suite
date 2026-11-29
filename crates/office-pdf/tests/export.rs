@@ -368,3 +368,40 @@ fn output_aliases_are_rejected_before_writing() {
         assert_eq!(fs::read(alias).unwrap(), REPORT.as_bytes());
     }
 }
+
+#[test]
+fn archive_embeds_source_identity_output_intent_and_searchable_japanese() {
+    let doc = office_core::load(REPORT.as_bytes()).unwrap();
+    let finalized_id = office_core::Id::generate().unwrap();
+    let hash = "sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110";
+    let (bytes, count) = office_pdf::render_archive(
+        &doc,
+        &office_pdf::ArchiveSource {
+            revision: 3,
+            content_hash: hash,
+            finalized_id,
+            finalized_at: "2026-11-29T16:00:00Z",
+        },
+    )
+    .unwrap();
+    let raw = String::from_utf8_lossy(&bytes);
+    for marker in [
+        "/OutputIntents",
+        "/DestOutputProfile",
+        "/FontFile",
+        "/ToUnicode",
+        "pdfaid:part",
+        "pdfaid:conformance",
+        hash,
+        "revision=3",
+        &finalized_id.to_string(),
+    ] {
+        assert!(raw.contains(marker), "missing {marker}");
+    }
+    let dir = tempdir().unwrap();
+    let artifact = dir.path().join("archive.pdf");
+    fs::write(&artifact, bytes).unwrap();
+    let text = pages(&artifact);
+    assert_eq!(text.len(), count);
+    contains(&text[0], &["開発チーム週次報告", "次週の作業"]);
+}

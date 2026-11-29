@@ -1,4 +1,5 @@
-//! Ordinary, searchable PDF export from the read-only office-core model.
+//! Searchable PDF export from the read-only office-core model.
+mod archive;
 mod content;
 mod layout;
 mod native;
@@ -8,10 +9,15 @@ use office_core::{Document, Format};
 use std::{fs, io::Write, path::Path};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub use archive::{ArchiveSource, render_archive};
 
 /// Write an ordinary PDF to memory, returning the bytes and the number of pages.
 pub fn render(document: &Document) -> Result<(Vec<u8>, usize)> {
-    let pdf = native::Pdf::new(&document.meta().title, document.format().name())?;
+    render_with_subject(document, document.format().name())
+}
+
+fn render_with_subject(document: &Document, subject: &str) -> Result<(Vec<u8>, usize)> {
+    let pdf = native::Pdf::new(&document.meta().title, subject)?;
     let fonts = text::Fonts::resolve(&pdf)?;
     let pages = content::render(&pdf, &fonts, document)?;
     Ok((pdf.finish()?, pages))
