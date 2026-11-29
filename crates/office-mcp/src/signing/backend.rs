@@ -146,9 +146,14 @@ mod tests {
             source_name: "weekly.jmd".into(),
         };
         let at = now();
-        let envelope =
-            Envelope::prepare(target, &json!({"signers":[{"actor":actor.id}]}), &actor, at)
-                .unwrap();
+        let envelope = Envelope::prepare(
+            target,
+            &crate::signing::Plan::parse(&json!({"signers":[{"actor":actor.id}]})).unwrap(),
+            &actor.id,
+            at,
+            None,
+        )
+        .unwrap();
         let input = SigningInput {
             envelope: &envelope,
             actor: &actor,

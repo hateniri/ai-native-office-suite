@@ -194,18 +194,22 @@ AIが一連の操作を1回の呼び出しで原子的に適用するための�
 ### 6.7 ワークフロー・承認（状態管理は別紙3 LangGraph設計に従う）
 | ツール | 種別 | 必須入力 | 主な返却 | 説明 |
 |---|---|---|---|---|
-| workflow_start | 書 | document_id, workflow（approval / finalize / signing）, params（承認者列など） | workflow_id, status | 開始。以後は workflow_id で追う |
+| workflow_start | 書 | document_id, workflow（approval / finalize / signing / approval_to_signing）, params（承認者列など） | workflow_id, status | 開始。以後は workflow_id で追う |
 | workflow_get_status | 読 | workflow_id | status, current_step, history | 状態と履歴 |
 | workflow_list_pending | 読 | actor（任意） | pending（一覧） | 自分が承認すべきものの列挙 |
 | workflow_approve | 書 | workflow_id, comment（任意） | status | 承認。承認者は actor から特定し、なりすましはできない |
 | workflow_reject | 書 | workflow_id, reason | status | 差し戻し。理由必須 |
-| workflow_cancel | 破 | workflow_id | status | 開始者または管理者による取り消し |
+| workflow_cancel | 破 | workflow_id | status | 複合は開始者だけが取り消し可。承認・確定は管理者も可 |
 
 第10バッチの `workflow_start` は `workflow="approval"` と `workflow="finalize"` を受け付け、状態の `graph_id` に記録する。開始時に `params.steps` で承認者と順序、任意で `params.deadline` に全体期限を指定する。変更系の共通引数 `base_revision` は文書の版を指す。承認・差し戻しでは提示された `step_id` と `content_hash_seen` も指定できる。判断者は stdio 接続に結び付いた本人に限る。
 
 `workflow_reject` に `decision="request_changes"` と理由を渡すと、開始者の修正を待つ。開始者が同じ文書、同じ `workflow_id`、最新の版で `workflow_start` を再度呼ぶと、開始時の手順を使って再審査する。再提出では `params` を省略する。`workflow_cancel` には第4章の二段階確認を適用する。状態と履歴は再接続後も同じ ID で取得できる。[操作例](../README.md#文書の承認を依頼する)
 
 第10バッチの `finalize` は1人以上の承認者を要する。原稿の検証、承認、承認後の版とハッシュの再照合、確定 PDF の生成、通知イベント、完了の順に進む。帳票の種類を明示するには `params.rule_set="invoice-jp"` を使う。承認による代替確認は `pdf_finalize` の監査に `confirmation_method="workflow_approval"`、最後の人間の承認者、承認ハッシュとともに記録する。完了応答の `result` には `outcome="finalized"`、`finalized_id`、`pdf_hash`、`finalized_at`、元の文書 ID・版・ハッシュと PDF のパスが入る。再送と再起動は同じ確定 ID を使用する。
+
+製品の `workflow="approval_to_signing"` は1つの親 ID で承認、確定、L1 署名を順に進める。開始時に `params.steps` と `params.signers` を渡す。署名の `mode`、`level_default`、`expires_at`、`message`、`fields` は `signing_prepare` と同じ形式を使う。署名者と署名オプションをまとめて `params.signing` に指定してもよい。確定 ID は親が発行する。署名の期限には全体期限と署名期限の早い方を用いる。
+
+`workflow_get_status` の `current_stage` は `approval`、`finalize`、`signing` のいずれか。`result` には、承認された原稿の `approved_hash`、その版から生成した PDF の `finalized_id` と `pdf_hash`、署名の `signing_id` が順に加わる。署名を準備する直前にも原稿を照合する。署名者が合意する `document_hash` は確定 PDF の `pdf_hash` と一致する。署名段では開始者が `pending.signing_id` で `signing_request` の二段階確認を行い、指名された各人が `signing_sign` で応答する。完了時の `result.final_hash` は同じ PDF のハッシュとなる。停止時の `stopped` には段、コード、実行者、理由を記録する。再承認では新しい版の票がそろうまで `result.approved_hash` を取り下げ、以前の票は履歴に残す。
 
 ### 6.8 契約・電子サイン
 | ツール | 種別 | 必須入力 | 主な返却 | 説明 |

@@ -1,5 +1,5 @@
 use super::{Result, Time, invalid, new_id, source::Target, unsupported_level};
-use crate::actor::{Actor, human_id};
+use crate::actor::human_id;
 use office_core::Id;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -56,6 +56,8 @@ pub struct Evidence {
 pub struct Envelope {
     pub signing_id: Id,
     pub workflow_id: Id,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_hash: Option<String>,
     #[serde(flatten)]
     pub target: Target,
     pub mode: String,
@@ -73,8 +75,43 @@ pub struct Envelope {
     pub sent_at: Option<Time>,
     pub result: Option<Value>,
 }
-impl Envelope {
-    pub fn prepare(target: Target, plan: &Value, actor: &Actor, at: Time) -> Result<Self> {
+#[derive(Serialize, Deserialize)]
+struct SignerSpec {
+    actor: String,
+    name: String,
+    email: String,
+    order: u64,
+    level: String,
+}
+impl SignerSpec {
+    fn pending(&self) -> Signer {
+        Signer {
+            actor: self.actor.clone(),
+            name: self.name.clone(),
+            email: self.email.clone(),
+            order: self.order,
+            level: self.level.clone(),
+            status: Progress::Pending,
+            auth_method: None,
+            signed_at: None,
+            signature_id: None,
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+pub struct Plan {
+    signers: Vec<SignerSpec>,
+    mode: String,
+    level_default: String,
+    message: String,
+    fields: Vec<Value>,
+    pub expires_at: Option<Time>,
+}
+impl Plan {
+    pub fn includes(&self, actor: &str) -> bool {
+        self.signers.iter().any(|s| s.actor == actor)
+    }
+    pub fn parse(plan: &Value) -> Result<Self> {
         let default = plan["level_default"].as_str().unwrap_or("L1");
         if default != "L1" {
             return Err(unsupported_level(default));
@@ -103,25 +140,19 @@ impl Envelope {
                     "署名者には重複しない人の ID と順序を指定してください。",
                 ));
             }
-            signers.push(Signer {
+            signers.push(SignerSpec {
                 order,
                 name: row["name"].as_str().unwrap_or(&id).to_owned(),
                 email: email.into(),
                 actor: id,
                 level: level.into(),
-                auth_method: None,
-                status: Progress::Pending,
-                signed_at: None,
-                signature_id: None,
             });
         }
         signers.sort_by_key(|s| s.order);
         let fields = plan["fields"].as_array().cloned().unwrap_or_default();
         for field in &fields {
             let rect = &field["rect"];
-            if field["page"]
-                .as_u64()
-                .is_none_or(|p| p < 1 || p > target.pages)
+            if field["page"].as_u64().is_none_or(|p| p < 1)
                 || [2, 3]
                     .iter()
                     .any(|&i: &usize| rect[i].as_f64().is_none_or(|v| v <= 0.0))
@@ -132,11 +163,7 @@ impl Envelope {
                 ));
             }
         }
-        let id = new_id()?;
         Ok(Self {
-            signing_id: id,
-            workflow_id: new_id()?,
-            target,
             mode: plan["mode"].as_str().unwrap_or("sequential").into(),
             signers,
             level_default: default.into(),
@@ -147,13 +174,49 @@ impl Envelope {
                 .map(str::parse)
                 .transpose()
                 .map_err(|e| invalid("/expires_at", e))?,
+        })
+    }
+}
+impl Envelope {
+    pub fn prepare(
+        target: Target,
+        plan: &Plan,
+        creator: &str,
+        at: Time,
+        parent: Option<(Id, &str)>,
+    ) -> Result<Self> {
+        if plan.fields.iter().any(|field| {
+            field["page"]
+                .as_u64()
+                .is_none_or(|page| page > target.pages)
+        }) {
+            return Err(invalid(
+                "/fields",
+                "署名欄には既存のページを指定してください。",
+            ));
+        }
+        let id = new_id()?;
+        Ok(Self {
+            signing_id: id,
+            workflow_id: match parent {
+                Some((workflow, _)) => workflow,
+                None => new_id()?,
+            },
+            approved_hash: parent.map(|(_, hash)| hash.to_owned()),
+            target,
+            mode: plan.mode.clone(),
+            signers: plan.signers.iter().map(SignerSpec::pending).collect(),
+            level_default: plan.level_default.clone(),
+            fields: plan.fields.clone(),
+            message: plan.message.clone(),
+            expires_at: plan.expires_at,
             status: Status::Draft,
             evidence: Evidence {
                 r#ref: format!("signing:{id}/events"),
                 count: 0,
                 chain_hash: String::new(),
             },
-            created_by: actor.id.clone(),
+            created_by: creator.to_owned(),
             created_at: at,
             updated_at: at,
             sent_at: None,

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{actor, server::store_error, workspace::Workspace};
 use office_core::{Id, snapshot};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -57,14 +57,15 @@ pub fn locations(ws: &Workspace, lookup: Lookup<'_>) -> Result<Vec<Location>> {
             "SELECT id,source FROM workflow_checkpoints WHERE id=?1", Some(id.to_string())),
         Lookup::Finalized(id) => ("finalized_pdfs",
             "SELECT w.id,w.source FROM finalized_pdfs p JOIN workflow_checkpoints w ON w.id=p.workflow_id
-             WHERE p.finalized_id=?1 AND json_extract(w.state,'$.graph_id')='finalize'
-             AND json_extract(w.state,'$.status')='completed'", Some(id.to_string())),
+             WHERE p.finalized_id=?1 AND ((json_extract(w.state,'$.graph_id')='finalize'
+             AND json_extract(w.state,'$.status')='completed') OR (json_extract(w.state,'$.graph_id')='approval_to_signing'
+             AND json_extract(w.state,'$.result.finalized_id')=p.finalized_id))", Some(id.to_string())),
         Lookup::Assignee(who) => ("workflow_checkpoints",
             "SELECT id,source FROM workflow_checkpoints WHERE json_extract(state,'$.status')='waiting'
              AND EXISTS (SELECT 1 FROM json_each(state,'$.pending.assignees') WHERE value=?1) ORDER BY id",
             Some(who.to_owned())),
         Lookup::FinalizationsToResume => ("finalized_pdfs",
-            "SELECT id,source FROM workflow_checkpoints w WHERE json_extract(state,'$.graph_id')='finalize'
+            "SELECT id,source FROM workflow_checkpoints w WHERE json_extract(state,'$.graph_id') IN ('finalize','approval_to_signing')
              AND (json_extract(state,'$.status')='running' OR EXISTS
              (SELECT 1 FROM finalized_pdfs p WHERE p.workflow_id=w.id AND p.published=0))", None),
     };
@@ -157,7 +158,7 @@ pub fn file_key(source: &Path) -> String {
 /// All checkpoint changes, immutable events and document audit entries share the
 /// same SQLite transaction. The caller also saves any receipt before commit.
 pub fn save(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     source: &Path,
     state: &mut State,
     ev: Events<'_>,

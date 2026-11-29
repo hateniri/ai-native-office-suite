@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, io::Read, path::Path};
 
-/// Only a completed finalize checkpoint and its immutable PDF row establish provenance.
+/// The completed PDF action and its immutable bytes establish provenance.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Target {
     pub finalized_id: Id,
@@ -27,7 +27,7 @@ pub fn resolve(ws: &Workspace, args: &Value, plan: &Value) -> Result<Target> {
         .or_else(|| Path::new(args["path"].as_str()?).file_stem()?.to_str())
         .ok_or_else(|| invalid("/document_id", "確定 PDF の ID を指定してください。"))?;
     let id = parse_id(selector, "/finalized_id")?;
-    let (target, source, bytes) = record(ws, id)?;
+    let (target, source, bytes) = record(ws, id, None)?;
     if args["document_id"].as_str().is_some_and(|s| {
         s != id.to_string() && (explicit.is_none() || s != target.document_id.to_string())
     }) {
@@ -49,7 +49,16 @@ pub fn resolve(ws: &Workspace, args: &Value, plan: &Value) -> Result<Target> {
     read_copy(ws, &target, &bytes)?;
     Ok(target)
 }
-fn record(ws: &Workspace, id: Id) -> Result<(Target, std::path::PathBuf, Vec<u8>)> {
+pub(crate) fn for_parent(ws: &Workspace, id: Id, parent: Id) -> Result<Target> {
+    let (target, _, bytes) = record(ws, id, Some(parent))?;
+    read_copy(ws, &target, &bytes)?;
+    Ok(target)
+}
+fn record(
+    ws: &Workspace,
+    id: Id,
+    parent: Option<Id>,
+) -> Result<(Target, std::path::PathBuf, Vec<u8>)> {
     let rows = store::locations(ws, Lookup::Finalized(id))?;
     let [loc] = rows.as_slice() else {
         return Err(if rows.is_empty() {
@@ -64,6 +73,15 @@ fn record(ws: &Workspace, id: Id) -> Result<(Target, std::path::PathBuf, Vec<u8>
         rusqlite::params![loc.id.to_string(),id.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(super::db_error)?;
     let v: Value = serde_json::from_str(&state).map_err(super::db_error)?;
     let result = &v["result"];
+    let composite = v["graph_id"] == "approval_to_signing";
+    if parent.is_some_and(|p| p != loc.id || !composite)
+        || (composite && parent.is_none() && result["signing_id"].is_null())
+    {
+        return Err(invalid(
+            "/finalized_id",
+            "この確定 PDF は親の署名準備を待っています。",
+        ));
+    }
     let path = loc.db.with_file_name(format!("{id}.pdf"));
     let relative = path
         .strip_prefix(&ws.root)
@@ -73,7 +91,14 @@ fn record(ws: &Workspace, id: Id) -> Result<(Target, std::path::PathBuf, Vec<u8>
     if result["finalized_id"] != id.to_string()
         || result["pdf_hash"] != hash
         || result["path"] != relative
-        || result["outcome"] != "finalized"
+        || (!composite && result["outcome"] != "finalized")
+        || (composite
+            && (v["approved_hash"].as_str().is_none()
+                || v["approved_hash"] != v["payload"]["content_hash"]
+                || v["approved_hash"] != result["content_hash"]
+                || v["approved_hash"] != result["approved_hash"]
+                || v["document_id"] != result["document_id"]
+                || v["payload"]["revision"] != result["revision"]))
         || sha(&bytes) != hash
     {
         return Err(invalid(
@@ -106,7 +131,7 @@ fn record(ws: &Workspace, id: Id) -> Result<(Target, std::path::PathBuf, Vec<u8>
 }
 /// Compare the delivered bytes as well as the stored canonical copy. Never repair from a read.
 pub fn current(ws: &Workspace, target: &Target) -> Result<Vec<u8>> {
-    let (known, _, bytes) = record(ws, target.finalized_id)?;
+    let (known, _, bytes) = record(ws, target.finalized_id, None)?;
     if known.document_hash != target.document_hash
         || known.pdf_ref != target.pdf_ref
         || known.document_id != target.document_id
@@ -148,7 +173,7 @@ pub fn verification_hashes(ws: &Workspace, target: &Target) -> (Option<String>, 
         .and_then(|f| office_core::snapshot::digest_reader(f).map_err(|e| invalid("/pdf_ref", e)))
         .ok()
         .map(|s| format!("sha256:{s}"));
-    let canonical = record(ws, target.finalized_id).is_ok_and(|(t, _, _)| {
+    let canonical = record(ws, target.finalized_id, None).is_ok_and(|(t, _, _)| {
         t.document_hash == target.document_hash
             && t.document_id == target.document_id
             && t.pdf_ref == target.pdf_ref
@@ -184,6 +209,33 @@ fn archive_db(ws: &Workspace, target: &Target) -> Result<std::path::PathBuf> {
     }
     Ok(db)
 }
+/// Shared transaction for the finalization anchor and the parent checkpoint.
+pub(super) fn attach(db: &rusqlite::Connection, path: &Path) -> Result<()> {
+    let attached: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_database_list WHERE name='finalized')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(super::db_error)?;
+    if !attached {
+        db.execute(
+            "ATTACH DATABASE ?1 AS finalized",
+            [path
+                .to_str()
+                .ok_or_else(|| super::db_error("保存位置が不正です。"))?],
+        )
+        .map_err(super::db_error)?;
+    }
+    Ok(())
+}
+pub(super) fn attach_target(
+    db: &rusqlite::Connection,
+    ws: &Workspace,
+    target: &Target,
+) -> Result<()> {
+    attach(db, &archive_db(ws, target)?)
+}
 pub fn anchor(
     db: &rusqlite::Connection,
     ws: &Workspace,
@@ -191,13 +243,7 @@ pub fn anchor(
     json_hash: &str,
     pdf_hash: &str,
 ) -> Result<()> {
-    let p = archive_db(ws, &e.target)?;
-    db.execute(
-        "ATTACH DATABASE ?1 AS finalized",
-        [p.to_str()
-            .ok_or_else(|| super::db_error("保存位置が不正です。"))?],
-    )
-    .map_err(super::db_error)?;
+    attach_target(db, ws, &e.target)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS finalized.signing_anchors(signing_id TEXT PRIMARY KEY,finalized_id TEXT NOT NULL,
         document_hash TEXT NOT NULL,chain_hash TEXT NOT NULL,event_count INTEGER NOT NULL,json_hash TEXT NOT NULL,pdf_hash TEXT NOT NULL)").map_err(super::db_error)?;
     db.execute(

@@ -153,7 +153,7 @@ def parallel(h):
     assert again["sent_to"] == [C, B] and kinds(h, e).count("resent") == 1
     decide(h, e, B)
     assert decide(h, e, C)["status"] == "completed" and h.pending(C) == []
-    h.call(OWNER, "workflow_start", {**start, "workflow": "approval_to_signing"}, "unsupported")
+    h.call(OWNER, "workflow_start", {**start, "workflow": "unknown_graph"}, "unsupported")
 
 
 def decline(h):

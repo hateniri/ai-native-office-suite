@@ -2275,7 +2275,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "approval・finalize・signing を開始、または修正後に承認を再提出",
+      "description": "approval・finalize・signing・approval_to_signing を開始、または修正後に承認を再提出",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -2486,6 +2486,353 @@
                   "signers"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "deadline": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expires_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "fields": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "page": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "rect": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 4,
+                          "minItems": 4,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "page",
+                        "rect"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "level_default": {
+                    "enum": [
+                      "L1",
+                      "L2",
+                      "L3"
+                    ]
+                  },
+                  "message": {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  "mode": {
+                    "enum": [
+                      "sequential",
+                      "parallel"
+                    ]
+                  },
+                  "rule_set": {
+                    "enum": [
+                      "invoice-jp"
+                    ]
+                  },
+                  "signers": {
+                    "items": {
+                      "additionalProperties": false,
+                      "anyOf": [
+                        {
+                          "required": [
+                            "actor"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "email"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "actor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "email": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "level": {
+                          "enum": [
+                            "L1",
+                            "L2",
+                            "L3"
+                          ]
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "steps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "assignees": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 1000,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "deadline": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "enum": [
+                            "sequential",
+                            "parallel"
+                          ]
+                        },
+                        "quorum": {
+                          "enum": [
+                            "all",
+                            "any",
+                            "majority"
+                          ]
+                        },
+                        "step_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "assignees"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "steps",
+                  "signers"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "deadline": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "rule_set": {
+                    "enum": [
+                      "invoice-jp"
+                    ]
+                  },
+                  "signing": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "expires_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "fields": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "page": {
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "rect": {
+                              "items": {
+                                "type": "number"
+                              },
+                              "maxItems": 4,
+                              "minItems": 4,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "page",
+                            "rect"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 100,
+                        "type": "array"
+                      },
+                      "level_default": {
+                        "enum": [
+                          "L1",
+                          "L2",
+                          "L3"
+                        ]
+                      },
+                      "message": {
+                        "maxLength": 4096,
+                        "type": "string"
+                      },
+                      "mode": {
+                        "enum": [
+                          "sequential",
+                          "parallel"
+                        ]
+                      },
+                      "signers": {
+                        "items": {
+                          "additionalProperties": false,
+                          "anyOf": [
+                            {
+                              "required": [
+                                "actor"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "email"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "actor": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "email": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "level": {
+                              "enum": [
+                                "L1",
+                                "L2",
+                                "L3"
+                              ]
+                            },
+                            "name": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "order": {
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "maxItems": 100,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "signers"
+                    ],
+                    "type": "object"
+                  },
+                  "steps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "assignees": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 1000,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "deadline": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "enum": [
+                            "sequential",
+                            "parallel"
+                          ]
+                        },
+                        "quorum": {
+                          "enum": [
+                            "all",
+                            "any",
+                            "majority"
+                          ]
+                        },
+                        "step_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "assignees"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "steps",
+                  "signing"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -2667,7 +3014,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "開始者または管理者が確認後に承認依頼を取り消す",
+      "description": "確認後に依頼を取り消す。複合ワークフローは開始者だけが取り消せる",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

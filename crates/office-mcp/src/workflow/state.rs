@@ -14,7 +14,21 @@ pub const VERSION: &str = "1";
 pub enum Graph {
     Approval,
     Finalize,
+    ApprovalToSigning,
 }
+impl Graph {
+    pub fn finalizes(self) -> bool {
+        matches!(self, Self::Finalize | Self::ApprovalToSigning)
+    }
+}
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Approval,
+    Finalize,
+    Signing,
+}
+pub const SIGNING: &str = "signing";
 pub const VALIDATE: &str = "validate";
 pub const VERIFY: &str = "verify_hash";
 pub const PDF: &str = "pdf_finalize";
@@ -40,7 +54,7 @@ pub enum Quorum {
 #[serde(deny_unknown_fields)]
 pub struct Params {
     steps: Vec<StepSpec>,
-    deadline: Option<DateTime<FixedOffset>>,
+    pub deadline: Option<DateTime<FixedOffset>>,
     pub rule_set: Option<String>,
 }
 #[derive(Deserialize, Serialize)]
@@ -137,14 +151,20 @@ pub struct Pending {
     document_id: Id,
     pub revision: u64,
     pub content_hash: String,
+    #[serde(default)]
     pub diff_summary: String,
+    #[serde(default)]
     actions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signing_id: Option<Id>,
     requested_at: Time,
     #[serde(skip_serializing_if = "Option::is_none")]
     resume_tool: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct Payload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_plan: Option<crate::signing::Plan>,
     pub round: u64,
     pub revision: u64,
     pub content_hash: String,
@@ -162,6 +182,12 @@ pub struct State {
     pub approved_hash: Option<String>,
     pub initiator: String,
     pub status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_stage: Option<Stage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signing_status: Option<crate::signing::Status>,
     pub steps: Vec<Step>,
     pub current_step: usize,
     pub pending: Option<Pending>,
@@ -215,9 +241,12 @@ impl State {
         }
         let mut steps = Vec::new();
         let mut ids = HashSet::new();
-        if graph == Graph::Finalize {
+        if graph.finalizes() {
             ids.extend([VALIDATE, VERIFY, PDF, NOTIFY].map(String::from));
             steps.push(Step::automatic(VALIDATE, "check", "原稿の検証"));
+        }
+        if graph == Graph::ApprovalToSigning {
+            ids.insert(SIGNING.into());
         }
         for (i, mut spec) in params.steps.into_iter().enumerate() {
             let at = format!("/params/steps/{i}");
@@ -261,12 +290,15 @@ impl State {
                 decisions: vec![],
             });
         }
-        if graph == Graph::Finalize {
+        if graph.finalizes() {
             steps.extend([
                 Step::automatic(VERIFY, "check", "承認した版との照合"),
                 Step::automatic(PDF, "action", "確定 PDF の生成"),
                 Step::automatic(NOTIFY, "notify", "確定の通知"),
             ]);
+        }
+        if graph == Graph::ApprovalToSigning {
+            steps.push(Step::automatic(SIGNING, "action", "L1 署名"));
         }
         let id = Id::generate().map_err(|e| invalid("/workflow_id", e))?;
         let mut state = Self {
@@ -279,15 +311,19 @@ impl State {
             approved_hash: None,
             initiator: ev.actor.into(),
             status: Status::Running,
+            current_stage: (graph == Graph::ApprovalToSigning).then_some(Stage::Approval),
+            signing_status: None,
+            stopped: None,
             steps,
             current_step: 0,
             pending: None,
-            result: None,
+            result: (graph == Graph::ApprovalToSigning).then(|| json!({})),
             error: None,
             created_at: ev.at,
             updated_at: ev.at,
             deadline: params.deadline,
             payload: Payload {
+                signing_plan: None,
                 round: 1,
                 revision,
                 content_hash: hash.into(),
@@ -303,7 +339,7 @@ impl State {
         !matches!(self.status, Status::Running | Status::Waiting)
     }
     fn validation_complete(&mut self, ev: &mut Events<'_>) {
-        if self.graph_id == Graph::Finalize {
+        if self.graph_id.finalizes() {
             self.begin_node(VALIDATE, ev);
             self.complete_node(VALIDATE, json!({"rule_set":self.payload.rule_set}), ev);
         }
@@ -338,10 +374,29 @@ impl State {
     }
     pub fn participant(&self, actor: &str) -> bool {
         self.initiator == actor
+            || (self.signing_id().is_some()
+                && self
+                    .payload
+                    .signing_plan
+                    .as_ref()
+                    .is_some_and(|p| p.includes(actor)))
             || self
                 .steps
                 .iter()
                 .any(|s| s.spec.assignees.iter().any(|a| a == actor))
+    }
+    pub fn signing_id(&self) -> Option<Id> {
+        self.result.as_ref()?["signing_id"].as_str()?.parse().ok()
+    }
+    pub fn stop_reason(&mut self, code: &str, actor: &str, reason: Value) {
+        if let Some(stage) = self.current_stage {
+            self.stopped = Some(json!({"stage":stage,"code":code,"actor":actor,"reason":reason}));
+        }
+    }
+    pub fn wait_for_signing(&mut self, pending: Pending) {
+        self.status = Status::Waiting;
+        self.steps[self.current_step].status = StepStatus::Waiting;
+        self.pending = Some(pending);
     }
     fn wait_for_approval(&mut self, diff: &str, ev: &mut Events<'_>) {
         let step = &mut self.steps[self.current_step];
@@ -375,6 +430,7 @@ impl State {
             diff_summary: diff.into(),
             actions: vec!["approve".into(), "reject".into(), "request_changes".into()],
             requested_at: ev.at,
+            signing_id: None,
             resume_tool: None,
         });
         if starting {
@@ -403,6 +459,7 @@ impl State {
                 .unwrap_or_default(),
             actions: vec![],
             requested_at: ev.at,
+            signing_id: None,
             resume_tool: Some("workflow_start".into()),
         });
         ev.add(self, "changes_requested", Value::Null);
@@ -422,6 +479,7 @@ impl State {
     }
     pub fn decide(&mut self, decision: Decision, comment: Option<&str>, ev: &mut Events<'_>) {
         self.status = Status::Running;
+        self.stopped = None;
         ev.add(self, "resumed", Value::Null);
         let step = &mut self.steps[self.current_step];
         step.decisions.push(Vote {
@@ -443,6 +501,7 @@ impl State {
                 self.finish(Status::Rejected, "rejected", json!({"reason":comment}), ev)
             }
             Decision::ChangesRequested => {
+                self.stop_reason("changes_requested", ev.actor, json!(comment));
                 self.wait_for_correction(ev);
             }
             Decision::Approved => {
@@ -471,11 +530,15 @@ impl State {
                         return;
                     }
                     self.current_step += 1;
-                    if self.graph_id == Graph::Finalize
+                    if self.graph_id.finalizes()
                         && self.steps[self.current_step].spec.step_id == VERIFY
                     {
                         self.approved_hash = Some(self.payload.content_hash.clone());
                         self.pending = None;
+                        if self.graph_id == Graph::ApprovalToSigning {
+                            self.current_stage = Some(Stage::Finalize);
+                            self.result = Some(json!({"approved_hash":self.approved_hash}));
+                        }
                         ev.add(
                             self,
                             "approved",
@@ -501,6 +564,19 @@ impl State {
         self.payload.revision = revision;
         self.payload.content_hash = hash.into();
         self.approved_hash = None;
+        if self.graph_id == Graph::ApprovalToSigning {
+            if resubmission {
+                self.stopped = None;
+            } else {
+                self.stop_reason(
+                    "revision_conflict",
+                    ev.actor,
+                    json!({"revision":revision,"content_hash":hash}),
+                );
+            }
+            self.current_stage = Some(Stage::Approval);
+            self.result = Some(json!({}));
+        }
         self.error = None;
         self.current_step = 0;
         for step in &mut self.steps {
@@ -537,7 +613,29 @@ impl State {
             self.error = None;
         }
         self.pending = None;
-        self.result = Some(result);
+        if self.current_stage.is_some() {
+            if status != Status::Completed {
+                let error = self.error.as_ref();
+                let code = error
+                    .and_then(|e| e["code"].as_str())
+                    .unwrap_or(event)
+                    .to_owned();
+                let reason = result
+                    .get("reason")
+                    .filter(|r| !r.is_null())
+                    .or(error)
+                    .cloned()
+                    .unwrap_or_else(|| json!(event));
+                self.stop_reason(&code, ev.actor, reason);
+            }
+            self.result
+                .get_or_insert_with(|| json!({}))
+                .as_object_mut()
+                .unwrap()
+                .extend(result.as_object().unwrap().clone());
+        } else {
+            self.result = Some(result);
+        }
         for step in &mut self.steps {
             match step.status {
                 StepStatus::Completed => {}
@@ -552,7 +650,10 @@ impl State {
         ev.add(self, event, Value::Null);
     }
     pub fn expire_if_due(&mut self, ev: &mut Events<'_>) -> bool {
-        if !self.terminal() && self.deadline.is_some_and(|d| d <= ev.at) {
+        if !self.terminal()
+            && self.signing_id().is_none()
+            && self.deadline.is_some_and(|d| d <= ev.at)
+        {
             self.finish(Status::Expired, "expired", json!({"outcome":"expired"}), ev);
             true
         } else {

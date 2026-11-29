@@ -249,7 +249,7 @@ def authority(h):
     )
     assert h.status(wf)["status"] == "waiting" and not archive_rows(h)
     assert h.call(OWNER, "office_get_capabilities")["features"]["signing"] is True
-    for graph in ("approval_to_signing",):
+    for graph in ("unknown_graph",):
         h.call(
             OWNER, "workflow_start", {"workflow": graph, "path": PATH, "base_revision": 1}, "unsupported"
         )

@@ -89,7 +89,25 @@ pub fn catalog() -> Value {
             let key = name.trim_end_matches('?');
             properties.insert(key.into(), input_schema(ty));
             if def["name"] == "workflow_start" && key == "params" {
-                properties.insert(key.into(), json!({"oneOf":[ty,signing_plan]}));
+                let mut signing = signing_plan.clone();
+                let options = signing["properties"].as_object_mut().unwrap();
+                options.remove("finalized_id");
+                let mut flat = ty.clone();
+                flat["properties"]
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(options.clone());
+                flat["required"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("signers"));
+                let mut nested = ty.clone();
+                nested["properties"]["signing"] = signing;
+                nested["required"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("signing"));
+                properties.insert(key.into(), json!({"oneOf":[ty,signing_plan,flat,nested]}));
             }
             if key == name {
                 required.push(key);

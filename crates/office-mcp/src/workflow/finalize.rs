@@ -1,7 +1,7 @@
 //! The final vote and the PDF action have separate durable checkpoints. Always
 //! reopen the source between them, including after a crash or an MCP retry.
 use super::{
-    Result, conflict, expire, invalid, now, open_source, response,
+    Result, composite, conflict, expire, invalid, now, open_source, response,
     state::{Events, Graph, NOTIFY, PDF, State, Status, VERIFY},
     store::{self, Location, db_error},
 };
@@ -60,7 +60,7 @@ pub(super) fn restart_review(
     ev: &mut Events<'_>,
 ) -> Option<Value> {
     let mut error = None;
-    if st.graph_id == Graph::Finalize {
+    if st.graph_id.finalizes() {
         match validate(&snap.document, st.payload.rule_set.as_deref()) {
             Ok(rule) => st.payload.rule_set = rule,
             Err(e) => error = Some(e),
@@ -73,6 +73,12 @@ pub(super) fn restart_review(
         error.is_none(),
         ev,
     );
+    if st.graph_id == Graph::ApprovalToSigning
+        && let Some(reply) = &error
+    {
+        st.error = Some(reply["error"].clone());
+        st.stop_reason("validation_failed", ev.actor, reply["error"].clone());
+    }
     error
 }
 
@@ -171,11 +177,28 @@ pub(super) fn publish(loc: &Location) -> Result<()> {
 }
 
 pub(super) fn advance(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Value> {
+    let result = run(ws, loc, round);
+    if let Err(error) = &result {
+        composite::record_retry(loc, round, error)?;
+    }
+    result
+}
+fn run(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Value> {
     // On a change during rendering the action rolls back. A fresh transaction
     // can then persist the new review round or the deadline event.
     for _ in 0..2 {
         if let Some(reply) = attempt(ws, loc, round)? {
-            if reply["status"] == "completed" {
+            if reply["graph_id"] == "approval_to_signing" {
+                if reply["result"]["finalized_id"].is_string() {
+                    publish(loc)?;
+                    if reply["current_stage"] == "finalize" && reply["status"] == "running" {
+                        if let Some(parent) = composite::handoff(ws, loc)? {
+                            return Ok(parent);
+                        }
+                        continue;
+                    }
+                }
+            } else if reply["status"] == "completed" {
                 publish(loc)?;
             }
             return Ok(reply);
@@ -190,7 +213,7 @@ pub(super) fn advance(ws: &Workspace, loc: &Location, round: Option<u64>) -> Res
 
 fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<Value>> {
     let prior = store::load(&store::open(&loc.db, false)?, loc.id)?;
-    if prior.status != Status::Running {
+    if prior.status != Status::Running || composite::has_pdf(&prior) {
         return settled(&prior, round).map(Some);
     }
     let source = open_source(ws, loc, prior.document_id)?;
@@ -201,15 +224,16 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
     let mut st = store::load(&tx, loc.id)?;
     let at = now();
     expire(&tx, &loc.source, &mut st, at)?;
-    if st.status != Status::Running || round.is_some_and(|r| r != st.payload.round) {
+    if st.status != Status::Running
+        || composite::has_pdf(&st)
+        || round.is_some_and(|r| r != st.payload.round)
+    {
         tx.commit().map_err(db_error)?;
         return settled(&st, round).map(Some);
     }
     let approver = st
         .approved_by()
-        .filter(|_| {
-            st.graph_id == Graph::Finalize && st.steps[st.current_step].spec.step_id == VERIFY
-        })
+        .filter(|_| st.graph_id.finalizes() && st.steps[st.current_step].spec.step_id == VERIFY)
         .ok_or_else(|| {
             invalid(
                 "/approved_hash",
@@ -285,6 +309,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
                 json!({"code":code,"message":"PDF/A を生成できません。実行環境を確認して再送してください。",
                 "retryable":true,"details":{"step_id":PDF}}),
             );
+            retry.stop_reason(code, SERVICE, json!({"step_id":PDF,"retryable":true}));
             store::save(&tx, &loc.source, &mut retry, ev, "workflow_finalize", false)?;
             tx.commit().map_err(db_error)?;
             return Err(failure(
@@ -314,7 +339,16 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
         json!({"finalized_id":id,"recipient":st.initiator}),
         &mut ev,
     );
-    st.finish(Status::Completed, "completed", result, &mut ev);
+    if st.graph_id == Graph::ApprovalToSigning {
+        let mut receipt = result;
+        receipt["approved_hash"] = json!(st.approved_hash);
+        st.result = Some(receipt);
+        st.error = None;
+        st.stopped = None;
+        ev.add(&st, "finalized", json!({"finalized_id":id,"pdf_hash":hash}));
+    } else {
+        st.finish(Status::Completed, "completed", result, &mut ev);
+    }
     store::save(&tx, &loc.source, &mut st, ev, "workflow_finalize", false)?;
     match snap.ensure_current() {
         Ok(()) => {}
@@ -336,7 +370,14 @@ fn settled(st: &State, round: Option<u64>) -> Result<Value> {
             json!(st.pending),
         ));
     }
-    if st.graph_id == Graph::Finalize && st.status == Status::Completed {
+    if st.graph_id == Graph::ApprovalToSigning
+        && st.status == Status::Failed
+        && let Some(error) = &st.error
+    {
+        return Err(json!({"ok":false,"error":error}));
+    }
+    if composite::has_pdf(st) || (st.graph_id == Graph::Finalize && st.status == Status::Completed)
+    {
         return Ok(response(st, None));
     }
     if st.status == Status::Expired {

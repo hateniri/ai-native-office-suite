@@ -575,7 +575,7 @@
   },
   {
     "name": "workflow_start",
-    "description": "approval・finalize・signing を開始、または修正後に承認を再提出",
+    "description": "approval・finalize・signing・approval_to_signing を開始、または修正後に承認を再提出",
     "access": "write",
     "available": true,
     "document": true,
@@ -628,7 +628,7 @@
   },
   {
     "name": "workflow_cancel",
-    "description": "開始者または管理者が確認後に承認依頼を取り消す",
+    "description": "確認後に依頼を取り消す。複合ワークフローは開始者だけが取り消せる",
     "access": "confirm","available":true,
     "inputs": {"workflow_id":"string"}
   },

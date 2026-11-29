@@ -355,7 +355,7 @@ def cancel(h):
 
 
 def terminal_and_scope(h):
-    for graph in ("approval_to_signing",):
+    for graph in ("unknown_graph",):
         h.call(
             OWNER,
             "workflow_start",

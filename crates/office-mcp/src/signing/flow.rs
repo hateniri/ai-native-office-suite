@@ -13,7 +13,7 @@ use office_core::snapshot;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
-pub fn expire(db: &Connection, e: &mut Envelope, at: Time) -> Result<()> {
+pub(crate) fn expire(db: &Connection, ws: &Workspace, e: &mut Envelope, at: Time) -> Result<()> {
     if !e.terminal() && e.expires_at.is_some_and(|deadline| deadline <= at) {
         for signer in &mut e.signers {
             if matches!(
@@ -35,6 +35,7 @@ pub fn expire(db: &Connection, e: &mut Envelope, at: Time) -> Result<()> {
             json!({"expires_at":e.expires_at}),
         )?;
         store::save(db, e)?;
+        super::sync_parent(db, ws, e, "service:workflow", "signing_expire")?;
     }
     Ok(())
 }
@@ -81,7 +82,7 @@ pub fn send_or_cancel(
     if actor.id != e.created_by {
         return Err(denied("送信と取り消しは依頼者本人の操作です。"));
     }
-    let cancel = name == "signing_cancel";
+    let cancel = matches!(name, "signing_cancel" | "workflow_cancel");
     let resend = args["resend"] == true;
     if e.terminal()
         || (!cancel

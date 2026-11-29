@@ -14,10 +14,12 @@ use crate::{
     workflow::{Request, denied},
     workspace::Workspace,
 };
-use model::Envelope;
+pub(crate) use flow::expire;
+pub(crate) use model::{Envelope, Plan, Status};
 use office_core::{Id, operations::Problem, snapshot::digest};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Value, json};
+pub(crate) use source::for_parent as parent_target;
 use std::time::SystemTime;
 use store::By;
 
@@ -76,7 +78,11 @@ fn audit(
     if let Some(map) = fields.as_object_mut() {
         map.remove("confirmation_token");
     }
-    let confirmed = status == "applied" && matches!(name, "signing_request" | "signing_cancel");
+    let confirmed = status == "applied"
+        && matches!(
+            name,
+            "signing_request" | "signing_cancel" | "workflow_cancel"
+        );
     let at = now();
     let entry = json!({"timestamp":at,"actor":{"id":actor.id,"kind":crate::actor::kind(&actor.id)},"tool":name,
         "document_id":target.document_id,"finalized_id":target.finalized_id,"resource":resource,"status":status,
@@ -150,6 +156,12 @@ pub fn prepare(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Resul
     }
     let graph = name == "workflow_start";
     let plan = if graph { &args["params"] } else { args };
+    if graph && plan.get("steps").is_some() {
+        return Err(invalid(
+            "/params/steps",
+            "承認手順は承認を含むグラフに指定してください。",
+        ));
+    }
     if plan.get("signers").is_none() {
         return Err(invalid("/signers", "署名者を指定してください。"));
     }
@@ -168,26 +180,61 @@ pub fn prepare(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Resul
         return Ok(v);
     }
     let at = now();
-    let mut e = Envelope::prepare(target, plan, actor, at)?;
-    store::enroll(&tx, &e)?;
-    let details = json!({"signers":e.signers,"mode":e.mode,"level_default":e.level_default,"finalized_id":e.target.finalized_id,
-        "expires_at":e.expires_at,"message":e.message,"fields":e.fields,"consent_version":model::CONSENT_VERSION});
-    store::append(
-        &tx,
-        &mut e,
-        at,
-        &actor.id,
-        actor.auth_method(),
-        "created",
-        details,
-    )?;
-    flow::expire(&tx, &mut e, at)?;
-    store::save(&tx, &e)?;
+    let mut e = Envelope::prepare(target, &Plan::parse(plan)?, &actor.id, at, None)?;
+    record_creation(&tx, &mut e, &actor.id, actor.auth_method())?;
+    expire(&tx, ws, &mut e, at)?;
     let reply = if graph { e.workflow(None) } else { e.reply() };
     req.receipt(&tx, &reply)?;
     audit(&tx, actor, name, args, &e.target, e.signing_id, "applied")?;
     tx.commit().map_err(db_error)?;
     Ok(reply)
+}
+pub(crate) fn parent_store(
+    ws: &Workspace,
+    loc: &crate::workflow::store::Location,
+) -> Result<Connection> {
+    let db = store::open(ws, true, true)?.ok_or_else(|| db_error("署名保管先がありません。"))?;
+    source::attach(&db, &loc.db)?;
+    Ok(db)
+}
+pub(crate) fn record_creation(
+    db: &Connection,
+    e: &mut Envelope,
+    actor: &str,
+    auth: &str,
+) -> Result<()> {
+    store::enroll(db, e)?;
+    let mut details = json!({"signers":e.signers,"mode":e.mode,"level_default":e.level_default,"finalized_id":e.target.finalized_id,
+        "expires_at":e.expires_at,"message":e.message,"fields":e.fields,"consent_version":model::CONSENT_VERSION});
+    if e.approved_hash.is_some() {
+        details["approved_hash"] = json!(e.approved_hash);
+        details["idempotency_key"] = json!(format!("{}:signing_prepare", e.workflow_id));
+    }
+    store::append(db, e, e.created_at, actor, auth, "created", details)?;
+    store::save(db, e)
+}
+fn sync_parent(
+    db: &Connection,
+    ws: &Workspace,
+    e: &Envelope,
+    actor: &str,
+    name: &str,
+) -> Result<()> {
+    if e.approved_hash.is_some() {
+        source::attach_target(db, ws, &e.target)?;
+        crate::workflow::composite::sync(db, e, actor, name)?;
+    }
+    Ok(())
+}
+pub(crate) fn refresh_expiry(ws: &Workspace, id: Id) -> Result<()> {
+    let mut db =
+        store::open(ws, true, false)?.ok_or_else(|| missing("/signing_id", &id.to_string()))?;
+    let tx = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_error)?;
+    let mut e = find_one(&tx, By::Signing, id)?;
+    expire(&tx, ws, &mut e, now())?;
+    tx.commit().map_err(db_error)
 }
 fn due(e: &Envelope) -> bool {
     !e.terminal() && e.expires_at.is_some_and(|t| t <= now())
@@ -202,17 +249,13 @@ fn status(ws: &Workspace, actor: &Actor, by: By, id: Id, args: &Value) -> Result
     let Some(e) = store::find(&tx, by, id)?.pop() else {
         return Ok(None);
     };
+    if matches!(by, By::Workflow) && e.approved_hash.is_some() {
+        return Ok(None); // The composite checkpoint owns this workflow ID.
+    }
     visible(&tx, &e.signing_id.to_string(), actor)?;
     if due(&e) {
         drop(tx);
-        let mut writer =
-            store::open(ws, true, false)?.ok_or_else(|| db_error("証跡保管先がありません。"))?;
-        let tx = writer
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        let mut e = find_one(&tx, by, id)?;
-        flow::expire(&tx, &mut e, now())?;
-        tx.commit().map_err(db_error)?;
+        refresh_expiry(ws, e.signing_id)?;
         return status(ws, actor, by, id, args);
     }
     let history = store::history(&tx, e.signing_id)?;
@@ -245,7 +288,7 @@ pub fn pending(ws: &Workspace, actor: &Actor) -> Result<Vec<Value>> {
         return Ok(Vec::new());
     };
     let mut stmt=db.prepare("SELECT e.workflow_id FROM signing_envelopes e JOIN signing_participants p ON p.signing_id=e.id
-        WHERE p.actor=?1 AND json_extract(e.state,'$.status') IN ('draft','sent','partially_signed')").map_err(db_error)?;
+        WHERE p.actor=?1 AND json_extract(e.state,'$.approved_hash') IS NULL AND json_extract(e.state,'$.status') IN ('draft','sent','partially_signed')").map_err(db_error)?;
     let ids = stmt
         .query_map([&actor.id], |r| r.get::<_, String>(0))
         .map_err(db_error)?
@@ -304,7 +347,7 @@ fn change(ws: &Workspace, actor: &Actor, name: &str, args: &Value, id: Id) -> Re
     if !verify::chain(&tx, &e)?.is_empty() {
         return Err(invalid("/evidence", "証跡と署名状態が一致しません。"));
     }
-    flow::expire(&tx, &mut e, at)?;
+    expire(&tx, ws, &mut e, at)?;
     if let Some(first) = req.replay(&tx)? {
         audit(&tx, actor, name, args, &e.target, id, "replayed")?;
         tx.commit().map_err(db_error)?;
@@ -331,13 +374,14 @@ fn change(ws: &Workspace, actor: &Actor, name: &str, args: &Value, id: Id) -> Re
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(db_error)?;
             let mut latest = find_one(&tx, By::Signing, id)?;
-            flow::expire(&tx, &mut latest, now())?;
+            expire(&tx, ws, &mut latest, now())?;
             tx.commit().map_err(db_error)?;
             return Err(err);
         }
     };
     if reply["ok"] == true {
         store::save(&tx, &e)?;
+        sync_parent(&tx, ws, &e, &actor.id, name)?;
         req.receipt(&tx, &reply)?;
         audit(&tx, actor, name, args, &e.target, id, "applied")?;
     } else {
@@ -353,6 +397,9 @@ fn change(ws: &Workspace, actor: &Actor, name: &str, args: &Value, id: Id) -> Re
     }
     tx.commit().map_err(db_error)?;
     Ok(reply)
+}
+pub(crate) fn cancel_parent(ws: &Workspace, actor: &Actor, args: &Value, id: Id) -> Result<Value> {
+    change(ws, actor, "workflow_cancel", args, id)
 }
 pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<Value> {
     if name == "signing_prepare" {

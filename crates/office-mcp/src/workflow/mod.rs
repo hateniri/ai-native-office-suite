@@ -1,4 +1,5 @@
-//! Local approval and finalization graphs. Checkpoints and their event stream are independent of document contents.
+//! Local approval, finalization and composite graphs. Checkpoints and their event stream are independent of document contents.
+pub(crate) mod composite;
 mod finalize;
 mod state;
 pub(crate) mod store;
@@ -70,14 +71,27 @@ fn expire(tx: &Transaction<'_>, source: &Path, st: &mut State, at: Time) -> Resu
     Ok(())
 }
 
-fn status(loc: &Location, actor: &Actor, history: bool) -> Result<Value> {
+fn status(ws: &Workspace, loc: &Location, actor: &Actor, history: bool) -> Result<Value> {
     let mut db = store::open(&loc.db, false)?;
     let tx = db.transaction().map_err(db_error)?;
     let mut state = store::load(&tx, loc.id)?;
     if !state.participant(&actor.id) && !actor.admin {
         return Err(denied("この承認記録の参加者ではありません。"));
     }
-    if !state.terminal() && state.deadline.is_some_and(|d| d <= now()) {
+    if let Some(id) = state.signing_id() {
+        if !state.terminal()
+            && state
+                .payload
+                .signing_plan
+                .as_ref()
+                .and_then(|p| p.expires_at)
+                .is_some_and(|d| d <= now())
+        {
+            drop(tx);
+            crate::signing::refresh_expiry(ws, id)?;
+            return status(ws, loc, actor, history);
+        }
+    } else if !state.terminal() && state.deadline.is_some_and(|d| d <= now()) {
         drop(tx);
         let mut writer = store::open(&loc.db, true)?;
         let tx = writer
@@ -94,17 +108,16 @@ fn status(loc: &Location, actor: &Actor, history: bool) -> Result<Value> {
             },
         );
         tx.commit().map_err(db_error)?;
-        Ok(result)
-    } else {
-        Ok(response(
-            &state,
-            if history {
-                Some(store::history(&tx, loc.id)?)
-            } else {
-                None
-            },
-        ))
+        return Ok(result);
     }
+    Ok(response(
+        &state,
+        if history {
+            Some(store::history(&tx, loc.id)?)
+        } else {
+            None
+        },
+    ))
 }
 
 fn list(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
@@ -115,7 +128,7 @@ fn list(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
     }
     let mut items = crate::signing::pending(ws, actor)?;
     for loc in store::locations(ws, store::Lookup::Assignee(&actor.id))? {
-        let state = status(&loc, actor, false)?;
+        let state = status(ws, &loc, actor, false)?;
         if state["status"] == "waiting"
             && state["pending"]["assignees"]
                 .as_array()
@@ -235,9 +248,8 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Va
     if args["base_revision"].as_u64() != Some(snap.revision) {
         return Err(conflict(snap.revision, &snap.content_hash, Value::Null));
     }
-    let mut params: state::Params =
-        serde_json::from_value(args["params"].clone()).map_err(|e| invalid("/params", e))?;
-    if graph == Graph::Finalize {
+    let (mut params, signing) = composite::params(graph, &args["params"])?;
+    if graph.finalizes() {
         store::initialize_finalizations(&tx)?;
         params.rule_set = finalize::validate(&snap.document, params.rule_set.as_deref())?;
     } else if params.rule_set.is_some() {
@@ -255,6 +267,7 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Va
         params,
         &mut events,
     )?;
+    st.payload.signing_plan = signing;
     store::save(&tx, &path, &mut st, events, req.name, false)?;
     expire(&tx, &path, &mut st, now())?;
     let reply = response(&st, None);
@@ -324,7 +337,15 @@ fn cancel(
 
 fn authorize(req: &Request<'_>, st: &State) -> Result<()> {
     match req.name {
-        "workflow_cancel" if req.actor.admin || req.actor.id == st.initiator => Ok(()),
+        "workflow_cancel"
+            if req.actor.id == st.initiator
+                || (req.actor.admin && st.graph_id != Graph::ApprovalToSigning) =>
+        {
+            Ok(())
+        }
+        "workflow_cancel" if st.graph_id == Graph::ApprovalToSigning => {
+            Err(denied("複合依頼を取り消せるのは開始者だけです。"))
+        }
         "workflow_cancel" => Err(denied("開始者または管理者だけが取り消せます。")),
         "workflow_start" if st.initiator != req.actor.id => {
             Err(denied("再提出できるのは開始者です。"))
@@ -360,10 +381,7 @@ fn apply(
     if st.terminal() {
         return Err(invalid("/workflow_id", "終端状態のワークフローです。"));
     }
-    if st.graph_id == Graph::Finalize
-        && st.status == Status::Running
-        && req.name == "workflow_approve"
-    {
+    if st.graph_id.finalizes() && st.status == Status::Running && req.name == "workflow_approve" {
         if st.approved_by() != Some(&req.actor.id) {
             return Err(denied("この確定の再送には最後の承認者の資格が必要です。"));
         }
@@ -372,8 +390,10 @@ fn apply(
                 .as_str()
                 .is_some_and(|seen| Some(seen) != st.approved_hash.as_deref())
             || req.args["step_id"].as_str().is_some_and(|id| {
-                st.current_step
-                    .checked_sub(1)
+                st.steps
+                    .iter()
+                    .rposition(|step| step.spec.step_id == state::VERIFY)
+                    .and_then(|i| i.checked_sub(1))
                     .is_none_or(|i| st.steps[i].spec.step_id != id)
             })
         {
@@ -478,6 +498,11 @@ fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
             req.audit_attempt(&store::open(&loc.db, true)?, &st, "permission_denied")?;
             return Err(denied("この承認依頼の参加者ではありません。"));
         }
+        if req.name == "workflow_cancel"
+            && let Some(id) = st.signing_id()
+        {
+            return composite::cancel(ws, loc, &req, id);
+        }
         st.document_id
     };
     let snap = open_source(ws, loc, document_id)?;
@@ -486,6 +511,12 @@ fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db_error)?;
     let mut st = store::load(&tx, loc.id)?;
+    if req.name == "workflow_cancel"
+        && let Some(id) = st.signing_id()
+    {
+        drop(tx);
+        return composite::cancel(ws, loc, &req, id);
+    }
     if let Some(first) = req.replay(&tx)? {
         req.audit_attempt(&tx, &st, "replayed")?;
         tx.commit().map_err(db_error)?;
@@ -562,7 +593,7 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
             return Ok(state);
         }
         let loc = store::locate(ws, identifier(&args["workflow_id"])?)?;
-        return status(&loc, actor, true);
+        return status(ws, &loc, actor, true);
     }
     if !human_id(&actor.id) {
         audit_error(ws, actor, name, args, "permission_denied")?;
@@ -578,10 +609,9 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
         let graph = match args["workflow"].as_str() {
             Some("approval") => Graph::Approval,
             Some("finalize") => Graph::Finalize,
+            Some("approval_to_signing") => Graph::ApprovalToSigning,
             _ => {
-                return Err(unsupported(
-                    "開始できるのは approval または finalize グラフです。",
-                ));
+                return Err(unsupported("指定されたワークフローには対応していません。"));
             }
         };
         if args.get("workflow_id").is_none() {
@@ -605,7 +635,11 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
         &loc,
         Request::new(name, actor, args, &loc.source, loc.id),
     )?;
-    if reply["graph_id"] == "finalize" && reply["status"] == "running" {
+    if matches!(
+        reply["graph_id"].as_str(),
+        Some("finalize" | "approval_to_signing")
+    ) && reply["status"] == "running"
+    {
         return finalize::advance(ws, &loc, reply["payload"]["round"].as_u64());
     }
     Ok(reply)

@@ -14,7 +14,7 @@ pub fn capabilities() -> Value {
     json!({"ok":true,"formats":["jmd","jsheet","jslide"],"tool_version":VERSION,
         "tools":TOOLS.keys().collect::<Vec<_>>(),"transport":"stdio",
         "limits":{"default_limit":PAGE,"max_limit":MAX_PAGE,"max_batch":ops::MAX_BATCH,"max_doc_bytes":TEXT_LIMIT,"confirmation_seconds":office_core::snapshot::CONFIRMATION_SECONDS},
-        "signing_levels":crate::signing::LEVELS,
+        "signing_levels":crate::signing::LEVELS,"workflow_graphs":["approval","finalize","signing","approval_to_signing"],
         "features":{"workflow":TOOLS.contains_key("workflow_start"),"signing":TOOLS.contains_key("signing_sign"),"forms":true,"sheet_evaluation":false,"table_row_arithmetic":true,"layout_computed_values":true}})
 }
 pub(super) fn page<T>(mut items: Vec<T>, args: &Value, context: &str) -> Result<(Vec<T>, Value)> {

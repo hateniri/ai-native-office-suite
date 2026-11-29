@@ -3,6 +3,7 @@ use std::{path::Path, process::Command};
 fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
         Some(("plugin", case)) => ("plugin_stdio.py", case),
+        Some(("composite", case)) => ("composite_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
         Some(("finalize", case)) => ("finalize_stdio.py", case),
@@ -287,7 +288,7 @@ fn plugin_with_duplicate_names_or_ids_has_no_partial_registration() {
 }
 
 #[test]
-fn plugin_empty_registry_preserves_batch11_responses() {
+fn plugin_empty_registry_preserves_builtin_discovery_and_document_metadata() {
     scenario("plugin/empty");
 }
 
@@ -304,4 +305,59 @@ fn plugin_enforces_actor_access_and_persists_each_execution_outcome() {
 #[test]
 fn plugin_audits_output_and_storage_failures_without_terminating_stdio() {
     scenario("plugin/failures");
+}
+
+#[test]
+fn composite_finishes_with_two_l1_signatures() {
+    scenario("composite/happy");
+}
+
+#[test]
+fn composite_propagates_rejection_and_correction() {
+    scenario("composite/reject");
+}
+
+#[test]
+fn composite_requires_reapproval_after_a_source_edit() {
+    scenario("composite/changed");
+}
+
+#[test]
+fn composite_records_the_declining_signer_and_reason() {
+    scenario("composite/decline");
+}
+
+#[test]
+fn composite_expires_parent_and_envelope_together() {
+    scenario("composite/expiry");
+}
+
+#[test]
+fn composite_enforces_participants_and_initiator_only_cancellation() {
+    scenario("composite/authority");
+}
+
+#[test]
+fn composite_recovers_stages_and_deduplicates_replays() {
+    scenario("composite/restart");
+}
+
+#[test]
+fn composite_rejects_unbound_targets_and_unsupported_levels() {
+    scenario("composite/prerequisites");
+}
+
+#[test]
+fn composite_checks_the_original_again_before_preparing_signatures() {
+    scenario("composite/handoff_conflict");
+}
+
+#[test]
+fn composite_preserves_the_finalization_error_and_retries() {
+    scenario("composite/renderer");
+}
+
+#[test]
+fn composite_commits_parent_and_signing_evidence_together() {
+    scenario("composite/atomic");
 }

@@ -154,16 +154,17 @@ def canonical_hash(value):
 
 
 def empty(binary, root):
-    # Captured from the batch 11 executable. Only the session identity varies by host.
+    # Batch 19 extended workflow discovery. Keep the batch 11 capabilities and document metadata checks for the other fields.
     for make_folder in (False, True):
         if make_folder:
             (root / ".office-plugins").mkdir()
         with client(binary, root) as c:
             listing = c.request("tools/list", {})
             assert len(listing["tools"]) == 34
-            assert canonical_hash(listing) == "335f9ea2ef61a112337afea13e9c1c0c8c2cbbf7efb6b056dbacdeabda795571"
+            assert canonical_hash(listing) == "3162739c238f7e5147176b873b744e4b30be51746a5986f834b95279fb427cac"
             cap = c.call("office_get_capabilities")
             assert cap.pop("actor")["kind"] == "human"
+            assert cap.pop("workflow_graphs") == ["approval", "finalize", "signing", "approval_to_signing"]
             assert canonical_hash(cap) == "ce0f1a28db64142ee51e6cec00992a23ea96c2b761059e2540cb7ff23435ee02"
             meta = c.call("file_read_meta", {"path": DOC})
             assert canonical_hash(meta) == "be450f445532e2dfc3a09d86b290cf810b7a6705df710d1c812e212a408e7c9b"
