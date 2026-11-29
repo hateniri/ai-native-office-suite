@@ -233,7 +233,7 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
     Ok(edit_blocks(groups, blocks, crate::Format::Jslide)? || changed)
 }
 
-fn checked_json_save(source: &[u8], mut expected: Document) -> Result<Vec<u8>, SaveError> {
+pub(crate) fn checked_json_model(mut expected: Document) -> Result<Vec<u8>, SaveError> {
     let bytes = save(&expected, SaveMode::SingleText)?;
     let actual = load_text(&bytes).map_err(|e| SaveError(e.to_string()))?;
     let current = CURRENT_VERSION.parse().expect("current version");
@@ -246,6 +246,11 @@ fn checked_json_save(source: &[u8], mut expected: Document) -> Result<Vec<u8>, S
     if expected != actual {
         return Err(SaveError("保存すると指定した編集以外の値が変わります。数式列の保存値と空セルを確認してください。".into()));
     }
+    Ok(bytes)
+}
+
+pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec<u8>, SaveError> {
+    let bytes = checked_json_model(expected)?;
     // The typed model cannot distinguish omitted optional fields from an
     // explicit null or empty list. Refuse a write that would erase a source key.
     let read_json =

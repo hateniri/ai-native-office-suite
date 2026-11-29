@@ -10,6 +10,7 @@ mod structured;
 pub use structured::{
     CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, edit_file,
 };
+pub(crate) use structured::{checked_json_model, checked_json_save};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -48,6 +49,10 @@ fn edit_jmd<'a>(
     if !edit_blocks([&mut expected.blocks], edits, Format::Jmd)? {
         return Ok(None);
     }
+    checked_jmd_save(expected).map(Some)
+}
+
+pub(crate) fn checked_jmd_save(expected: DocFile) -> Result<Vec<u8>, SaveError> {
     let document = Document::Doc(expected);
     let bytes = save(&document, SaveMode::SingleText)?;
     let Document::Doc(mut actual) = load(&bytes).map_err(|e| SaveError(e.to_string()))? else {
@@ -64,7 +69,7 @@ fn edit_jmd<'a>(
     if expected.header != actual.header || expected.blocks != actual.blocks {
         return Err(SaveError("この編集は JMD に保存すると構造や書式が変わります。空の段落や書式の境界を確認してください。".into()));
     }
-    Ok(Some(bytes))
+    Ok(bytes)
 }
 
 fn edit_blocks<'a, 'b>(

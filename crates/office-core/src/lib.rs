@@ -4,6 +4,7 @@ mod error;
 mod json;
 mod markdown;
 pub mod model;
+pub mod operations;
 mod package;
 mod validation;
 
@@ -17,6 +18,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 pub use validation::validate;
+
+/// Render a selected part of a JMD document using the canonical Markdown writer.
+pub fn markdown_body(blocks: &[Block]) -> Result<String, SaveError> {
+    markdown::body(blocks)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SaveMode {

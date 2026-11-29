@@ -3,6 +3,10 @@ mod parse;
 mod render;
 mod yaml;
 
+pub(crate) fn body(blocks: &[crate::Block]) -> Result<String, crate::SaveError> {
+    render::document(blocks)
+}
+
 use crate::{Block, DocFile, DocHeader, Document, Format, Id, LoadError, SaveError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
