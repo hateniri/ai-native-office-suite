@@ -575,7 +575,7 @@
   },
   {
     "name": "workflow_start",
-    "description": "承認手順を開始、または修正後に同じ依頼を再提出",
+    "description": "approval または finalize を開始、または修正後に同じ依頼を再提出",
     "access": "write",
     "available": true,
     "document": true,
@@ -586,6 +586,7 @@
       "params?": {
         "type":"object", "required":["steps"], "additionalProperties":false,
         "properties":{
+          "rule_set":{"enum":["invoice-jp"]},
           "deadline":{"type":["string","null"],"format":"date-time"},
           "steps":{"type":"array","minItems":1,"maxItems":100,"items":{
             "type":"object","required":["assignees"],"additionalProperties":false,

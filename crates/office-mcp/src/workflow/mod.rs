@@ -1,4 +1,5 @@
-//! Local approval graph. Checkpoints and their event stream are independent of document contents.
+//! Local approval and finalization graphs. Checkpoints and their event stream are independent of document contents.
+mod finalize;
 mod state;
 mod store;
 #[cfg(test)]
@@ -17,7 +18,7 @@ use office_core::{
 };
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
-use state::{Decision, Events, State, Status, Time};
+use state::{Decision, Events, Graph, State, Status, Time};
 use std::{path::Path, time::SystemTime};
 use store::{Location, db_error};
 use uuid::Uuid;
@@ -113,7 +114,7 @@ fn list(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
         ));
     }
     let mut items = Vec::new();
-    for loc in store::locations(ws, None, Some(&actor.id))? {
+    for loc in store::locations(ws, store::Lookup::Assignee(&actor.id))? {
         let state = status(&loc, actor, false)?;
         if state["status"] == "waiting"
             && state["pending"]["assignees"]
@@ -198,7 +199,7 @@ impl<'a> Request<'a> {
     }
 }
 
-fn start(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
+fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Value> {
     let path = ws.identify(args).map_err(problem)?;
     let snap = Snapshot::open(&path, true).map_err(store_error)?;
     if args["document_id"]
@@ -225,10 +226,20 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
     if args["base_revision"].as_u64() != Some(snap.revision) {
         return Err(conflict(snap.revision, &snap.content_hash, Value::Null));
     }
-    let params =
+    let mut params: state::Params =
         serde_json::from_value(args["params"].clone()).map_err(|e| invalid("/params", e))?;
+    if graph == Graph::Finalize {
+        store::initialize_finalizations(&tx)?;
+        params.rule_set = finalize::validate(&snap.document, params.rule_set.as_deref())?;
+    } else if params.rule_set.is_some() {
+        return Err(invalid(
+            "/params/rule_set",
+            "帳票検証の指定は finalize に適用できます。",
+        ));
+    }
     let mut events = Events::new(&actor.id, now());
     let mut st = State::start(
+        graph,
         snap.document.id(),
         snap.revision,
         &snap.content_hash,
@@ -334,8 +345,36 @@ fn apply(
     source: std::result::Result<&Snapshot, (&str, &str)>,
     ev: &mut Events<'_>,
 ) -> Result<Option<Value>> {
+    if req.name == "workflow_start" && req.args["workflow"] != json!(st.graph_id) {
+        return Err(invalid("/workflow", "開始時のグラフを指定してください。"));
+    }
     if st.terminal() {
         return Err(invalid("/workflow_id", "終端状態のワークフローです。"));
+    }
+    if st.graph_id == Graph::Finalize
+        && st.status == Status::Running
+        && req.name == "workflow_approve"
+    {
+        if st.approved_by() != Some(&req.actor.id) {
+            return Err(denied("この確定の再送には最後の承認者の資格が必要です。"));
+        }
+        if req.args["base_revision"].as_u64() != Some(st.payload.revision)
+            || req.args["content_hash_seen"]
+                .as_str()
+                .is_some_and(|seen| Some(seen) != st.approved_hash.as_deref())
+            || req.args["step_id"].as_str().is_some_and(|id| {
+                st.current_step
+                    .checked_sub(1)
+                    .is_none_or(|i| st.steps[i].spec.step_id != id)
+            })
+        {
+            return Err(conflict(
+                st.payload.revision,
+                &st.payload.content_hash,
+                json!(st.pending),
+            ));
+        }
+        return Ok(None);
     }
     authorize(req, st)?;
     let (revision, hash) = match source {
@@ -355,7 +394,7 @@ fn apply(
     };
     let reviewing = matches!(req.name, "workflow_approve" | "workflow_reject");
     if reviewing && (hash != st.payload.content_hash || revision != st.payload.revision) {
-        st.restart_review(revision, &hash, false, ev);
+        finalize::restart_review(st, source.expect("available source"), false, ev);
         return Ok(Some(conflict(revision, &hash, json!(st.pending))));
     }
     if req.args["base_revision"].as_u64() != Some(revision)
@@ -368,7 +407,13 @@ fn apply(
     }
     match req.name {
         "workflow_cancel" => return cancel(req, tx, st, ev, revision, &hash),
-        "workflow_start" => st.restart_review(revision, &hash, true, ev),
+        "workflow_start" => {
+            if let Some(err) =
+                finalize::restart_review(st, source.expect("available source"), true, ev)
+            {
+                return Ok(Some(err));
+            }
+        }
         "workflow_approve" => st.decide(Decision::Approved, req.args["comment"].as_str(), ev),
         "workflow_reject" => {
             let reason = req.args["reason"]
@@ -386,15 +431,12 @@ fn apply(
     }
     Ok(None)
 }
-fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
-    {
-        let db = store::open(&loc.db, false)?;
-        let st = store::load(&db, loc.id)?;
-        if !st.participant(&req.actor.id) && !req.actor.admin {
-            req.audit_attempt(&store::open(&loc.db, true)?, &st, "permission_denied")?;
-            return Err(denied("この承認依頼の参加者ではありません。"));
-        }
-    }
+type SourceIssue = (&'static str, &'static str);
+fn open_source(
+    ws: &Workspace,
+    loc: &Location,
+    id: Id,
+) -> Result<std::result::Result<Snapshot, SourceIssue>> {
     // Only follow visible, workspace-relative paths. An inaccessible directory
     // or a symlink is a permission error, not a missing original document.
     let relative = loc
@@ -404,9 +446,10 @@ fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
         .to_str()
         .ok_or_else(|| db_error("文書名が不正です。"))?;
     let missing_source = ("not_found", "元の位置に対象文書の ID を確認できません。");
-    let snap = match ws.path(relative) {
+    Ok(match ws.path(relative) {
         Ok(path) => match Snapshot::open(&path, true) {
-            Ok(s) => Ok(s),
+            Ok(s) if s.document.id() == id => Ok(s),
+            Ok(_) => Err(missing_source),
             Err(snapshot::Error::Invalid(_)) => {
                 Err(("validation_failed", "承認対象の文書が破損しています。"))
             }
@@ -416,7 +459,19 @@ fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
             Err(missing_source)
         }
         Err(p) => return Err(problem(p)),
+    })
+}
+fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
+    let document_id = {
+        let db = store::open(&loc.db, false)?;
+        let st = store::load(&db, loc.id)?;
+        if !st.participant(&req.actor.id) && !req.actor.admin {
+            req.audit_attempt(&store::open(&loc.db, true)?, &st, "permission_denied")?;
+            return Err(denied("この承認依頼の参加者ではありません。"));
+        }
+        st.document_id
     };
+    let snap = open_source(ws, loc, document_id)?;
     let mut db = store::open(&loc.db, true)?;
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -430,13 +485,7 @@ fn change(ws: &Workspace, loc: &Location, req: Request<'_>) -> Result<Value> {
     let at = now();
     expire(&tx, &loc.source, &mut st, at)?;
     let mut ev = Events::new(&req.actor.id, at);
-    let source = snap.as_ref().map_err(|&issue| issue).and_then(|s| {
-        if s.document.id() == st.document_id {
-            Ok(s)
-        } else {
-            Err(missing_source)
-        }
-    });
+    let source = snap.as_ref().map_err(|&issue| issue);
     // Validation errors leave the workflow untouched. A cancellation token
     // and a refreshed pending hash are deliberate, committable responses.
     let reply = match apply(&req, &tx, &mut st, source, &mut ev) {
@@ -500,11 +549,12 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
         return list(ws, actor, args);
     }
     if name == "workflow_get_status" {
-        return status(
-            &store::locate(ws, identifier(&args["workflow_id"])?)?,
-            actor,
-            true,
-        );
+        let loc = store::locate(ws, identifier(&args["workflow_id"])?)?;
+        let reply = status(&loc, actor, true)?;
+        if reply["graph_id"] == "finalize" && reply["status"] == "completed" {
+            finalize::publish(&loc)?;
+        }
+        return Ok(reply);
     }
     if !human_id(&actor.id) {
         audit_error(ws, actor, name, args, "permission_denied")?;
@@ -517,13 +567,17 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
                 "承認依頼の開始・再提出には文書の編集権限が必要です。",
             ));
         }
-        if args["workflow"] != "approval" {
-            return Err(unsupported(
-                "このバッチで開始できるのは approval グラフです。",
-            ));
-        }
+        let graph = match args["workflow"].as_str() {
+            Some("approval") => Graph::Approval,
+            Some("finalize") => Graph::Finalize,
+            _ => {
+                return Err(unsupported(
+                    "開始できるのは approval または finalize グラフです。",
+                ));
+            }
+        };
         if args.get("workflow_id").is_none() {
-            return start(ws, actor, args);
+            return start(ws, actor, args, graph);
         }
     }
     let loc = store::locate(ws, identifier(&args["workflow_id"])?)?;
@@ -538,9 +592,23 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
             return Err(invalid("/workflow_id", "文書と承認依頼が一致しません。"));
         }
     }
-    change(
+    let reply = change(
         ws,
         &loc,
         Request::new(name, actor, args, &loc.source, loc.id),
-    )
+    )?;
+    if reply["graph_id"] == "finalize" && reply["status"] == "running" {
+        return finalize::advance(ws, &loc, reply["payload"]["round"].as_u64());
+    }
+    Ok(reply)
+}
+
+pub(super) fn recover(ws: &Workspace) -> Result<()> {
+    for loc in store::locations(ws, store::Lookup::FinalizationsToResume)? {
+        // A transient failure leaves the durable action available for a retry.
+        if let Err(e) = finalize::advance(ws, &loc, None) {
+            eprintln!("finalize {}: {}", loc.id, e["error"]["code"]);
+        }
+    }
+    Ok(())
 }

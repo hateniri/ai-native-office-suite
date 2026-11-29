@@ -2274,7 +2274,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "承認手順を開始、または修正後に同じ依頼を再提出",
+      "description": "approval または finalize を開始、または修正後に同じ依頼を再提出",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -2311,6 +2311,11 @@
                 "type": [
                   "string",
                   "null"
+                ]
+              },
+              "rule_set": {
+                "enum": [
+                  "invoice-jp"
                 ]
               },
               "steps": {

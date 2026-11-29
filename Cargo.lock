@@ -892,11 +892,13 @@ dependencies = [
  "jsonschema",
  "num-bigint",
  "office-core",
+ "office-pdf",
  "rmcp",
  "rusqlite",
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "uuid",
 ]

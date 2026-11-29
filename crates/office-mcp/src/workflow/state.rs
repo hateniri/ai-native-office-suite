@@ -9,6 +9,17 @@ use std::collections::HashSet;
 pub type Time = DateTime<Utc>;
 pub const VERSION: &str = "1";
 
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Graph {
+    Approval,
+    Finalize,
+}
+pub const VALIDATE: &str = "validate";
+pub const VERIFY: &str = "verify_hash";
+pub const PDF: &str = "pdf_finalize";
+pub const NOTIFY: &str = "notify";
+
 #[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
@@ -30,6 +41,7 @@ pub enum Quorum {
 pub struct Params {
     steps: Vec<StepSpec>,
     deadline: Option<DateTime<FixedOffset>>,
+    pub rule_set: Option<String>,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +90,23 @@ pub struct Step {
     status: StepStatus,
     decisions: Vec<Vote>,
 }
+impl Step {
+    fn automatic(id: &str, kind: &str, title: &str) -> Self {
+        Self {
+            spec: StepSpec {
+                step_id: id.into(),
+                title: title.into(),
+                kind: kind.into(),
+                assignees: vec![],
+                mode: Mode::Sequential,
+                quorum: Quorum::All,
+                deadline: None,
+            },
+            status: StepStatus::Pending,
+            decisions: vec![],
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -118,12 +147,14 @@ pub struct Payload {
     pub round: u64,
     pub revision: u64,
     pub content_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_set: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
 pub struct State {
     pub workflow_id: Id,
     pub thread_id: Id,
-    pub graph_id: String,
+    pub graph_id: Graph,
     pub graph_version: String,
     pub document_id: Id,
     pub base_revision: u64,
@@ -168,6 +199,7 @@ impl<'a> Events<'a> {
 
 impl State {
     pub fn start(
+        graph: Graph,
         document_id: Id,
         revision: u64,
         hash: &str,
@@ -182,6 +214,10 @@ impl State {
         }
         let mut steps = Vec::new();
         let mut ids = HashSet::new();
+        if graph == Graph::Finalize {
+            ids.extend([VALIDATE, VERIFY, PDF, NOTIFY].map(String::from));
+            steps.push(Step::automatic(VALIDATE, "check", "原稿の検証"));
+        }
         for (i, mut spec) in params.steps.into_iter().enumerate() {
             let at = format!("/params/steps/{i}");
             if spec.kind != "approval" {
@@ -224,11 +260,18 @@ impl State {
                 decisions: vec![],
             });
         }
+        if graph == Graph::Finalize {
+            steps.extend([
+                Step::automatic(VERIFY, "check", "承認した版との照合"),
+                Step::automatic(PDF, "action", "確定 PDF の生成"),
+                Step::automatic(NOTIFY, "notify", "確定の通知"),
+            ]);
+        }
         let id = Id::generate().map_err(|e| invalid("/workflow_id", e))?;
         let mut state = Self {
             workflow_id: id,
             thread_id: id,
-            graph_id: approval(),
+            graph_id: graph,
             graph_version: VERSION.into(),
             document_id,
             base_revision: revision,
@@ -247,14 +290,42 @@ impl State {
                 round: 1,
                 revision,
                 content_hash: hash.into(),
+                rule_set: params.rule_set,
             },
         };
         ev.add(&state, "started", Value::Null);
+        state.validation_complete(ev);
         state.wait_for_approval("", ev);
         Ok(state)
     }
     pub fn terminal(&self) -> bool {
         !matches!(self.status, Status::Running | Status::Waiting)
+    }
+    fn validation_complete(&mut self, ev: &mut Events<'_>) {
+        if self.graph_id == Graph::Finalize {
+            self.complete_node(VALIDATE, json!({"rule_set":self.payload.rule_set}), ev);
+        }
+    }
+    pub fn complete_node(&mut self, event: &str, detail: Value, ev: &mut Events<'_>) {
+        let step = &mut self.steps[self.current_step];
+        debug_assert_eq!(step.spec.step_id, event);
+        step.status = StepStatus::Completed;
+        ev.add(self, event, detail);
+        if self.current_step + 1 < self.steps.len() {
+            self.current_step += 1;
+        }
+    }
+    pub fn approved_by(&self) -> Option<&str> {
+        let mut approvals = self.steps.iter().filter(|s| s.spec.kind == "approval");
+        if !approvals.clone().all(|s| s.status == StepStatus::Completed) {
+            return None;
+        }
+        let vote = approvals.next_back()?.decisions.last()?;
+        (vote.decision == Decision::Approved
+            && vote.round == self.payload.round
+            && Some(&vote.content_hash) == self.approved_hash.as_ref()
+            && human_id(&vote.actor))
+        .then_some(&vote.actor)
     }
     pub fn participant(&self, actor: &str) -> bool {
         self.initiator == actor
@@ -303,6 +374,30 @@ impl State {
         self.status = Status::Waiting;
         ev.add(self, "waiting", Value::Null);
     }
+    fn wait_for_correction(&mut self, ev: &mut Events<'_>) {
+        let step = &mut self.steps[self.current_step];
+        step.status = StepStatus::Waiting;
+        self.status = Status::Waiting;
+        self.pending = Some(Pending {
+            kind: "changes_requested".into(),
+            step_id: step.spec.step_id.clone(),
+            title: step.spec.title.clone(),
+            assignees: vec![self.initiator.clone()],
+            summary: "開始者の修正と再提出を待っています。".into(),
+            document_id: self.document_id,
+            revision: self.payload.revision,
+            content_hash: self.payload.content_hash.clone(),
+            diff_summary: self
+                .pending
+                .as_ref()
+                .map(|p| p.diff_summary.clone())
+                .unwrap_or_default(),
+            actions: vec![],
+            requested_at: ev.at,
+            resume_tool: Some("workflow_start".into()),
+        });
+        ev.add(self, "changes_requested", Value::Null);
+    }
     pub fn ensure_reviewer(&self, actor: &str, step_id: Option<&str>) -> Result<()> {
         let p = self
             .pending
@@ -339,15 +434,7 @@ impl State {
                 self.finish(Status::Rejected, "rejected", json!({"reason":comment}), ev)
             }
             Decision::ChangesRequested => {
-                let p = self.pending.as_mut().unwrap();
-                p.kind = "changes_requested".into();
-                p.assignees = vec![self.initiator.clone()];
-                p.actions.clear();
-                p.resume_tool = Some("workflow_start".into());
-                p.summary = "開始者の修正と再提出を待っています。".into();
-                p.requested_at = ev.at;
-                self.status = Status::Waiting;
-                ev.add(self, "changes_requested", Value::Null);
+                self.wait_for_correction(ev);
             }
             Decision::Approved => {
                 let step = &mut self.steps[self.current_step];
@@ -375,6 +462,18 @@ impl State {
                         return;
                     }
                     self.current_step += 1;
+                    if self.graph_id == Graph::Finalize
+                        && self.steps[self.current_step].spec.step_id == VERIFY
+                    {
+                        self.approved_hash = Some(self.payload.content_hash.clone());
+                        self.pending = None;
+                        ev.add(
+                            self,
+                            "approved",
+                            json!({"approved_hash":self.approved_hash}),
+                        );
+                        return;
+                    }
                 }
                 self.wait_for_approval("", ev);
             }
@@ -385,6 +484,7 @@ impl State {
         revision: u64,
         hash: &str,
         resubmission: bool,
+        valid: bool,
         ev: &mut Events<'_>,
     ) {
         self.status = Status::Running;
@@ -405,6 +505,12 @@ impl State {
             },
             Value::Null,
         );
+        if !valid {
+            ev.add(self, "validation_failed", Value::Null);
+            self.wait_for_correction(ev);
+            return;
+        }
+        self.validation_complete(ev);
         self.wait_for_approval(
             if resubmission {
                 "修正後の再提出"

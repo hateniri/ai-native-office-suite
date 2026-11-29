@@ -102,6 +102,9 @@ impl Server {
                 let _ = Snapshot::open(&file, true);
             }
         }
+        if let Err(e) = workflow::recover(&workspace) {
+            eprintln!("確定処理の復旧: {}", e["error"]["message"]);
+        }
         Ok(Self { workspace, actor })
     }
     fn audit_rejected_document(

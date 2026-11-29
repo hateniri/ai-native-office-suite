@@ -1,4 +1,4 @@
-use super::state::{Decision, Events, State, Status, Time};
+use super::state::{Decision, Events, Graph, State, Status, Time};
 use office_core::Id;
 use serde_json::{Value, json};
 
@@ -9,7 +9,15 @@ fn fixture(deadline: Option<Time>, events: &mut Events<'_>) -> State {
     let params = serde_json::from_value(json!({"deadline":deadline,
         "steps":[{"step_id":"first","assignees":["user:one","user:two"]}]}))
     .unwrap();
-    State::start(Id::generate().unwrap(), 3, "sha256:example", params, events).unwrap()
+    State::start(
+        Graph::Approval,
+        Id::generate().unwrap(),
+        3,
+        "sha256:example",
+        params,
+        events,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -39,7 +47,7 @@ fn checkpoints_conform_to_the_shared_schema_including_decisions_and_terminals() 
         &mut alice,
     );
     check(&state);
-    state.restart_review(4, "sha256:revised", true, &mut owner);
+    state.restart_review(4, "sha256:revised", true, true, &mut owner);
     state.decide(Decision::Approved, None, &mut alice);
     check(&state);
     state.decide(Decision::Approved, Some("確認済み"), &mut bob);

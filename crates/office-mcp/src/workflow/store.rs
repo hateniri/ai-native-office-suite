@@ -32,6 +32,12 @@ pub fn initialize(db: &Connection) -> Result<()> {
         workflow_id TEXT NOT NULL, seq INTEGER NOT NULL, entry TEXT NOT NULL, PRIMARY KEY(workflow_id,seq));")
         .map_err(db_error)
 }
+pub fn initialize_finalizations(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS finalized_pdfs (
+        workflow_id TEXT PRIMARY KEY, finalized_id TEXT NOT NULL UNIQUE, action_key TEXT NOT NULL UNIQUE,
+        pdf_hash TEXT NOT NULL, bytes BLOB NOT NULL, published INTEGER NOT NULL DEFAULT 0)")
+        .map_err(db_error)
+}
 #[derive(Clone)]
 pub struct Location {
     pub db: PathBuf,
@@ -39,31 +45,41 @@ pub struct Location {
     pub id: Id,
 }
 
-pub fn locations(ws: &Workspace, id: Option<Id>, assignee: Option<&str>) -> Result<Vec<Location>> {
+pub enum Lookup<'a> {
+    Id(Id),
+    Assignee(&'a str),
+    FinalizationsToResume,
+}
+pub fn locations(ws: &Workspace, lookup: Lookup<'_>) -> Result<Vec<Location>> {
+    let (table, query, arg) = match lookup {
+        Lookup::Id(id) => ("workflow_checkpoints",
+            "SELECT id,source FROM workflow_checkpoints WHERE id=?1", Some(id.to_string())),
+        Lookup::Assignee(who) => ("workflow_checkpoints",
+            "SELECT id,source FROM workflow_checkpoints WHERE json_extract(state,'$.status')='waiting'
+             AND EXISTS (SELECT 1 FROM json_each(state,'$.pending.assignees') WHERE value=?1) ORDER BY id",
+            Some(who.to_owned())),
+        Lookup::FinalizationsToResume => ("finalized_pdfs",
+            "SELECT id,source FROM workflow_checkpoints w WHERE json_extract(state,'$.graph_id')='finalize'
+             AND (json_extract(state,'$.status')='running' OR EXISTS
+             (SELECT 1 FROM finalized_pdfs p WHERE p.workflow_id=w.id AND p.published=0))", None),
+    };
     let mut found = Vec::new();
     for path in ws.state_files().map_err(crate::server::problem)? {
         let db = open(&path, false)?;
         let exists: bool = db
             .query_row(
                 "SELECT EXISTS (SELECT 1 FROM sqlite_master
-                 WHERE type='table' AND name='workflow_checkpoints')",
-                [],
+                 WHERE type='table' AND name=?1)",
+                [table],
                 |row| row.get(0),
             )
             .map_err(db_error)?;
         if !exists {
             continue;
         }
-        let mut stmt = db
-            .prepare(
-                "SELECT id,source FROM workflow_checkpoints WHERE
-            (?1 IS NULL OR id=?1) AND (?2 IS NULL OR
-            (json_extract(state,'$.status')='waiting' AND EXISTS
-            (SELECT 1 FROM json_each(state,'$.pending.assignees') WHERE value=?2))) ORDER BY id",
-            )
-            .map_err(db_error)?;
+        let mut stmt = db.prepare(query).map_err(db_error)?;
         let rows = stmt
-            .query_map(params![id.map(|i| i.to_string()), assignee], |r| {
+            .query_map(rusqlite::params_from_iter(arg.iter()), |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })
             .map_err(db_error)?;
@@ -83,7 +99,7 @@ pub fn locations(ws: &Workspace, id: Option<Id>, assignee: Option<&str>) -> Resu
     Ok(found)
 }
 pub fn locate(ws: &Workspace, id: Id) -> Result<Location> {
-    let mut rows = locations(ws, Some(id), None)?;
+    let mut rows = locations(ws, Lookup::Id(id))?;
     if rows.len() > 1 {
         return Err(db_error("ワークフロー ID が重複しています。"));
     }
@@ -102,7 +118,6 @@ pub fn load(db: &Connection, id: Id) -> Result<State> {
         serde_json::from_str(&raw.ok_or_else(|| missing(&id.to_string()))?).map_err(db_error)?;
     if state.workflow_id != id
         || state.thread_id != id
-        || state.graph_id != "approval"
         || state.graph_version != super::state::VERSION
         || state.current_step >= state.steps.len()
     {
@@ -180,11 +195,25 @@ pub fn save(
             params![id, seq, event.to_string()],
         )
         .map_err(db_error)?;
-        let audit = json!({"timestamp":ev.at,"actor":{"id":ev.actor,"kind":actor::kind(ev.actor)},"tool":tool,
+        let mut audit = json!({"timestamp":ev.at,"actor":{"id":ev.actor,"kind":actor::kind(ev.actor)},"tool":tool,
             "document_id":state.document_id,"workflow_id":id,"seq":seq,"status":event["type"],"decision":event["decision"],
             "before_revision":event["document_revision"],"after_revision":event["document_revision"],
             "before_content_hash":event["content_hash"],"after_content_hash":event["content_hash"],
             "arguments":{"step_id":event["step_id"],"round":event["round"]},"confirmed":confirmed,"confirmed_by":confirmed.then_some(ev.actor)});
+        if event["type"] == super::state::PDF {
+            audit["tool"] = json!(super::state::PDF);
+            audit["confirmed"] = json!(true);
+            for field in [
+                "confirmed_by",
+                "confirmation_method",
+                "finalized_id",
+                "pdf_hash",
+                "idempotency_key",
+            ] {
+                audit[field] = event[field].clone();
+            }
+            audit["approved_hash"] = event["content_hash"].clone();
+        }
         snapshot::append_audit(tx, &key, &audit).map_err(store_error)?;
     }
     Ok(())
