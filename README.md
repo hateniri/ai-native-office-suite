@@ -6,9 +6,9 @@
 
 ライセンス: Apache License 2.0
 
-## ブラウザーで JMD 文書を編集する
+## ブラウザーで文書・表・スライドを編集する
 
-`office-web` は起動時に選んだ1つの単体テキスト文書を開きます。週報を試すときは、コピーを作って起動できます。
+`office-web` は起動時に選んだ1ファイルを開きます。拡張子と内容が一致する単体テキストの `.jmd`・`.jsheet`・`.jslide` に対応しています。週報はコピーを作って起動できます。
 
 ```sh
 cp tests/fixtures/weekly-report.jmd /tmp/weekly-report.jmd
@@ -17,24 +17,48 @@ cargo run --locked -p office-web -- /tmp/weekly-report.jmd 3000
 
 起動時に端末に表示される `http://127.0.0.1:3000/` をブラウザーで開きます。ポートを省略すると3000、`0` を指定すると空いているポートを使います。終了は端末で Ctrl+C です。
 
+### 文書（.jmd）
+
 1. 「閲覧」で見出し、段落、リスト、表を読みます。「目次」から見出しに移れます。縦書き指定の文書は横書きで表示し、設定を保存します。
 2. 「編集」で見出し・段落・リスト項目の入力欄が開きます。ルビの親文字と読み、リンクの表示名、書式のある文字列は個別に直せます。閲覧に切り替えると、保存前の内容も確認できます。
 3. 「保存」または Ctrl+S（macOS は ⌘+S）で同じファイルに反映し、画面に内容の SHA-256 を表示します。変更がなければ入力ファイルのバイト列を維持します。変更時はコアが正規形で書き戻すため、手書きの記号やフロントマターの書式・コメントは正規化の対象になります。
 
 未知のディレクティブは「原文を保持」から確認できます。表・参照・埋め込みは閲覧用です。保存して再度開いたときに構造や未知の値が失われる編集はエラーになります。他のタブやツールが先にファイルを更新した場合は、入力欄の変更を控えてからページを再読み込みしてください。
 
+### 表（.jsheet）
+
+```sh
+cp tests/fixtures/invoice.jsheet /tmp/invoice.jsheet
+cargo run --locked -p office-web -- /tmp/invoice.jsheet 3000
+```
+
+「シート一覧」で「明細」と「請求書」に移れます。明細は列と行を表で、帳票レイアウトは定義済みのセルを A1 形式の位置と値で表示します。「編集」でセルを選び、表の下の入力欄に新しい値を入れて「保存」します。Esc で選んだセルに戻れます。「値の種類」では空セルと空文字列を区別でき、金額は最小単位の整数、数値は十進表記で入力します。
+
+明細の「金額」には列式 `= 数量 * 単価`、請求書の A3 にはセル式 `= SUM(明細.金額)` が表示されます。列式の保存値は `null`、計算状態は「未評価」です。帳票セルの式は文字列として編集できます。構造化セルと未知の列型は閲覧用です。
+
+### スライド（.jslide）
+
+```sh
+cp tests/fixtures/proposal.jslide /tmp/proposal.jslide
+cargo run --locked -p office-web -- /tmp/proposal.jslide 3000
+```
+
+「スライド一覧」から各ページへ移り、タイトルと役割ごとのブロックを読みます。「発表者ノート」を開くと説明用の文章も確認できます。「編集」ではタイトル、本文の文字列、ルビ、ノートを個別に変更できます。「閲覧」で下書きを確認し、「保存」または Ctrl+S（macOS は ⌘+S）で書き戻します。
+
+全形式とも、保存後に内容の SHA-256 が表示されます。変更のない保存では元のバイト列を維持します。競合やデータを保持できない編集では、理由を表示し、画面に入力内容を残します。
+
 ### 実装と動作確認
 
-`GET /api/document` はファイル名、ヘッダー、ブロック、元バイト列の `revision`、正規形の `content_hash` を返します。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。各編集はブロック ULID、インラインの添字列、変更する文字列を指定します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
+`GET /api/document` はファイル名、`format`、ヘッダー、元バイト列の `revision`、正規形の `content_hash` と、形式に応じて `blocks`・`sheets`・`slides` を返します。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。本文はブロック ULID とインライン位置、表のセルはシート・行・列の ULID、帳票セルはシート ULID とセル参照で指定します。数値は API 上で `{"kind":"number","value":"3.25"}` のように渡し、JSON ファイルには数値として保存します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit/structured.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
 
-UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは [TypeScript のソース](crates/office-web/ui/app.ts) を編集し、`tsc -p crates/office-web/ui` で同梱の `app.js` を更新します。
+UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは TypeScript を編集し、`tsc -p crates/office-web/ui` で同梱の JavaScript を更新します。[画面と保存操作](crates/office-web/ui/app.ts)・[シートの表示と入力](crates/office-web/ui/sheets.ts)
 
 ```sh
 cargo test --locked --workspace
 python3 crates/office-web/tests/smoke.py
 ```
 
-2つ目は Python 3 と curl を使い、一時コピーでサーバーの起動、画面・API の取得、未編集保存のバイト一致、見出し1件の編集、office-inspect のハッシュ照合を行います。
+2つ目は Python 3 と curl を使い、3形式それぞれの一時コピーでサーバーの起動、画面・API の取得、未編集保存のバイト一致、1か所の編集、office-inspect のハッシュ照合を行います。ループバックの待受を制限した環境では `python3 crates/office-web/tests/smoke.py --stdio` で、同じ HTTP リクエストを標準入出力から検証できます。
 
 ## 第1バッチの読み書きコア
 
