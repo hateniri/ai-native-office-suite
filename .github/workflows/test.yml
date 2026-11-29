@@ -1,0 +1,15 @@
+name: Rust
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Check deterministic JSON map configuration
+        run: |
+          cargo tree --locked -e features -i serde_json > "$RUNNER_TEMP/serde-features"
+          ! grep -F 'serde_json feature "preserve_order"' "$RUNNER_TEMP/serde-features"
