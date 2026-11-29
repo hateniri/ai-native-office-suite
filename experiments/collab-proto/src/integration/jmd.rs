@@ -28,7 +28,7 @@ fn mutable_attr(key: &str) -> bool {
 }
 
 pub struct JmdSession {
-    replica: Replica<YrsStore>,
+    pub(super) replica: Replica<YrsStore>,
     base: Tree,
 }
 
@@ -80,6 +80,8 @@ impl JmdSession {
         Ok(replica.save())
     }
 
+    /// Raw Yrs session for the earlier fixed-slot trials. Use
+    /// [super::room::Room] to enroll writers and exchange fenced packets.
     pub fn join(actor: u8, state: &[u8]) -> io::Result<Self> {
         let mut replica = Replica::join(actor, state)?;
         let baseline = replica

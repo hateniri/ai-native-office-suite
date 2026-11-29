@@ -146,6 +146,8 @@ impl SheetTrial {
         Ok(origin.save())
     }
 
+    /// Raw Yrs session for fixed-slot trials. [super::room::Room] handles
+    /// assignment, notification delivery and epoch changes for live replicas.
     pub fn join(actor: u8, state: &[u8]) -> io::Result<Self> {
         let replica = Replica::join(actor, state)?;
         if let Some(raw) = replica.store.field(TABLE_ONLY) {

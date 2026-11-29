@@ -5,6 +5,7 @@ mod columns;
 mod jmd;
 pub mod measure;
 mod rich;
+pub mod room;
 mod text;
 mod tree;
 
@@ -12,7 +13,7 @@ pub use cells::{CellState, SheetTrial};
 pub use jmd::JmdSession;
 
 use crate::{Id, Life, Replica, Store, Trial, YrsStore};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
@@ -37,7 +38,7 @@ fn load_with_ids(bytes: &[u8]) -> io::Result<office_core::Document> {
     Ok(doc)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Revival {
     pub recipient: u8,
     pub block: Id,
@@ -91,6 +92,7 @@ impl Replica<YrsStore> {
     /// re-delete, or restarting before the first view does not erase a notice.
     fn notifications(&self) -> BTreeSet<Revival> {
         let mut by_block = BTreeMap::<Id, Vec<Life>>::new();
+        let mut inbox = BTreeSet::new();
         for (key, value) in self.store.fields() {
             if let Some(event) = key.strip_prefix("event/") {
                 let id = event.split('/').next().unwrap().parse().unwrap();
@@ -98,9 +100,10 @@ impl Replica<YrsStore> {
                     .entry(id)
                     .or_default()
                     .push(serde_json::from_str(&value).unwrap());
+            } else if key.starts_with("notice/") {
+                inbox.insert(serde_json::from_str(&value).expect("compacted revival"));
             }
         }
-        let mut inbox = BTreeSet::new();
         for (block, events) in by_block {
             for delete in events.iter().filter(|e| e.deleted) {
                 if events.iter().any(|edit| {
@@ -119,13 +122,24 @@ impl Replica<YrsStore> {
 }
 
 fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    replace_file(path, bytes, || {})
+}
+
+fn replace_file(path: &Path, bytes: &[u8], published: impl FnOnce()) -> io::Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    let directory = File::open(dir)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     temp.persist(path)?;
-    File::open(dir)?.sync_all()
+    published();
+    directory.sync_all().map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("replacement published; directory sync failed: {e}"),
+        )
+    })
 }

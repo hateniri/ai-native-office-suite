@@ -1,4 +1,7 @@
-use collab_proto::integration::{JmdSession, measure};
+use collab_proto::integration::{
+    JmdSession, measure,
+    room::{Device, Room},
+};
 use office_core::snapshot::digest;
 use serde_json::json;
 use std::{env, io, path::Path};
@@ -26,9 +29,23 @@ fn main() -> io::Result<()> {
                 "sha256": digest(&std::fs::read(output)?)})
             );
         }
+        [cmd, roster, checkpoint, principal, installation] if cmd == "inbox" => {
+            let device = Device {
+                principal: principal.parse().map_err(io::Error::other)?,
+                installation: installation.parse().map_err(io::Error::other)?,
+            };
+            let room = Room::restore(Path::new(roster))?;
+            let mut peer = room.resume(device, Path::new(checkpoint))?;
+            peer.dispatch();
+            println!(
+                "{}",
+                json!({"writer":peer.writer(),"inbox":peer.inbox(),
+                "sha256":digest(&peer.snapshot()?)})
+            );
+        }
         _ => {
             return Err(io::Error::other(
-                "usage: yrs-integration measure | resume CHECKPOINT OUTPUT.jmd",
+                "usage: yrs-integration measure | resume CHECKPOINT OUTPUT.jmd | inbox ROSTER CHECKPOINT PRINCIPAL INSTALLATION",
             ));
         }
     }
