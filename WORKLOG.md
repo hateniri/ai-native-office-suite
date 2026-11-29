@@ -153,3 +153,15 @@
 - 帳票は定義済みセルを位置と値で表示する。結合・罫線・印刷設定、未知シートや未知ブロックの値は元のモデルに保持する。コアの規約で消える項目（明示した空の任意配列など）がある場合は該当の場所を示し、保存を中止する。未編集保存はこの場合にも原文を維持する。
 - 第5バッチ開始時に監督側で第4バッチの実 TCP smoke の回収が完了。週報・請求書・提案書の3形式すべてで GET 200、未編集保存の全バイト一致、編集後ハッシュの一致を確認し、終了0。このシェルでは当時ループバック待受が制限されていた。
 - 監督側で第4バッチの検証記録 `606d8ba` まで push 済み。続く第5バッチ指示書 `7e4c444` も push 済みで、ローカル main と origin/main がその先端で一致した（2026-11-29 12:27 UTC）。
+
+## 第5バッチの作業履歴
+
+| 日時（UTC） | 作業 | テスト結果 |
+|---|---|---|
+| 2026-11-29 12:28 | 第4バッチの監督側での検証・push 回収結果を先に反映し、第5バッチの基準を確認した。 | 変更前のワークスペース全75件成功、失敗0件。 |
+
+### 第5バッチの依存・フォント選定（実装前、12:34 UTC）
+
+- 文書の読み取り・ページ割り付け・CLI は Rust で実装し、横組みと PDF のフォント埋め込みにはシステムの Pango／Cairo を使う。作業環境には Pango 1.57.0 と Cairo 1.18.4 の共有ライブラリがある。確定 PDF の調査候補である純 Rust の Typst＋krilla はこの環境の実行ファイル・Cargo キャッシュに無く、通常の PDF のために組版エンジン一式の取得を必須にしない。PDF のフォント辞書や文字マッピングの独自実装も避ける。[Cairo PDF バックエンド](https://www.cairographics.org/manual/cairo-PDF-Surfaces.html)・[Pango のテキスト描画](https://docs.gtk.org/PangoCairo/func.show_layout_line.html)
+- 出力先と同じディレクトリの一時ファイルを完成後に置換する用途に、ローカルで取得済みの Rust クレート `tempfile` を採用する。手動での一時名・異常時の削除管理の代替として選定した。
+- `gothic` はシステムの Noto Sans CJK JP／Noto Sans JP、`mincho` は Noto Serif CJK JP／Noto Serif JP に解決する。配布元とインストール済み `fonts-noto-cjk` の copyright で SIL Open Font License 1.1 を確認。アプリへのフォント同梱は行わず、出力 PDF に使用グリフを埋め込む。必要な書体が無い場合は導入方法を案内する。[Noto Sans のライセンス](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE)・[Noto Serif のライセンス](https://github.com/notofonts/noto-cjk/blob/main/Serif/LICENSE)

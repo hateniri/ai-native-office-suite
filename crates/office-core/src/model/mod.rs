@@ -121,6 +121,12 @@ pub enum Format {
 }
 
 impl Format {
+    pub fn from_extension(extension: &str) -> Option<Self> {
+        [Self::Jmd, Self::Jsheet, Self::Jslide]
+            .into_iter()
+            .find(|format| extension.eq_ignore_ascii_case(format.name()))
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Jmd => "jmd",

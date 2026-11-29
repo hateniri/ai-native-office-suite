@@ -78,9 +78,7 @@ impl Editor {
             .to_string_lossy()
             .into_owned();
         let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
-        let format = [Format::Jmd, Format::Jsheet, Format::Jslide]
-            .into_iter()
-            .find(|f| ext.eq_ignore_ascii_case(f.name()))
+        let format = Format::from_extension(ext)
             .ok_or_else(|| Error::new(422, "対応する拡張子は .jmd、.jsheet、.jslide です。"))?;
         let path = path.canonicalize()?;
         if !path.is_file() {
