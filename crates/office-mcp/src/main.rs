@@ -1,6 +1,8 @@
+mod actor;
 mod read;
 mod registry;
 mod server;
+mod workflow;
 mod workspace;
 
 use rmcp::{

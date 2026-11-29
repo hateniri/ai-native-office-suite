@@ -119,7 +119,7 @@ pub fn catalog() -> Value {
             schema["anyOf"] = json!([{"required":["document_id"]},{"required":["path"]}]);
         }
         tools.push(json!({"name":def["name"],"description":def["description"],"inputSchema":schema,
-            "annotations":{"readOnlyHint":read,"destructiveHint":destructive,"idempotentHint":true,"openWorldHint":false},
+            "annotations":{"readOnlyHint":read,"destructiveHint":destructive,"idempotentHint":def["idempotent"].as_bool().unwrap_or(true),"openWorldHint":false},
             "x_destructive":destructive,"x_implemented":available}));
     }
     json!({"version":VERSION,"generated_from":"office-mcp/src/catalog.json + MCP_SPEC.md §§2–4",

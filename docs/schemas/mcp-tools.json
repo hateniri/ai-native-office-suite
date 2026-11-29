@@ -2270,33 +2270,129 @@
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "承認・確定・署名ワークフローを開始",
+      "description": "承認手順を開始、または修正後に同じ依頼を再提出",
       "inputSchema": {
         "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "document_id"
+            ]
+          },
+          {
+            "required": [
+              "path"
+            ]
+          }
+        ],
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "document_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string"
           },
           "params": {
+            "additionalProperties": false,
+            "properties": {
+              "deadline": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "steps": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "assignees": {
+                      "items": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "maxItems": 1000,
+                      "minItems": 1,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "deadline": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "enum": [
+                        "sequential",
+                        "parallel"
+                      ]
+                    },
+                    "quorum": {
+                      "enum": [
+                        "all",
+                        "any",
+                        "majority"
+                      ]
+                    },
+                    "step_id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "assignees"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "steps"
+            ],
             "type": "object"
           },
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
           "workflow": {
+            "type": "string"
+          },
+          "workflow_id": {
             "type": "string"
           }
         },
         "required": [
-          "document_id",
-          "workflow"
+          "workflow",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "workflow_start",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
@@ -2305,7 +2401,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "ワークフローの状態と履歴",
+      "description": "承認依頼の状態・提示内容・判断履歴を読む",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2320,7 +2416,7 @@
       },
       "name": "workflow_get_status",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
@@ -2329,12 +2425,21 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "承認待ち一覧",
+      "description": "接続した本人の承認待ち・修正待ち一覧",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "actor": {
             "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [],
@@ -2342,20 +2447,35 @@
       },
       "name": "workflow_list_pending",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "承認する",
+      "description": "提示された版を、指名された本人が承認",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "comment": {
+            "type": "string"
+          },
+          "content_hash_seen": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "step_id": {
             "type": "string"
           },
           "workflow_id": {
@@ -2363,26 +2483,50 @@
           }
         },
         "required": [
-          "workflow_id"
+          "workflow_id",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "workflow_approve",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "差し戻す",
+      "description": "理由付きで差し戻す、または開始者へ修正を依頼",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "content_hash_seen": {
+            "type": "string"
+          },
+          "decision": {
+            "enum": [
+              "reject",
+              "request_changes"
+            ]
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
           "reason": {
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "step_id": {
             "type": "string"
           },
           "workflow_id": {
@@ -2391,13 +2535,14 @@
         },
         "required": [
           "reason",
-          "workflow_id"
+          "workflow_id",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "workflow_reject",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
@@ -2406,11 +2551,21 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "ワークフローを取り消す",
+      "description": "開始者または管理者が確認後に承認依頼を取り消す",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "confirmation_token": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string"
           },
           "workflow_id": {
@@ -2418,13 +2573,14 @@
           }
         },
         "required": [
-          "workflow_id"
+          "workflow_id",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "workflow_cancel",
       "x_destructive": true,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {

@@ -35,6 +35,12 @@ impl Workspace {
         Ok(result)
     }
     pub fn files(&self, dir: &Path) -> Result<Vec<PathBuf>, Problem> {
+        self.walk(dir, false)
+    }
+    pub fn state_files(&self) -> Result<Vec<PathBuf>, Problem> {
+        self.walk(&self.root, true)
+    }
+    fn walk(&self, dir: &Path, state_files: bool) -> Result<Vec<PathBuf>, Problem> {
         if !dir.starts_with(&self.root) || !dir.is_dir() {
             return Err(Problem::invalid(
                 "/path",
@@ -46,14 +52,20 @@ impl Workspace {
         while let Some(folder) = todo.pop() {
             for entry in fs::read_dir(folder).map_err(|e| Problem::invalid("/path", e))? {
                 let e = entry.map_err(|e| Problem::invalid("/path", e))?;
-                if e.file_name().to_string_lossy().starts_with('.') {
-                    continue;
-                }
                 let kind = e.file_type().map_err(|e| Problem::invalid("/path", e))?;
                 let path = e.path();
+                if e.file_name().to_string_lossy().starts_with('.') {
+                    if state_files
+                        && kind.is_file()
+                        && e.file_name() == office_core::snapshot::STATE_FILE
+                    {
+                        out.push(path);
+                    }
+                    continue;
+                }
                 if kind.is_dir() {
                     todo.push(path);
-                } else if kind.is_file() && format(&path).is_some() {
+                } else if !state_files && kind.is_file() && format(&path).is_some() {
                     out.push(path);
                 }
             }

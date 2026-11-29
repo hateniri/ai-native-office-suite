@@ -1,0 +1,92 @@
+//! The stdio session is bound once, before accepting any tool arguments.
+use office_core::snapshot::digest;
+use serde::Deserialize;
+use std::{collections::BTreeMap, fs, io, path::Path};
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentAccess {
+    #[default]
+    None,
+    Read,
+    Edit,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Actor {
+    pub id: String,
+    #[serde(default)]
+    pub admin: bool,
+    #[serde(default)]
+    pub document_access: DocumentAccess,
+}
+
+pub use office_core::auth::{actor_kind as kind, human_id};
+
+impl Actor {
+    pub fn connect(root: &Path) -> io::Result<Self> {
+        let path = root.join(".office-actors.json");
+        let token = std::env::var_os("OFFICE_MCP_TOKEN");
+        let denied = || {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "接続資格情報を確認できません。",
+            )
+        };
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && token.is_none() => {
+                #[cfg(unix)]
+                let id = format!("uid:{}", rustix::process::geteuid().as_raw());
+                #[cfg(not(unix))]
+                let id = {
+                    let output = std::process::Command::new("whoami").output()?;
+                    if !output.status.success() {
+                        return Err(denied());
+                    }
+                    format!("user:{}", String::from_utf8_lossy(&output.stdout).trim())
+                };
+                return Ok(Self {
+                    id,
+                    admin: false,
+                    document_access: DocumentAccess::Edit,
+                });
+            }
+            Ok(meta) if meta.is_file() => {}
+            _ => return Err(denied()),
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+        }
+        let file = options.open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = file.metadata()?;
+            if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0
+            {
+                return Err(denied());
+            }
+        }
+        let token = token
+            .and_then(|t| t.into_string().ok())
+            .filter(|t| t.len() >= 32)
+            .ok_or_else(denied)?;
+        let mut accounts: BTreeMap<String, Self> =
+            serde_json::from_reader(file).map_err(|_| denied())?;
+        let actor = accounts
+            .remove(&digest(token.as_bytes()))
+            .ok_or_else(denied)?;
+        if !(human_id(&actor.id) || matches!(kind(&actor.id), "agent" | "service"))
+            || (!human_id(&actor.id)
+                && (actor.admin || actor.document_access != DocumentAccess::None))
+        {
+            return Err(denied());
+        }
+        Ok(actor)
+    }
+}

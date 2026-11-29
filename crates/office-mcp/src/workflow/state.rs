@@ -1,0 +1,440 @@
+use super::{Result, denied, invalid};
+use crate::actor::human_id;
+use chrono::{DateTime, FixedOffset, Utc};
+use office_core::Id;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+pub type Time = DateTime<Utc>;
+pub const VERSION: &str = "1";
+
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Sequential,
+    Parallel,
+}
+#[derive(Clone, Copy, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quorum {
+    #[default]
+    All,
+    Any,
+    Majority,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Params {
+    steps: Vec<StepSpec>,
+    deadline: Option<DateTime<FixedOffset>>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepSpec {
+    #[serde(default)]
+    pub step_id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default = "approval")]
+    kind: String,
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    mode: Mode,
+    #[serde(default)]
+    quorum: Quorum,
+    deadline: Option<DateTime<FixedOffset>>,
+}
+fn approval() -> String {
+    "approval".into()
+}
+
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Running,
+    Waiting,
+    Completed,
+    Rejected,
+    Cancelled,
+    Expired,
+    Failed,
+}
+#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum StepStatus {
+    Pending,
+    Waiting,
+    Completed,
+    Failed,
+    Skipped,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Step {
+    #[serde(flatten)]
+    pub spec: StepSpec,
+    status: StepStatus,
+    decisions: Vec<Vote>,
+}
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Approved,
+    Rejected,
+    ChangesRequested,
+}
+#[derive(Serialize, Deserialize)]
+struct Vote {
+    actor: String,
+    decision: Decision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    comment: Option<String>,
+    at: Time,
+    revision: u64,
+    content_hash: String,
+    round: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Pending {
+    pub kind: String,
+    pub step_id: String,
+    title: String,
+    pub assignees: Vec<String>,
+    summary: String,
+    document_id: Id,
+    pub revision: u64,
+    pub content_hash: String,
+    pub diff_summary: String,
+    actions: Vec<String>,
+    requested_at: Time,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resume_tool: Option<String>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Payload {
+    pub round: u64,
+    pub revision: u64,
+    pub content_hash: String,
+}
+#[derive(Serialize, Deserialize)]
+pub struct State {
+    pub workflow_id: Id,
+    pub thread_id: Id,
+    pub graph_id: String,
+    pub graph_version: String,
+    pub document_id: Id,
+    pub base_revision: u64,
+    pub approved_hash: Option<String>,
+    pub initiator: String,
+    pub status: Status,
+    pub steps: Vec<Step>,
+    pub current_step: usize,
+    pub pending: Option<Pending>,
+    pub result: Option<Value>,
+    pub error: Option<Value>,
+    pub created_at: Time,
+    pub updated_at: Time,
+    pub deadline: Option<DateTime<FixedOffset>>,
+    pub payload: Payload,
+}
+
+/// Events are accumulated along with the new checkpoint, then committed together.
+pub struct Events<'a> {
+    pub actor: &'a str,
+    pub at: Time,
+    pub entries: Vec<Value>,
+}
+impl<'a> Events<'a> {
+    pub fn new(actor: &'a str, at: Time) -> Self {
+        Self {
+            actor,
+            at,
+            entries: vec![],
+        }
+    }
+    pub fn add(&mut self, state: &State, ty: &str, extra: Value) {
+        let mut entry = json!({"workflow_id":state.workflow_id,"at":self.at,"actor":self.actor,"type":ty,
+            "step_id":state.steps[state.current_step].spec.step_id,"status":state.status,
+            "document_revision":state.payload.revision,"content_hash":state.payload.content_hash,"round":state.payload.round});
+        if let Some(fields) = extra.as_object() {
+            entry.as_object_mut().unwrap().extend(fields.clone());
+        }
+        self.entries.push(entry);
+    }
+}
+
+impl State {
+    pub fn start(
+        document_id: Id,
+        revision: u64,
+        hash: &str,
+        params: Params,
+        ev: &mut Events<'_>,
+    ) -> Result<Self> {
+        if params.steps.is_empty() || params.steps.len() > 100 {
+            return Err(invalid(
+                "/params/steps",
+                "承認手順は1〜100件で指定してください。",
+            ));
+        }
+        let mut steps = Vec::new();
+        let mut ids = HashSet::new();
+        for (i, mut spec) in params.steps.into_iter().enumerate() {
+            let at = format!("/params/steps/{i}");
+            if spec.kind != "approval" {
+                return Err(super::unsupported("今回は approval 手順に対応しています。"));
+            }
+            if spec.step_id.is_empty() {
+                spec.step_id = format!("s{}", i + 1);
+            }
+            if spec.title.is_empty() {
+                spec.title = format!("承認 {}", i + 1);
+            }
+            if spec.step_id.trim().is_empty() || !ids.insert(spec.step_id.clone()) {
+                return Err(invalid(
+                    &format!("{at}/step_id"),
+                    "手順 ID は一意である必要があります。",
+                ));
+            }
+            let mut distinct = HashSet::new();
+            if spec.assignees.is_empty()
+                || spec.assignees.len() > 1000
+                || !spec
+                    .assignees
+                    .iter()
+                    .all(|a| human_id(a) && distinct.insert(a))
+            {
+                return Err(invalid(
+                    &format!("{at}/assignees"),
+                    "重複のない人間の承認者を1〜1,000名指定してください。",
+                ));
+            }
+            if spec.mode == Mode::Sequential && spec.quorum != Quorum::All {
+                return Err(invalid(
+                    &format!("{at}/quorum"),
+                    "順次承認には全員の判断が必要です。",
+                ));
+            }
+            steps.push(Step {
+                spec,
+                status: StepStatus::Pending,
+                decisions: vec![],
+            });
+        }
+        let id = Id::generate().map_err(|e| invalid("/workflow_id", e))?;
+        let mut state = Self {
+            workflow_id: id,
+            thread_id: id,
+            graph_id: approval(),
+            graph_version: VERSION.into(),
+            document_id,
+            base_revision: revision,
+            approved_hash: None,
+            initiator: ev.actor.into(),
+            status: Status::Running,
+            steps,
+            current_step: 0,
+            pending: None,
+            result: None,
+            error: None,
+            created_at: ev.at,
+            updated_at: ev.at,
+            deadline: params.deadline,
+            payload: Payload {
+                round: 1,
+                revision,
+                content_hash: hash.into(),
+            },
+        };
+        ev.add(&state, "started", Value::Null);
+        state.wait_for_approval("", ev);
+        Ok(state)
+    }
+    pub fn terminal(&self) -> bool {
+        !matches!(self.status, Status::Running | Status::Waiting)
+    }
+    pub fn participant(&self, actor: &str) -> bool {
+        self.initiator == actor
+            || self
+                .steps
+                .iter()
+                .any(|s| s.spec.assignees.iter().any(|a| a == actor))
+    }
+    fn wait_for_approval(&mut self, diff: &str, ev: &mut Events<'_>) {
+        let step = &mut self.steps[self.current_step];
+        let votes: HashSet<_> = step
+            .decisions
+            .iter()
+            .filter(|d| d.round == self.payload.round && d.decision == Decision::Approved)
+            .map(|d| &d.actor)
+            .collect();
+        let mut assignees: Vec<_> = step
+            .spec
+            .assignees
+            .iter()
+            .filter(|a| !votes.contains(a))
+            .cloned()
+            .collect();
+        if step.spec.mode == Mode::Sequential {
+            assignees.truncate(1);
+        }
+        let starting = step.status == StepStatus::Pending;
+        step.status = StepStatus::Waiting;
+        self.pending = Some(Pending {
+            kind: approval(),
+            step_id: step.spec.step_id.clone(),
+            title: step.spec.title.clone(),
+            assignees,
+            summary: "提示された版の文書を確認して判断してください。".into(),
+            document_id: self.document_id,
+            revision: self.payload.revision,
+            content_hash: self.payload.content_hash.clone(),
+            diff_summary: diff.into(),
+            actions: vec!["approve".into(), "reject".into(), "request_changes".into()],
+            requested_at: ev.at,
+            resume_tool: None,
+        });
+        if starting {
+            ev.add(self, "step_started", Value::Null);
+        }
+        self.status = Status::Waiting;
+        ev.add(self, "waiting", Value::Null);
+    }
+    pub fn ensure_reviewer(&self, actor: &str, step_id: Option<&str>) -> Result<()> {
+        let p = self
+            .pending
+            .as_ref()
+            .ok_or_else(|| invalid("/workflow_id", "このワークフローは判断を待っていません。"))?;
+        if p.kind != "approval" || !p.assignees.iter().any(|a| a == actor) || !human_id(actor) {
+            return Err(denied("この手順で指名された人間だけが判断できます。"));
+        }
+        if step_id.is_some_and(|id| id != p.step_id) {
+            return Err(invalid("/step_id", "現在の承認手順と一致しません。"));
+        }
+        Ok(())
+    }
+    pub fn decide(&mut self, decision: Decision, comment: Option<&str>, ev: &mut Events<'_>) {
+        self.status = Status::Running;
+        ev.add(self, "resumed", Value::Null);
+        let step = &mut self.steps[self.current_step];
+        step.decisions.push(Vote {
+            actor: ev.actor.into(),
+            decision,
+            comment: comment.map(str::to_owned),
+            at: ev.at,
+            revision: self.payload.revision,
+            content_hash: self.payload.content_hash.clone(),
+            round: self.payload.round,
+        });
+        ev.add(
+            self,
+            "decision",
+            json!({"decision":decision,"comment":comment}),
+        );
+        match decision {
+            Decision::Rejected => {
+                self.finish(Status::Rejected, "rejected", json!({"reason":comment}), ev)
+            }
+            Decision::ChangesRequested => {
+                let p = self.pending.as_mut().unwrap();
+                p.kind = "changes_requested".into();
+                p.assignees = vec![self.initiator.clone()];
+                p.actions.clear();
+                p.resume_tool = Some("workflow_start".into());
+                p.summary = "開始者の修正と再提出を待っています。".into();
+                p.requested_at = ev.at;
+                self.status = Status::Waiting;
+                ev.add(self, "changes_requested", Value::Null);
+            }
+            Decision::Approved => {
+                let step = &mut self.steps[self.current_step];
+                let votes = step
+                    .decisions
+                    .iter()
+                    .filter(|d| d.round == self.payload.round && d.decision == Decision::Approved)
+                    .count();
+                let required = match step.spec.quorum {
+                    Quorum::All => step.spec.assignees.len(),
+                    Quorum::Any => 1,
+                    Quorum::Majority => step.spec.assignees.len() / 2 + 1,
+                };
+                if votes >= required {
+                    step.status = StepStatus::Completed;
+                    ev.add(self, "step_completed", Value::Null);
+                    if self.current_step + 1 == self.steps.len() {
+                        self.approved_hash = Some(self.payload.content_hash.clone());
+                        self.finish(
+                            Status::Completed,
+                            "completed",
+                            json!({"outcome":"approved","approved_hash":self.approved_hash}),
+                            ev,
+                        );
+                        return;
+                    }
+                    self.current_step += 1;
+                }
+                self.wait_for_approval("", ev);
+            }
+        }
+    }
+    pub fn restart_review(
+        &mut self,
+        revision: u64,
+        hash: &str,
+        resubmission: bool,
+        ev: &mut Events<'_>,
+    ) {
+        self.status = Status::Running;
+        self.payload.round += 1;
+        self.payload.revision = revision;
+        self.payload.content_hash = hash.into();
+        self.approved_hash = None;
+        self.current_step = 0;
+        for step in &mut self.steps {
+            step.status = StepStatus::Pending;
+        }
+        ev.add(
+            self,
+            if resubmission {
+                "resubmitted"
+            } else {
+                "document_changed"
+            },
+            Value::Null,
+        );
+        self.wait_for_approval(
+            if resubmission {
+                "修正後の再提出"
+            } else {
+                "対象文書の変更を検出。新しい版で再承認が必要です。"
+            },
+            ev,
+        );
+    }
+    pub fn finish(&mut self, status: Status, event: &str, result: Value, ev: &mut Events<'_>) {
+        self.status = status;
+        self.pending = None;
+        self.result = Some(result);
+        for step in &mut self.steps {
+            match step.status {
+                StepStatus::Completed => {}
+                StepStatus::Waiting if matches!(status, Status::Rejected | Status::Failed) => {
+                    step.status = StepStatus::Failed
+                }
+                _ => step.status = StepStatus::Skipped,
+            }
+        }
+        ev.add(self, event, Value::Null);
+    }
+    pub fn expire_if_due(&mut self, ev: &mut Events<'_>) -> bool {
+        if !self.terminal() && self.deadline.is_some_and(|d| d <= ev.at) {
+            self.finish(Status::Expired, "expired", json!({"outcome":"expired"}), ev);
+            true
+        } else {
+            false
+        }
+    }
+}

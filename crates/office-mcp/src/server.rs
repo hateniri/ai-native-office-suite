@@ -1,4 +1,10 @@
-use crate::{read, registry::TOOLS, workspace::Workspace};
+use crate::{
+    actor::{Actor, DocumentAccess},
+    read,
+    registry::TOOLS,
+    workflow,
+    workspace::Workspace,
+};
 use office_core::{
     operations::{self, Problem},
     snapshot::{self, OperationRecord, Receipt, Snapshot, digest},
@@ -10,20 +16,20 @@ use uuid::Uuid;
 
 pub struct Server {
     workspace: Workspace,
-    actor: String,
+    actor: Actor,
 }
-fn failure(code: &str, message: impl ToString, details: Value) -> Value {
+pub(super) fn failure(code: &str, message: impl ToString, details: Value) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message.to_string(),
         "retryable":matches!(code,"revision_conflict"|"confirmation_required"),"details":details}})
 }
-fn problem(p: Problem) -> Value {
+pub(super) fn problem(p: Problem) -> Value {
     failure(
         p.code,
         &p.message,
         json!({"issues":[{"code":p.kind.unwrap_or(p.code),"location":p.location,"reason":p.message}]}),
     )
 }
-fn store_error(e: snapshot::Error) -> Value {
+pub(super) fn store_error(e: snapshot::Error) -> Value {
     match e {
         snapshot::Error::ReadOnly => failure("permission_denied", e, json!({})),
         snapshot::Error::Conflict { current_revision } => failure(
@@ -47,20 +53,6 @@ fn success(s: &Snapshot, extra: Value) -> Value {
         result.as_object_mut().unwrap().extend(v.clone());
     }
     result
-}
-fn actor() -> std::io::Result<String> {
-    #[cfg(unix)]
-    {
-        Ok(format!("uid:{}", rustix::process::geteuid().as_raw()))
-    }
-    #[cfg(not(unix))]
-    {
-        let result = std::process::Command::new("whoami").output()?;
-        if !result.status.success() {
-            return Err(std::io::Error::other("OS 利用者を特定できません。"));
-        }
-        Ok(String::from_utf8_lossy(&result.stdout).trim().into())
-    }
 }
 struct Request<'a> {
     actor: &'a str,
@@ -89,7 +81,7 @@ impl Request<'_> {
                     .sum::<usize>()
             );
         }
-        json!({"timestamp":time.to_rfc3339(),"actor":{"kind":"human","id":self.actor},"tool":self.name,
+        json!({"timestamp":time.to_rfc3339(),"actor":{"kind":crate::actor::kind(self.actor),"id":self.actor},"tool":self.name,
             "document_id":s.document.id(),"status":status,"before_revision":s.revision,"after_revision":after,
             "before_content_hash":s.content_hash,"after_content_hash":hash,"arguments":arguments,
             "confirmed":confirmed,"confirmed_by":confirmed.then_some(self.actor)})
@@ -99,18 +91,43 @@ impl Request<'_> {
 impl Server {
     pub fn new(path: &Path) -> std::io::Result<Self> {
         let workspace = Workspace::new(path)?;
+        let actor = Actor::connect(&workspace.root)?;
         // Establish snapshot one for existing documents before serving calls.
         // Read-only directories remain available for queries.
-        for file in workspace
-            .files(&workspace.root)
-            .map_err(|p| std::io::Error::other(p.message))?
-        {
-            let _ = Snapshot::open(&file, true);
+        if actor.document_access == DocumentAccess::Edit {
+            for file in workspace
+                .files(&workspace.root)
+                .map_err(|p| std::io::Error::other(p.message))?
+            {
+                let _ = Snapshot::open(&file, true);
+            }
         }
-        Ok(Self {
-            workspace,
-            actor: actor()?,
-        })
+        Ok(Self { workspace, actor })
+    }
+    fn audit_rejected_document(
+        &self,
+        name: &str,
+        args: &Value,
+        selector: &Value,
+        error: Value,
+    ) -> Value {
+        if let Ok(path) = self.workspace.identify(selector)
+            && let Ok(s) = Snapshot::open(&path, true)
+        {
+            let req = Request {
+                actor: &self.actor.id,
+                name,
+                args,
+                fingerprint: digest(args.to_string().as_bytes()),
+            };
+            let status = error["error"]["code"]
+                .as_str()
+                .unwrap_or("validation_failed");
+            if let Err(e) = s.audit(&req.audit(&s, status, s.revision, &s.content_hash, false)) {
+                return store_error(e);
+            }
+        }
+        error
     }
     pub fn call(&self, name: &str, args: Value) -> Value {
         let Some(entry) = TOOLS.get(name) else {
@@ -133,26 +150,42 @@ impl Server {
             ));
             // A routed write with an identifiable document is auditable even if
             // schema validation fails. Only digests and counts are stored.
-            if entry.access != "read"
-                && let Ok(path) = self.workspace.identify(&selector)
-                && let Ok(s) = Snapshot::open(&path, true)
-            {
-                let req = Request {
-                    actor: &self.actor,
+            if name.starts_with("workflow_") && entry.access != "read" {
+                match workflow::audit_error(
+                    &self.workspace,
+                    &self.actor,
                     name,
-                    args: &args,
-                    fingerprint: digest(args.to_string().as_bytes()),
-                };
-                if let Err(e) =
-                    s.audit(&req.audit(&s, "validation_failed", s.revision, &s.content_hash, false))
-                {
-                    return store_error(e);
+                    &args,
+                    "validation_failed",
+                ) {
+                    Ok(true) => return result,
+                    Err(e) => return e,
+                    Ok(false) => {}
                 }
+            }
+            if entry.access != "read" {
+                return self.audit_rejected_document(name, &args, &selector, result);
             }
             return result;
         }
         if name == "office_get_capabilities" {
-            return read::capabilities();
+            let mut v = read::capabilities();
+            v["actor"] = json!({"id":self.actor.id,"kind":crate::actor::kind(&self.actor.id)});
+            return v;
+        }
+        if name.starts_with("workflow_") {
+            return match workflow::call(&self.workspace, &self.actor, name, &args) {
+                Ok(reply) => reply,
+                Err(e) if name == "workflow_start" && args.get("workflow_id").is_none() => {
+                    self.audit_rejected_document(name, &args, &selector, e)
+                }
+                Err(e) => e,
+            };
+        }
+        if self.actor.document_access == DocumentAccess::None
+            || (entry.access != "read" && self.actor.document_access != DocumentAccess::Edit)
+        {
+            return workflow::denied("この接続には指定した文書操作の権限がありません。");
         }
         if name == "file_list" {
             return read::files(&self.workspace, &args).unwrap_or_else(problem);
@@ -183,12 +216,12 @@ impl Server {
         let mut fields = args.as_object().unwrap().clone();
         fields.remove("confirmation_token");
         let fingerprint = digest(
-            json!([self.actor, name, s.document.id(), fields])
+            json!([self.actor.id, name, s.document.id(), fields])
                 .to_string()
                 .as_bytes(),
         );
         let req = Request {
-            actor: &self.actor,
+            actor: &self.actor.id,
             name,
             args: &args,
             fingerprint,
@@ -216,7 +249,7 @@ impl Server {
         let args = req.args;
         let key = args["idempotency_key"].as_str();
         if let Some(key) = key
-            && let Some((fp, first)) = s.replay(&self.actor, key).map_err(store_error)?
+            && let Some((fp, first)) = s.replay(&self.actor.id, key).map_err(store_error)?
         {
             if fp != req.fingerprint {
                 return Err(problem(Problem::invalid(
@@ -291,7 +324,7 @@ impl Server {
         result["content_hash"] = json!(hash);
         let audit = req.audit(s, "applied", rev, &hash, token.is_some());
         let receipt = key.map(|k| Receipt {
-            actor: self.actor.clone(),
+            actor: self.actor.id.clone(),
             key: k.into(),
             fingerprint: req.fingerprint.clone(),
             result: result.clone(),
@@ -320,7 +353,7 @@ impl Server {
             &s.document,
             req.args["data"].clone(),
             req.args["title"].as_str().unwrap(),
-            &self.actor,
+            &self.actor.id,
         )
         .map_err(problem)?;
         let filename = format!("{}.{}", generated.id, generated.format.name());
@@ -337,7 +370,7 @@ impl Server {
         audit["before_revision"] = json!(0);
         audit["before_content_hash"] = Value::Null;
         let receipt = Receipt {
-            actor: self.actor.clone(),
+            actor: self.actor.id.clone(),
             key: key.into(),
             fingerprint: req.fingerprint.clone(),
             result: result.clone(),
