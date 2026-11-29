@@ -147,22 +147,10 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
         params![key, p.revision, p.raw],
     )?;
     if let Some(a) = &p.record.audit {
-        tx.execute(
-            "INSERT INTO audit(file,entry) VALUES (?1,?2)",
-            params![key, a.to_string()],
-        )?;
+        append_audit(&tx, key, a)?;
     }
     if let Some(r) = &p.record.receipt {
-        tx.execute(
-            "INSERT INTO receipts VALUES (?1,?2,?3,?4,?5)",
-            params![
-                p.creation.as_ref().map_or(key, |c| &c.template_key),
-                r.actor,
-                r.key,
-                r.fingerprint,
-                r.result.to_string()
-            ],
-        )?;
+        save_receipt(&tx, p.creation.as_ref().map_or(key, |c| &c.template_key), r)?;
     }
     if let Some(t) = &p.record.trash {
         tx.execute(
@@ -180,6 +168,75 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
+/// Sidecar operations use the same audit and replay tables inside their own
+/// checkpoint transaction, without advancing the document revision.
+pub fn append_audit(db: &Connection, key: &str, entry: &Value) -> Result<()> {
+    db.execute(
+        "INSERT INTO audit(file,entry) VALUES (?1,?2)",
+        params![key, entry.to_string()],
+    )?;
+    Ok(())
+}
+pub fn save_receipt(db: &Connection, file: &str, r: &Receipt) -> Result<()> {
+    db.execute(
+        "INSERT INTO receipts VALUES (?1,?2,?3,?4,?5)",
+        params![file, r.actor, r.key, r.fingerprint, r.result.to_string()],
+    )?;
+    Ok(())
+}
+pub fn issue_confirmation(
+    db: &Connection,
+    file: &str,
+    binding: &str,
+    new_token: &str,
+    now_ms: i64,
+) -> Result<(String, i64)> {
+    db.execute("DELETE FROM confirmations WHERE expires<=?1", [now_ms])?;
+    db.execute(
+        "INSERT INTO confirmations VALUES (?1,?2,?3,?4) ON CONFLICT(file,binding) DO NOTHING",
+        params![
+            file,
+            binding,
+            new_token,
+            now_ms + CONFIRMATION_SECONDS * 1000
+        ],
+    )?;
+    Ok(db.query_row(
+        "SELECT token,expires FROM confirmations WHERE file=?1 AND binding=?2",
+        params![file, binding],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+pub fn matches_confirmation(
+    db: &Connection,
+    file: &str,
+    binding: &str,
+    token: &str,
+    now_ms: i64,
+) -> Result<bool> {
+    Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM confirmations WHERE file=?1 AND binding=?2 AND token=?3 AND expires>?4)",
+            params![file, binding, token, now_ms], |row| row.get(0))?)
+}
+
+pub fn read_receipt(
+    db: &Connection,
+    file: &str,
+    actor: &str,
+    key: &str,
+) -> Result<Option<(String, Value)>> {
+    let value: Option<(String, String)> = db
+        .query_row(
+            "SELECT fingerprint,result FROM receipts WHERE file=?1 AND actor=?2 AND key=?3",
+            params![file, actor, key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    value
+        .map(|(fp, v)| Ok((fp, serde_json::from_str(&v)?)))
+        .transpose()
+}
+
 // Opening the template after an interrupted creation must restore its receipt
 // even when the new document has never been opened.
 fn recover_creations(db: &mut Connection, parent: &Path) -> Result<()> {
@@ -345,23 +402,19 @@ impl Snapshot {
     }
     pub fn replay(&self, actor: &str, key: &str) -> Result<Option<(String, Value)>> {
         let Some(db) = &self.db else { return Ok(None) };
-        let value: Option<(String, String)> = db
-            .query_row(
-                "SELECT fingerprint,result FROM receipts WHERE file=?1 AND actor=?2 AND key=?3",
-                params![self.key, actor, key],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        value
-            .map(|(fp, v)| Ok((fp, serde_json::from_str(&v)?)))
-            .transpose()
+        read_receipt(db, &self.key, actor, key)
+    }
+    pub fn ensure_current(&self) -> Result<()> {
+        if fs::read(&self.path)? != self.bytes {
+            return Err(Error::Conflict {
+                current_revision: self.revision + 1,
+            });
+        }
+        Ok(())
     }
     pub fn audit(&self, entry: &Value) -> Result<()> {
         if let Some(db) = &self.db {
-            db.execute(
-                "INSERT INTO audit(file,entry) VALUES (?1,?2)",
-                params![self.key, entry.to_string()],
-            )?;
+            append_audit(db, &self.key, entry)?;
         }
         Ok(())
     }
@@ -371,28 +424,22 @@ impl Snapshot {
         new_token: &str,
         now_ms: i64,
     ) -> Result<(String, i64)> {
-        let db = self.db.as_ref().ok_or(Error::ReadOnly)?;
-        db.execute("DELETE FROM confirmations WHERE expires<=?1", [now_ms])?;
-        db.execute(
-            "INSERT INTO confirmations VALUES (?1,?2,?3,?4) ON CONFLICT(file,binding) DO NOTHING",
-            params![
-                self.key,
-                binding,
-                new_token,
-                now_ms + CONFIRMATION_SECONDS * 1000
-            ],
-        )?;
-        Ok(db.query_row(
-            "SELECT token,expires FROM confirmations WHERE file=?1 AND binding=?2",
-            params![self.key, binding],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?)
+        issue_confirmation(
+            self.db.as_ref().ok_or(Error::ReadOnly)?,
+            &self.key,
+            binding,
+            new_token,
+            now_ms,
+        )
     }
     pub fn matches_confirmation(&self, binding: &str, token: &str, now_ms: i64) -> Result<bool> {
-        let db = self.db.as_ref().ok_or(Error::ReadOnly)?;
-        Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM confirmations WHERE file=?1 AND binding=?2 AND token=?3 AND expires>?4)",
-            params![self.key, binding, token, now_ms], |row| row.get(0))?)
+        matches_confirmation(
+            self.db.as_ref().ok_or(Error::ReadOnly)?,
+            &self.key,
+            binding,
+            token,
+            now_ms,
+        )
     }
     pub fn commit(&mut self, next: Option<&[u8]>, operation: OperationRecord) -> Result<()> {
         let next = next.filter(|b| *b != self.bytes);
@@ -436,15 +483,7 @@ impl Snapshot {
     }
 
     fn publish(&mut self, target: PathBuf, next: Option<&[u8]>, record: Pending) -> Result<()> {
-        let check_source = || -> Result<()> {
-            if fs::read(&self.path)? != self.bytes {
-                return Err(Error::Conflict {
-                    current_revision: self.revision + 1,
-                });
-            }
-            Ok(())
-        };
-        check_source()?;
+        self.ensure_current()?;
         let key = digest(target.file_name().unwrap().as_encoded_bytes());
         if let Some(bytes) = next {
             let creating = record.creation.is_some();
@@ -458,7 +497,7 @@ impl Snapshot {
                     params![key, serde_json::to_string(&record)?],
                 )?;
             }
-            let result = check_source().and_then(|()| {
+            let result = self.ensure_current().and_then(|()| {
                 let published = if creating {
                     temp.persist_noclobber(&target)
                 } else {

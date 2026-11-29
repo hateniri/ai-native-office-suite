@@ -1,4 +1,5 @@
 //! Deterministic readers and writers for JMD, JSheet and JSlide.
+pub mod auth;
 mod edit;
 mod error;
 pub mod forms;
