@@ -31,7 +31,7 @@ cargo run --release --locked --manifest-path experiments/collab-proto/Cargo.toml
 
 実測機は AMD Ryzen Embedded R2514（4コア・8論理 CPU）、Linux 7.0.0-44-generic x86_64、rustc 1.100.0。release ビルドの比較プロセスを `taskset -c 6` で論理 CPU 6 に固定した。時間は端末内の単調時計で測る。時刻は競合判定に渡さない。
 
-この環境の Cargo は crates.io の名前解決に失敗したため、公開元から読み出したリリースソースと既存キャッシュでビルドした。試作用の公開レジストリのロックは製品から独立している。取得した15パッケージの422パスは Git の blob ID とサイズを照合した。作業用コピーではその Rust ソースをパス指定し、公式 crates.io インデックスの依存・機能宣言を用いた。公開用と計測用のロックは全196パッケージの名前・版・依存関係が一致した。公開された `.crate` アーカイブ本体との全バイト比較は未実施である。[試作の Cargo.lock](../experiments/collab-proto/Cargo.lock)・[yrs の判定対象](https://github.com/y-crdt/y-crdt/tree/v0.28.2/yrs)・[automerge の判定対象](https://github.com/automerge/automerge/tree/rust/automerge-0.12.0/rust/automerge)・[hexane のリリース](https://github.com/automerge/automerge/tree/rust/hexane-1.0.0-alpha.5/rust/hexane)
+この環境の Cargo は crates.io の名前解決に失敗したため、公開元から読み出したリリースソースと既存キャッシュでビルドした。試作用の公開レジストリのロックは製品から独立している。取得した15パッケージの422パスは Git の blob ID とサイズを照合した。作業用コピーではその Rust ソースをパス指定し、公式 crates.io インデックスの依存・機能宣言を用いた。公開用と計測用のロックは全196パッケージの名前・版・依存関係が一致した。公開された `.crate` アーカイブ本体との全バイト比較は未実施である。[試作の Cargo.lock](../experiments/collab-proto/Cargo.lock)・[yrs の判定対象](https://github.com/y-crdt/y-crdt/tree/1c77e8b456828535ed7e71284cd43a14c5d9c237/yrs)・[automerge の判定対象](https://github.com/automerge/automerge/tree/1755d0dbd9a467cb849cf08a5c86e207835f5533/rust/automerge)・[hexane のリリース](https://github.com/automerge/automerge/tree/fc3155796fac55e3e3214f6cd15320b96e4981eb/rust/hexane)
 
 ## 2026-11-29 の結果
 

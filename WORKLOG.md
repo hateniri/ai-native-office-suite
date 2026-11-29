@@ -627,9 +627,12 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 製品 | `cargo build --locked --workspace`、`cargo test --locked --workspace` は終了0。164件成功、失敗0・無視0。`cargo fmt --check` は出力0バイト、`cargo clippy --locked --workspace --all-targets -- -D warnings` は警告0。 |
 | コア MCP | コア公開34件（読15・変更19）。実 stdio で workflow・signing が真、L1 のみ。未導入時の capabilities はコア34件。`--print-registry` と定義 JSON が76,591バイトすべて一致。SHA-256 は `ff49f5d00dfc75310f1335a8998d622e6963e4ec0272e39bb086c38a95381211`。 |
 | 固定入力 | `office-inspect` の週報 `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110`、請求書 `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`、提案書 `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` がすべて従来値と一致。製品のマニフェスト・Cargo.lock・クレート・固定入力・レジストリ・決定台帳は起点から差分0件。 |
+| 結果の保存 | 試作 `79e52d2`、固定版と試験 `ff90429`、最終実装 `8149c8f`、測定結果・推奨案 `6f3cd4b` をコミットした。 |
+| D-013 独立判定 | **OK**。独立ビルドで同梱14件・追加プローブ26件・転送量と保存の照合2件がすべて成功した。CPU 2で5周再計測し、適用中央値は yrs 26.449 ms、automerge 309.515 ms。更新・配信・保存バイト数と各候補の正本 SHA-256 は実装側と一致した。[独立レビュー](docs/REVIEW_BATCH13.md) |
 
 ### 第13バッチの要確認
 
 - **試作の依存取得**　18:17 UTC 時点では `/home/shota/.cargo` と `/tank/userdata/rust/cargo` に指定2クレートがない。通常の fetch は `index.crates.io` の名前解決で失敗し、ネットワーク権限を拡張した `cargo fetch` は環境の承認設定 `sandbox_approval=false` で自動拒否された。dev-01 での取得を依頼した。
 - **実験環境の確保済み**　公式 GitHub のリリースソースで受け入れ試験・比較計測を完了した。使用したソースとビルド条件は結果文書に記載した。crates.io 配布アーカイブとの全バイト照合は未実施。
 - **継続事項**　CRDT の最終決定は比較結果を基に追記案を提示する段階。D-011・D-014 の確定、TSA と L2 運営者証明書の選定は本人判断待ち。L2 PAdES 実署名、L3・JPKI 連携、`approval_to_signing`、Python の LangGraph サービス、プラグインの動的コードロードは後続。N2 の差し戻し票と N3 の原稿消失時の扱いは検討継続。
+- **GitHub 反映**　18:38 UTC、`6f3cd4b` までの `git push origin main` と `git ls-remote origin refs/heads/main` は GitHub の名前解決で終了128。ネットワーク権限を拡張した push も環境の承認設定 `sandbox_approval=false` により自動拒否。GitHub コネクタで当該リポジトリを照会した結果は HTTP 404。この時点の追跡参照は `40ebee6`。
