@@ -227,6 +227,10 @@ fn page_settings_font_roles_and_vertical_fallback() {
     assert!(objects.lines().any(|line| line.contains("/BaseFont")
         && line.contains("NotoSerif")
         && line.contains("Bold")));
+    let future = doc.replace("  size: A5", "  size: A5\n  margin_mm: auto");
+    assert!(fs::read(generate(&dir, "future.jmd", &future)).unwrap() == bytes);
+    let margin = doc.replace("  size: A5", "  size: A5\n  margin_mm: 20");
+    assert!(fs::read(generate(&dir, "margin.jmd", &margin)).unwrap() != bytes);
 }
 
 #[test]

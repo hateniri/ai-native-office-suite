@@ -15,10 +15,7 @@ const RULE: [f64; 3] = [0.63, 0.70, 0.67];
 pub(crate) struct Paper {
     width: f64,
     height: f64,
-    left: f64,
-    right: f64,
-    top: f64,
-    bottom: f64,
+    margin: f64,
 }
 impl Paper {
     pub fn from_page(page: Option<&Page>) -> Result<Self> {
@@ -46,28 +43,17 @@ impl Paper {
             "landscape" => std::mem::swap(&mut w, &mut h),
             other => return Err(format!("未対応の用紙の向きです: {other}").into()),
         }
-        let margin = page.and_then(|p| p.extra.get("margin_mm"));
-        let side = |key: &str| -> Result<f64> {
-            let value = match margin {
-                Some(v) if v.is_object() => v.get(key),
-                other => other,
-            };
-            let mm = match value {
-                Some(v) => v
-                    .as_f64()
-                    .filter(|n| n.is_finite() && *n >= 0.0)
-                    .ok_or("margin_mm には非負のミリメートル値を指定してください。")?,
-                None => 16.0,
-            };
-            Ok(mm * MM)
-        };
+        // margin_mm is an extension used by existing documents. Only interpret
+        // the numeric representation; other representations remain opaque.
+        let margin_mm = page
+            .and_then(|p| p.extra.get("margin_mm"))
+            .and_then(|value| value.as_f64())
+            .filter(|mm| mm.is_finite() && *mm >= 0.0)
+            .unwrap_or(16.0);
         let p = Self {
             width: w * MM,
             height: h * MM,
-            left: side("left")?,
-            right: side("right")?,
-            top: side("top")?,
-            bottom: side("bottom")?,
+            margin: margin_mm * MM,
         };
         if p.inner_width() < 60.0 || p.inner_height() < 60.0 {
             return Err("余白を除いた用紙の描画領域が狭すぎます。".into());
@@ -84,10 +70,7 @@ impl Paper {
         let paper = Self {
             width: w,
             height: h,
-            left: margin,
-            right: margin,
-            top: margin,
-            bottom: margin,
+            margin,
         };
         if paper.inner_width() < 32.0 || paper.inner_height() < 32.0 {
             return Err("スライドの縦横比では文字を配置できません。".into());
@@ -95,10 +78,10 @@ impl Paper {
         Ok(paper)
     }
     fn inner_width(self) -> f64 {
-        self.width - self.left - self.right
+        self.width - 2.0 * self.margin
     }
     fn inner_height(self) -> f64 {
-        self.height - self.top - self.bottom
+        self.height - 2.0 * self.margin
     }
 }
 
@@ -161,12 +144,12 @@ impl<'a> Flow<'a> {
         } else {
             1.0
         };
-        let left = self.paper.left + (1.0 - scale) * self.paper.inner_width() / 2.0;
+        let left = self.paper.margin + (1.0 - scale) * self.paper.inner_width() / 2.0;
         self.pdf.page(
             self.paper.width,
             self.paper.height,
             left,
-            self.paper.top,
+            self.paper.margin,
             scale,
         );
         for op in self.ops.drain(..) {
