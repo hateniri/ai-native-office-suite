@@ -248,12 +248,12 @@ def authority(h):
         "validation_failed",
     )
     assert h.status(wf)["status"] == "waiting" and not archive_rows(h)
-    assert h.call(OWNER, "office_get_capabilities")["features"]["signing"] is False
-    for graph in ("signing", "approval_to_signing"):
+    assert h.call(OWNER, "office_get_capabilities")["features"]["signing"] is True
+    for graph in ("approval_to_signing",):
         h.call(
             OWNER, "workflow_start", {"workflow": graph, "path": PATH, "base_revision": 1}, "unsupported"
         )
-    print("agent, service, unassigned person and administrator denied; signing graphs unsupported")
+    print("agent, service, unassigned person and administrator denied; composite signing graph unsupported")
 
 
 def replay(h):

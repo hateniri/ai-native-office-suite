@@ -29,7 +29,7 @@ cargo build --locked -p office-mcp
 }
 ```
 
-接続すると `tools/list` に読み取り13件と変更15件が出ます。`office_get_capabilities` は対応機能、上限と接続者の `actor`、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
+接続すると `tools/list` に読み取り15件と変更19件が出ます。`office_get_capabilities` は対応機能、上限と接続者の `actor`、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
 
 ```json
 {"name":"file_read_meta","arguments":{"path":"weekly-report.jmd"}}
@@ -54,7 +54,7 @@ cargo build --locked -p office-mcp
 
 文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
 
-全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する28件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+全60件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する34件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
 
 ## 文書の承認を依頼する
 
@@ -103,6 +103,27 @@ cargo build --locked -p office-mcp
 確定前に文書コアの構造検査を行い、ID 重複や参照切れなどの箇所を返します。PDF 変換の失敗は履歴と状態の `error` に残ります。`pdf_generation_failed` のときは実行環境を修復し、同じ最終承認を再送できます。
 
 確定処理には Ghostscript の PDF/A-2b 出力と sRGB ICC プロファイルを使います。既定のプロファイルは `/usr/share/color/icc/ghostscript/srgb.icc` です。別の場所にインストールした場合はサーバーの環境変数 `OFFICE_PDFA_SRGB_ICC` にファイルパスを設定します。`gs` がなく共有ライブラリだけがある環境では Python 3 を使って同じ Ghostscript を起動します。
+
+## 確定 PDF に L1 簡易サインを依頼する
+
+L1 は社内の受領確認などに使う、署名者本人の合意記録です。契約書向けの暗号署名・タイムスタンプを必要とする場合は、L2 の提供が必要です。対応水準は `office_get_capabilities.signing_levels` で取得できます。
+
+1. 依頼者が `signing_prepare` の `document_id` に、直前の `finalize` の `result.finalized_id` を渡します。変更系の `base_revision` は確定時の原稿版です。下記は順次2名の例です。並行依頼は `mode` を `parallel` にします。
+
+   ```json
+   {"name":"signing_prepare","arguments":{"document_id":"<確定PDFのID>","base_revision":1,"signers":[{"actor":"user:alice","name":"山田"},{"actor":"user:bob","name":"鈴木"}],"mode":"sequential","level_default":"L1","message":"週報の内容をご確認ください。","idempotency_key":"weekly-sign-1"}}
+   ```
+
+2. 依頼者が `signing_request` に `signing_id` と `base_revision` を渡し、返った宛先を確認して、同じ引数に `confirmation_token` を添えて送信します。トークンは10分有効です。`sent_to` はアプリ内通知の宛先です。明示的な再通知は `resend:true` で同じ確認を通します。
+3. 通知を受けた署名者が自分の接続から `signing_get_status` に `include_pdf:true` を渡し、`pdf.data` の base64 を復号して文書を表示します。`consent` が合意文とその版です。表示だけを記録する場合は `signing_sign` に `response:"viewed"` を渡します。合意時は下記のように、表示したハッシュと合意文の版を添えられます。辞退は `response:"decline"` と任意の `reason` を使います。
+
+   ```json
+   {"name":"signing_sign","arguments":{"signing_id":"<署名依頼のID>","base_revision":1,"response":"agree","document_hash_seen":"sha256:<表示したPDFのハッシュ>","consent_version":"l1-ja-v1","idempotency_key":"alice-weekly-agreement-1"}}
+   ```
+
+4. 全員が合意すると `completed` になります。L1 の最終 PDF は確定 PDF と同じバイト列です。`signing_verify` に `signing_id` を渡すと、現在の PDF・署名前後のハッシュ・証跡連鎖の照合結果と署名者ごとの確認手段を返します。`signing_get_status` の `include_reports:true` で証跡レポートの JSON と PDF を取得できます。依頼の取り消しは依頼者が `signing_cancel` に理由を渡し、二段階で確認します。
+
+`workflow_start` から始める場合は `workflow:"signing"` と確定 PDF の `document_id` を指定し、署名者・順序・期限を `params` に入れます。返った `signing_id` で送信に進みます。どちらの入口でも同じエンベロープと `workflow_id` ができ、署名者の進捗と結果を両方の照会から追えます。証跡とレポートはワークスペース直下の `.office-signing.sqlite3` に保存します。[署名仕様](docs/SIGNING_SPEC.md)・[本人による応答ツールの追記案](docs/DECISIONS.md)
 
 ## 帳票をテンプレートから作る
 

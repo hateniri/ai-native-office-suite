@@ -355,7 +355,7 @@ def cancel(h):
 
 
 def terminal_and_scope(h):
-    for graph in ("signing", "approval_to_signing"):
+    for graph in ("approval_to_signing",):
         h.call(
             OWNER,
             "workflow_start",
@@ -412,9 +412,9 @@ def terminal_and_scope(h):
     )
     assert h.status(live) == failed
     tools = h.session(OWNER).request("tools/list", {})["tools"]
-    assert len(tools) == 28 and {t["name"] for t in tools if t["name"].startswith("workflow_")} == FLOW
-    assert not any(t["name"].startswith("signing_") for t in tools)
-    print("expired and failed terminal; 28 tools, unsupported graphs 2")
+    assert len(tools) == 34 and {t["name"] for t in tools if t["name"].startswith("workflow_")} == FLOW
+    assert sum(t["name"].startswith("signing_") for t in tools) == 6
+    print("expired and failed terminal; 34 tools, composite graph unsupported")
 
 
 def atomic_checkpoint(h):

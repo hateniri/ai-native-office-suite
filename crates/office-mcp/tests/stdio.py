@@ -19,6 +19,7 @@ TOOLS = dict.fromkeys("""
     doc_update_meta sheet_append_rows sheet_update_rows sheet_set_cell sheet_delete_rows
     generate_from_template validate_form workflow_start workflow_get_status workflow_list_pending
     workflow_approve workflow_reject workflow_cancel
+    signing_prepare signing_request signing_get_status signing_sign signing_verify signing_cancel
 """.split())
 DOC, BOOK, DECK = "weekly-report.jmd", "invoice.jsheet", "proposal.jslide"
 GOLDEN = {
@@ -120,7 +121,8 @@ def discovery(binary, root):
                 assert tool[k] == original[k]
         cap = c.call("office_get_capabilities")
         assert set(cap["tools"]) == TOOLS.keys()
-        assert cap["features"] == dict(workflow=True, signing=False, forms=True, sheet_evaluation=False, table_row_arithmetic=True, layout_computed_values=True)
+        assert cap["features"] == dict(workflow=True, signing=True, forms=True, sheet_evaluation=False, table_row_arithmetic=True, layout_computed_values=True)
+        assert cap["signing_levels"] == ["L1"]
         assert cap["limits"]["max_limit"] == 200 and cap["limits"]["max_batch"] == 1000
         page = c.call("file_list", {"limit": 1})
         rest = c.call("file_list", {"cursor": page["next_cursor"]})
@@ -408,8 +410,8 @@ def boundaries(binary, root):
                 c.call("file_read_meta", {"path": path}, "permission_denied")
             assert "link.jmd" not in [e["path"] for e in c.call("file_list")["entries"]]
             a = {"path": DOC}
-            for tool in ("signing_request", "grant_role"):
-                c.call(tool, a, "unsupported")
+            c.call("grant_role", a, "unsupported")
+            c.call("signing_request", a, "validation_failed")
             c.call("workflow_approve", a, "validation_failed")
             c.call("doc_update_meta", {**a, "meta": {"title": "bad"}}, "validation_failed")
             c.call("doc_update_meta", {**a, "base_revision": 1, "meta": {"title": "bad"}, "actor": "admin"}, "validation_failed")

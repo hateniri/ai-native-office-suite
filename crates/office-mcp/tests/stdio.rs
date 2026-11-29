@@ -2,6 +2,7 @@ use std::{path::Path, process::Command};
 
 fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
+        Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
         Some(("finalize", case)) => ("finalize_stdio.py", case),
         Some(("workflow", case)) => ("workflow_stdio.py", case),
@@ -202,4 +203,59 @@ fn finalize_validates_structure_and_preserves_the_authors_metadata() {
 #[test]
 fn finalize_audits_renderer_failures_and_retries_the_same_action() {
     scenario("finalize/converter_retry");
+}
+
+#[test]
+fn l1_completes_with_the_same_pdf_and_two_verifiable_reports() {
+    scenario("signing/sequential");
+}
+
+#[test]
+fn signing_requires_a_finalized_pdf_and_supported_levels() {
+    scenario("signing/source");
+}
+
+#[test]
+fn parallel_signers_share_one_workflow_checkpoint() {
+    scenario("signing/parallel");
+}
+
+#[test]
+fn signing_decline_retains_the_reason_and_prior_signatures() {
+    scenario("signing/decline");
+}
+
+#[test]
+fn expired_signatures_are_rejected_without_mutating_verification() {
+    scenario("signing/expiry");
+}
+
+#[test]
+fn signing_roles_and_two_phase_cancellation_bind_to_current_progress() {
+    scenario("signing/authority");
+}
+
+#[test]
+fn signing_verify_identifies_modified_missing_and_reordered_evidence() {
+    scenario("signing/tamper");
+}
+
+#[test]
+fn signing_survives_restarts_and_deduplicates_concurrent_responses() {
+    scenario("signing/restart");
+}
+
+#[test]
+fn signing_evidence_outlives_document_deletion() {
+    scenario("signing/retention");
+}
+
+#[test]
+fn signing_rolls_back_evidence_when_the_completion_seal_cannot_commit() {
+    scenario("signing/commit");
+}
+
+#[test]
+fn verification_is_read_only_and_locates_invalid_signer_metadata() {
+    scenario("signing/checkpoint");
 }
