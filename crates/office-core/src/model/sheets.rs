@@ -1,4 +1,4 @@
-use super::{Extra, Format, Id, Meta, Version};
+use super::{Extra, Format, Id, Meta, Page, Version};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
 
@@ -24,9 +24,19 @@ pub struct NamedRange {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<RangeTarget>,
-    // A named value may explicitly be null; extra preserves that distinction.
+    // Some(Null) differs from a missing named value.
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub value: Option<Value>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+fn present_value<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -52,10 +62,10 @@ impl<'de> Deserialize<'de> for Sheet {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raw = Extra::deserialize(d)?;
         match raw.get("kind").and_then(Value::as_str) {
-            Some("table") => TableSheet::deserialize(Value::Object(raw))
+            Some("table") => crate::json::typed::<TableSheet>(&Value::Object(raw))
                 .map(Self::Table)
                 .map_err(de::Error::custom),
-            Some("layout") => LayoutSheet::deserialize(Value::Object(raw))
+            Some("layout") => crate::json::typed::<LayoutSheet>(&Value::Object(raw))
                 .map(Self::Layout)
                 .map_err(de::Error::custom),
             Some(_) => {
@@ -120,7 +130,7 @@ pub struct LayoutSheet {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub borders: Vec<RangeStyle>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub print: Option<Extra>,
+    pub print: Option<PrintSettings>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -130,7 +140,17 @@ pub struct Grid {
     pub columns: u32,
     pub rows: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<Extra>,
+    pub page: Option<Page>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct PrintSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fit_to_page: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeat_rows: Option<Vec<u32>>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -155,4 +175,22 @@ pub struct RangeStyle {
     pub preset: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl SheetFile {
+    pub(crate) fn prepare_cells_for_save(&mut self) {
+        for sheet in &mut self.sheets {
+            let Sheet::Table(table) = sheet else { continue };
+            for column in &table.columns {
+                let key = column.id.to_string();
+                let computed = column.formula.is_some() || column.column_type == "formula";
+                for row in &mut table.rows {
+                    let cell = row.cells.entry(&key).or_insert(Value::Null);
+                    if computed {
+                        *cell = Value::Null;
+                    }
+                }
+            }
+        }
+    }
 }

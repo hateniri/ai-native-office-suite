@@ -11,6 +11,7 @@ use zip::ZipArchive;
 struct Manifest {
     format: Format,
     format_version: Version,
+    #[serde(alias = "main_file")]
     main: String,
     files: Vec<Member>,
     #[serde(flatten)]

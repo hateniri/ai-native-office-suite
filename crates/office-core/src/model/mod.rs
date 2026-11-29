@@ -158,6 +158,16 @@ pub enum WritingMode {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<String>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DocHeader {
     pub format: Format,
     pub format_version: Version,
@@ -165,7 +175,7 @@ pub struct DocHeader {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub writing_mode: Option<WritingMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<Extra>,
+    pub page: Option<Page>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     // Meta owns all remaining front matter, including extension keys.

@@ -28,7 +28,11 @@ pub fn validate(doc: &Document) -> Vec<Issue> {
                     }
                     Sheet::Layout(l) => (l.id, l.name.as_str()),
                     Sheet::Unknown { raw } => {
-                        if let Some(id) = raw["id"].as_str().and_then(|s| s.parse().ok()) {
+                        if let Some(id) = raw
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .and_then(|s| s.parse().ok())
+                        {
                             check.id(id, &path)
                         }
                         if let Some(name) = raw.get("name").and_then(Value::as_str) {
@@ -177,7 +181,12 @@ fn valid_cell(col: &crate::Column, v: &Value) -> bool {
         "number" => v.is_number(),
         "currency" => v.is_i64() || v.is_u64(),
         "bool" => v.is_boolean(),
-        "text" => v.is_string() || v.is_array(),
+        "text" => {
+            v.is_string()
+                || (v.is_array()
+                    && (crate::json::typed::<Vec<crate::Inline>>(v).is_ok()
+                        || crate::json::typed::<Vec<Block>>(v).is_ok()))
+        }
         "link" | "attachment" => v.is_string(),
         "date" => v
             .as_str()

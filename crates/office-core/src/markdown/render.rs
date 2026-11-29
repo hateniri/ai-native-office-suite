@@ -2,6 +2,33 @@ use super::attrs;
 use crate::{Block, BlockKind, Extra, Inline, InlineKind, InlineValue, KnownBlock, SaveError};
 use serde_json::Value;
 
+pub(super) fn document(items: &[Block]) -> Result<String, SaveError> {
+    let mut parts = Vec::new();
+    for item in items {
+        let mut text = block(item)?;
+        if let Block::Known(b) = item {
+            let id = if b.attrs.contains_key("anchor") {
+                format!("x-office:id={}", b.id)
+            } else {
+                format!("#{}", b.id)
+            };
+            if let Some((_, last)) = text.rsplit_once('\n')
+                && last.starts_with('{')
+                && !last.starts_with("{{")
+                && last.ends_with('}')
+                && attrs::parse(&last[1..last.len() - 1]).is_some()
+            {
+                text.pop();
+                text.push_str(&format!(" {id}}}"));
+            } else {
+                text.push_str(&format!("\n{{{id}}}"))
+            }
+        }
+        parts.push(text);
+    }
+    Ok(parts.join("\n\n"))
+}
+
 pub(super) fn blocks(items: &[Block]) -> Result<String, SaveError> {
     items
         .iter()
@@ -188,11 +215,15 @@ fn destination(url: &str, title: &str) -> String {
         )
     }
 }
-fn mark(name: &str) -> &str {
+fn mark(name: &str, closing: bool) -> &str {
     match name {
         "bold" => "**",
         "italic" => "*",
         "strike" => "~~",
+        "emphasis" if closing => "]{.emphasis}",
+        "tcy" if closing => "]{.tcy}",
+        "underline" if closing => "]{.underline}",
+        "emphasis" | "tcy" | "underline" => "[",
         _ => "",
     }
 }
@@ -217,14 +248,14 @@ fn inlines(items: &[Inline]) -> Result<String, SaveError> {
         let styled: Vec<_> = marks
             .iter()
             .copied()
-            .filter(|m| !mark(m).is_empty())
+            .filter(|m| !mark(m, false).is_empty())
             .collect();
         let prefix = open.iter().zip(&styled).take_while(|(a, b)| a == b).count();
         for old in open[prefix..].iter().rev() {
-            out.push_str(mark(old))
+            out.push_str(mark(old, true))
         }
         for new in &styled[prefix..] {
-            out.push_str(mark(new))
+            out.push_str(mark(new, false))
         }
         open = styled;
         match &i.kind {
@@ -275,7 +306,7 @@ fn inlines(items: &[Inline]) -> Result<String, SaveError> {
         }
     }
     for old in open.iter().rev() {
-        out.push_str(mark(old))
+        out.push_str(mark(old, true))
     }
     Ok(out)
 }

@@ -37,17 +37,16 @@ fn normalize_string(s: &str) -> String {
 }
 
 /// Normalize decoded JSON as well as its source (JSON escapes can encode decomposed text).
-fn normalize_value(
-    value: &mut Value,
-    path: &str,
-    text: &str,
-    changed: &mut bool,
-) -> Result<(), LoadError> {
+fn normalize_value(value: &mut Value, path: &str, changed: &mut bool) -> Result<(), Issue> {
     match value {
         Value::String(s) => {
             let n = normalize_string(s);
             if n.chars().any(forbidden) {
-                return Err(json::error(text, path, "forbidden control character"));
+                return Err(Issue::new(
+                    "control_character",
+                    path,
+                    "forbidden control character",
+                ));
             }
             if !is_nfc(s) {
                 *changed = true
@@ -56,7 +55,7 @@ fn normalize_value(
         }
         Value::Array(items) => {
             for (i, item) in items.iter_mut().enumerate() {
-                normalize_value(item, &format!("{path}/{i}"), text, changed)?;
+                normalize_value(item, &format!("{path}/{i}"), changed)?;
             }
         }
         Value::Object(map) => {
@@ -64,8 +63,8 @@ fn normalize_value(
                 let pointer = format!("{path}/{}", key.replace('~', "~0").replace('/', "~1"));
                 let normalized = normalize_string(&key);
                 if normalized.chars().any(forbidden) {
-                    return Err(json::error(
-                        text,
+                    return Err(Issue::new(
+                        "invalid_key",
                         &pointer,
                         "forbidden control character in key",
                     ));
@@ -73,10 +72,10 @@ fn normalize_value(
                 if !is_nfc(&key) {
                     *changed = true
                 }
-                normalize_value(&mut item, &pointer, text, changed)?;
+                normalize_value(&mut item, &pointer, changed)?;
                 if map.insert(normalized, item).is_some() {
-                    return Err(json::error(
-                        text,
+                    return Err(Issue::new(
+                        "invalid_key",
                         &pointer,
                         "keys coincide after normalization",
                     ));
@@ -86,6 +85,20 @@ fn normalize_value(
         _ => {}
     }
     Ok(())
+}
+
+// Normalize the *decoded* fields of a model supplied by an editor. Restore
+// the typed representation before writing so schema-defined key order is retained.
+fn normalized_model<T: serde::Serialize + serde::de::DeserializeOwned>(
+    model: &T,
+) -> Result<T, SaveError> {
+    let mut value = serde_json::to_value(model).map_err(|e| SaveError(e.to_string()))?;
+    normalize_value(&mut value, "", &mut false)
+        .map_err(|e| SaveError(format!("{}: {}", e.location, e.message)))?;
+    if let Err((path, message)) = json::check_structure(&value) {
+        return Err(SaveError(format!("{path}: {message}")));
+    }
+    json::typed(&value).map_err(|e| SaveError(e.to_string()))
 }
 
 fn load_text(bytes: &[u8]) -> Result<Document, LoadError> {
@@ -105,7 +118,8 @@ fn load_text(bytes: &[u8]) -> Result<Document, LoadError> {
         markdown::decode(&text, &mut changed)?
     } else {
         let mut value = json::parse(&text)?;
-        normalize_value(&mut value, "", &text, &mut changed)?;
+        normalize_value(&mut value, "", &mut changed)
+            .map_err(|e| json::error(&text, &e.location, e.message))?;
         json::decode(&text, value)?
     };
     if changed {
@@ -125,11 +139,12 @@ pub fn save(doc: &Document, mode: SaveMode) -> Result<Vec<u8>, SaveError> {
     let text = match doc {
         Document::Doc(d) => markdown::encode(d)?,
         Document::Sheet(s) => {
-            serde_json::to_string_pretty(s).map_err(|e| SaveError(e.to_string()))?
+            let mut book = normalized_model(s)?;
+            book.prepare_cells_for_save();
+            serde_json::to_string_pretty(&book).map_err(|e| SaveError(e.to_string()))?
         }
-        Document::Slides(s) => {
-            serde_json::to_string_pretty(s).map_err(|e| SaveError(e.to_string()))?
-        }
+        Document::Slides(s) => serde_json::to_string_pretty(&normalized_model(s)?)
+            .map_err(|e| SaveError(e.to_string()))?,
     };
     let normalized = normalize_string(&text);
     if normalized.chars().any(forbidden) {

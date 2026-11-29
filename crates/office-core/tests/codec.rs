@@ -320,7 +320,7 @@ fn semantic_errors_open_with_cell_and_block_locations() {
     cells.insert(price, json!(1.5));
     cells.insert(calc, json!(99));
     v["sheets"][0]["rows"][1]["id"] = v["id"].clone();
-    let doc = round_trip(&bytes(&v));
+    let doc = load(&bytes(&v)).unwrap();
     let issues = validate(&doc);
     for (code, part) in [
         ("missing_cell", "/rows/0/cells/"),
@@ -335,6 +335,21 @@ fn semantic_errors_open_with_cell_and_block_locations() {
         );
     }
     assert_eq!(issues.iter().filter(|i| i.code == "cell_type").count(), 2);
+    let written = round_trip(&bytes(&v));
+    let remaining = validate(&written);
+    assert!(!remaining.iter().any(|i| i.code == "missing_cell"));
+    assert_eq!(
+        remaining.iter().filter(|i| i.code == "cell_type").count(),
+        1
+    );
+    let sheet = json(&canonical(&doc));
+    assert!(
+        sheet["sheets"][0]["rows"][0]["cells"]
+            .get(&first)
+            .is_some_and(Value::is_null)
+    );
+    let formula_id = v["sheets"][0]["columns"][4]["id"].as_str().unwrap();
+    assert!(sheet["sheets"][0]["rows"][0]["cells"][formula_id].is_null());
     let mut v = json(PROPOSAL);
     v["slides"][0]["notes_blocks"][0]["id"] = v["slides"][0]["blocks"][0]["items"][0]["id"].clone();
     v["slides"][1]["layout"] = json!("消えた配置");
@@ -410,4 +425,115 @@ fn zip_checks_manifest_main_identity_and_all_member_hashes() {
     );
     assert!(load(&renamed).unwrap_err().message.contains("differs"));
     assert!(load(b"PK\x03\x04junk").is_err());
+}
+
+#[test]
+fn editor_changes_are_normalized_before_json_ordering_and_hashing() {
+    let mut doc = load(INVOICE).unwrap();
+    let m = doc.meta_mut();
+    m.title = "か\u{3099}\r\n続き".into();
+    // These keys change relative order under NFC.
+    m.extra.insert("e\u{301}".into(), json!("新"));
+    m.extra.insert("z".into(), json!("終"));
+    let bytes = canonical(&doc);
+    assert_eq!(json(&bytes)["meta"]["title"], "が\n続き");
+    assert_eq!(bytes, canonical(&load(&bytes).unwrap()));
+    doc.meta_mut().extra.insert("é".into(), json!("衝突"));
+    assert!(save(&doc, SaveMode::SingleText).is_err());
+    doc.meta_mut().extra.clear();
+    doc.meta_mut().title = "a\0b".into();
+    assert!(content_hash(&doc).is_err());
+}
+
+#[test]
+fn unknown_numbers_and_explicit_null_named_values_are_lossless() {
+    let text = std::str::from_utf8(INVOICE).unwrap().replacen(
+        '{',
+        "{\"x-future\":123456789012345678901234567890123456789,",
+        1,
+    );
+    let mut book = json(text.as_bytes());
+    book["named_ranges"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"仮値","value":null,"x-a":true}));
+    let result = String::from_utf8(canonical(&round_trip(&bytes(&book)))).unwrap();
+    assert!(result.contains("123456789012345678901234567890123456789"));
+    assert!(
+        json(result.as_bytes())["named_ranges"][1]
+            .get("value")
+            .is_some_and(Value::is_null)
+    );
+}
+
+#[test]
+fn malformed_front_matter_identifies_the_affected_line() {
+    let input = jmd("本文").replace("writing_mode: horizontal", "writing_mode: 99");
+    let e = load(input.as_bytes()).unwrap_err();
+    assert_eq!(e.location, "/writing_mode");
+    assert_eq!(input.lines().nth(e.line - 1), Some("writing_mode: 99"));
+}
+
+#[test]
+fn nested_markdown_attributes_and_directives_are_part_of_the_model() {
+    let doc=round_trip(jmd("> 報告\n> {.box}\n>\n> ::: plugin.budget\n> 科目: 七月\n> :::\n\n- 第一項\n  {.item-body}\n  \n  ::: callout kind=note\n  詳細\n  :::").as_bytes());
+    let b = doc_blocks(&doc);
+    let quote = known(&b[0]);
+    assert_eq!(known(&quote.children[0]).attrs["classes"], json!(["box"]));
+    assert!(
+        matches!(&quote.children[1],Block::Unknown{raw} if raw["markdown"]=="::: plugin.budget\n科目: 七月\n:::")
+    );
+    let item = known(&known(&b[1]).children[0]);
+    assert_eq!(
+        known(&item.children[0]).attrs["classes"],
+        json!(["item-body"])
+    );
+    assert_eq!(known(&item.children[1]).kind, BlockKind::Callout);
+}
+
+#[test]
+fn japanese_inline_attributes_survive_with_their_text_marks() {
+    let d = round_trip(jmd("ここは[重要事項]{.emphasis}です。番号は[12]{.tcy}です。").as_bytes());
+    let content = &known(&doc_blocks(&d)[0]).content;
+    for (word, mark) in [("重要事項", "emphasis"), ("12", "tcy")] {
+        assert!(content.iter().any(|i|matches!(&i.kind,InlineKind::Known(InlineValue::Text{text,marks}) if text==word&&marks.iter().any(|m|m==mark))));
+    }
+}
+
+#[test]
+fn literal_delimiters_lists_links_and_pipe_cells_are_stable() {
+    for body in [
+        "- 外側\n  1. 内側\n  2. 次\n\n- 終了",
+        "参照は [資料][guide]。  \n二行目に ***両方*** と ~~取り消し~~。\n\n[guide]: <https://example.invalid/x?a=1&b=2> \"資料\"",
+        "| 側 | 説明 |\n| --- | --- |\n| A\\|B | \x60日本\\|語\x60 |",
+        "[通常](<https://example.invalid/丸(一)> \"題\") と ![図](assets/a.png)。",
+        "[^予備]: 本文にまだ現れない注。\n\n# あとで参照",
+        "::: column.future\n外部記法\n\n::: inner\n後続\n:::\n:::\n\n次の段落",
+        "~~~lang\n~~~ではない\n\x60\x60\x60\n~~~",
+        "<!-- note: 複数行\n作業メモ -->\n\n本文",
+    ] {
+        round_trip(jmd(body).as_bytes());
+    }
+}
+
+#[test]
+fn inserting_markdown_in_an_editor_does_not_reassign_existing_ids() {
+    let before = round_trip(jmd("# 題名\n{#report}\n\n- 項目一\n- 項目二").as_bytes());
+    let first = doc_blocks(&before)[0].id();
+    let list = &doc_blocks(&before)[1];
+    let saved = String::from_utf8(canonical(&before)).unwrap();
+    let amended = saved.replace("\n# 題名", "\n新しい前書き\n\n# 題名");
+    let after = round_trip(amended.as_bytes());
+    let b = doc_blocks(&after);
+    assert_ne!(b[0].id(), first);
+    assert_eq!(b[1].id(), first);
+    assert_eq!(&b[2], list);
+    assert!(validate(&after).is_empty());
+}
+
+#[test]
+fn unfamiliar_arguments_on_a_known_directive_keep_the_entire_source() {
+    let input = "::: callout kind=note future-argument\n注意点\n:::";
+    let doc = round_trip(jmd(input).as_bytes());
+    assert!(matches!(&doc_blocks(&doc)[0],Block::Unknown{raw} if raw["markdown"]==input));
 }

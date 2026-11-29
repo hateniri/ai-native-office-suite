@@ -25,7 +25,7 @@ fn opaque(name: &str, source: &str) -> Block {
 
 #[derive(Clone)]
 enum Marker {
-    Open(String, Extra),
+    Open(String, Option<Extra>),
     Close,
     Attrs(Extra),
 }
@@ -43,7 +43,7 @@ fn marker(line: &str) -> Option<Marker> {
         let name = fields.next()?.to_owned();
         return Some(Marker::Open(
             name,
-            attrs::parse(fields.next().unwrap_or("")).unwrap_or_default(),
+            attrs::parse(fields.next().unwrap_or("")),
         ));
     }
     let inside = line.strip_prefix('{')?.strip_suffix('}')?;
@@ -112,8 +112,8 @@ pub(super) fn body(text: &str) -> Vec<Block> {
         } else if !protected[i]
             && let Some(mark) = mark
         {
-            if let Marker::Open(name, _) = &mark
-                && !matches!(name.as_str(), "callout" | "columns" | "quote")
+            if let Marker::Open(name, attrs) = &mark
+                && (attrs.is_none() || !matches!(name.as_str(), "callout" | "columns" | "quote"))
             {
                 opaque_depth = 1
             }
@@ -131,7 +131,15 @@ pub(super) fn body(text: &str) -> Vec<Block> {
     for node in root.children() {
         let p = node.data.borrow().sourcepos;
         let start = p.start.line.saturating_sub(1).min(lines.len());
-        let end = p.end.line.min(lines.len()).max(start);
+        // Comrak may end a list container at the start of its final paragraph.
+        // Its child spans still cover that paragraph in full.
+        let end = node
+            .descendants()
+            .map(|n| n.data.borrow().sourcepos.end.line)
+            .max()
+            .unwrap_or(p.end.line)
+            .min(lines.len())
+            .max(start);
         // Link reference definitions and other invisible source are not AST children.
         if used < start {
             add_gap(&mut pieces, &lines, used, start)
@@ -165,7 +173,7 @@ fn add_gap(pieces: &mut Vec<Piece>, lines: &[&str], mut start: usize, mut end: u
 
 struct Frame {
     name: String,
-    attrs: Extra,
+    attrs: Option<Extra>,
     start: usize,
     blocks: Vec<Block>,
 }
@@ -192,9 +200,9 @@ fn fold(pieces: Vec<Piece>, lines: &[&str]) -> Vec<Block> {
                     "columns" => Some(BlockKind::Columns),
                     _ => None,
                 };
-                let b = if let Some(k) = kind {
+                let b = if let (Some(k), Some(attrs)) = (kind, f.attrs) {
                     let mut b = new_block(k);
-                    b.attrs = f.attrs;
+                    b.attrs = attrs;
                     b.children = f.blocks;
                     Block::Known(b)
                 } else {
@@ -321,9 +329,52 @@ fn block(node: Node<'_>, lines: &[&str]) -> Block {
     ) {
         b.content = inlines(node, lines, &[]);
     } else {
-        b.children = node.children().map(|n| block(n, lines)).collect()
+        b.children = nested_body(node, lines)
+            .unwrap_or_else(|| node.children().map(|n| block(n, lines)).collect());
     }
     Block::Known(b)
+}
+
+// Reapply the extension pass inside CommonMark containers. Ordinary nested
+// Markdown keeps the original AST, including document-wide link resolution.
+fn nested_body(node: Node<'_>, lines: &[&str]) -> Option<Vec<Block>> {
+    let raw = source(node, lines);
+    if !raw.contains(":::") && !raw.contains('{') {
+        return None;
+    }
+    let data = node.data.borrow();
+    let mut inner = Vec::new();
+    match &data.value {
+        NodeValue::BlockQuote => {
+            for line in raw.lines() {
+                let quoted = line.trim_start_matches(' ').strip_prefix('>');
+                inner.push(
+                    quoted
+                        .map(|s| s.strip_prefix(' ').unwrap_or(s))
+                        .unwrap_or(line),
+                );
+            }
+        }
+        NodeValue::Item(list) => {
+            let mut lines = raw.lines();
+            let first = lines.next()?.trim_start();
+            let prefix = if list.list_type == ListType::Ordered {
+                first.find(['.', ')'])? + 1
+            } else {
+                1
+            };
+            inner.push(first.get(prefix..)?.trim_start());
+            for line in lines {
+                let spaces = line.len() - line.trim_start_matches(' ').len();
+                inner.push(&line[spaces.min(list.padding + list.marker_offset)..]);
+            }
+        }
+        _ => return None,
+    }
+    inner
+        .iter()
+        .any(|line| marker(line).is_some())
+        .then(|| body(&inner.join("\n")))
 }
 
 fn inlines(parent: Node<'_>, lines: &[&str], marks: &[String]) -> Vec<Inline> {
@@ -446,6 +497,38 @@ fn extensions(text: &str, marks: &[String]) -> Vec<Inline> {
         let start = cursor + offset;
         cursor = start + 1;
         let tail = &text[start..];
+        // Attribute spans use brackets to bound a phrase; an unbracketed
+        // suffix applies to the preceding word.
+        if let Some((name, syntax)) = [
+            ("emphasis", "{.emphasis}"),
+            ("tcy", "{.tcy}"),
+            ("underline", "{.underline}"),
+        ]
+        .into_iter()
+        .find(|(_, tag)| tail.starts_with(tag))
+        {
+            let before = &text[literal..start];
+            let span = if let Some(prefix) = before.strip_suffix(']') {
+                prefix.rfind('[').map(|i| (&prefix[..i], &prefix[i + 1..]))
+            } else {
+                let word = before.split_whitespace().next_back().unwrap_or("");
+                before
+                    .strip_suffix(word)
+                    .filter(|_| !word.is_empty())
+                    .map(|prefix| (prefix, word))
+            };
+            if let Some((prefix, word)) = span {
+                if !prefix.is_empty() {
+                    out.push(marked_text(prefix, marks))
+                }
+                let mut nested = marks.to_vec();
+                nested.push(name.into());
+                out.push(marked_text(word, &nested));
+                cursor = start + syntax.len();
+                literal = cursor;
+                continue;
+            }
+        }
         let parsed = if let Some(t) = tail.strip_prefix("{{") {
             t.split_once("}}").and_then(|(expr, _)| {
                 let value = if let Some(name) = expr.strip_prefix("field:") {

@@ -45,6 +45,18 @@ pub(crate) fn parse(text: &str) -> Result<Value, LoadError> {
     serde_json::from_str(text).map_err(|e| LoadError::new(e.line(), e.column(), "/", e))
 }
 
+/// serde's flatten buffer cannot visit a u128 from a Value deserializer. The
+/// JSON deserializer supplies the arbitrary-precision representation instead.
+pub(crate) fn typed<T: serde::de::DeserializeOwned>(value: &Value) -> serde_json::Result<T> {
+    serde_json::from_slice(&serde_json::to_vec(value)?)
+}
+
+pub(crate) fn check_structure(value: &Value) -> Result<(), (String, String)> {
+    SCHEMA
+        .validate(value)
+        .map_err(|e| (e.instance_path.to_string(), e.to_string()))
+}
+
 pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
     let format: Format =
         serde_json::from_value(value["format"].clone()).map_err(|e| error(text, "/format", e))?;
@@ -57,12 +69,10 @@ pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
     }
     serde_json::from_value::<Version>(value["format_version"].clone())
         .map_err(|e| error(text, "/format_version", e))?;
-    if let Err(e) = SCHEMA.validate(&value) {
-        return Err(error(text, &e.instance_path.to_string(), e));
-    }
+    check_structure(&value).map_err(|(path, msg)| error(text, &path, msg))?;
     match format {
-        Format::Jsheet => serde_json::from_value(value).map(Document::Sheet),
-        Format::Jslide => serde_json::from_value(value).map(Document::Slides),
+        Format::Jsheet => typed(&value).map(Document::Sheet),
+        Format::Jslide => typed(&value).map(Document::Slides),
         Format::Jmd => unreachable!(),
     }
     .map_err(|e| error(text, "", e))

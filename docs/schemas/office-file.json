@@ -1,17 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/schemas/office-file.json",
-  "title": "JSheet / JSlide 1.0",
+  "title": "Office 1.0 — JMD front matter, JSheet and JSlide",
   "type": "object",
   "required": [
     "format",
     "format_version",
-    "id",
-    "meta"
+    "id"
   ],
   "properties": {
     "format": {
       "enum": [
+        "jmd",
         "jsheet",
         "jslide"
       ]
@@ -22,9 +22,6 @@
     },
     "id": {
       "$ref": "#/$defs/id"
-    },
-    "meta": {
-      "$ref": "#/$defs/meta"
     }
   },
   "additionalProperties": true,
@@ -43,7 +40,8 @@
       "then": {
         "type": "object",
         "required": [
-          "sheets"
+          "sheets",
+          "meta"
         ],
         "properties": {
           "sheets": {
@@ -61,6 +59,9 @@
           },
           "themes": {
             "type": "object"
+          },
+          "meta": {
+            "$ref": "#/$defs/meta"
           }
         },
         "additionalProperties": true
@@ -81,7 +82,8 @@
         "type": "object",
         "required": [
           "size",
-          "slides"
+          "slides",
+          "meta"
         ],
         "properties": {
           "size": {
@@ -116,9 +118,50 @@
             "items": {
               "$ref": "#/$defs/slide"
             }
+          },
+          "meta": {
+            "$ref": "#/$defs/meta"
           }
         },
         "additionalProperties": true
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "format": {
+            "const": "jmd"
+          }
+        }
+      },
+      "then": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/meta"
+          },
+          {
+            "properties": {
+              "writing_mode": {
+                "enum": [
+                  "horizontal",
+                  "vertical"
+                ]
+              },
+              "page": {
+                "$ref": "#/$defs/page"
+              },
+              "theme": {
+                "type": "string"
+              },
+              "x-office:block_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          }
+        ]
       }
     }
   ],
@@ -244,7 +287,7 @@
           "minimum": 1
         },
         "page": {
-          "type": "object"
+          "$ref": "#/$defs/page"
         }
       },
       "additionalProperties": true
@@ -379,7 +422,20 @@
                 }
               },
               "print": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "fit_to_page": {
+                    "type": "boolean"
+                  },
+                  "repeat_rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "additionalProperties": true
               }
             },
             "additionalProperties": true
@@ -841,6 +897,18 @@
         },
         "hidden": {
           "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "string"
+        },
+        "orientation": {
+          "type": "string"
         }
       },
       "additionalProperties": true

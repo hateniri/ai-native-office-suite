@@ -6,6 +6,7 @@ use crate::{Block, DocFile, DocHeader, Document, Format, Id, LoadError, SaveErro
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use ulid::Ulid;
 use unicode_normalization::UnicodeNormalization;
 
@@ -45,52 +46,33 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
             e,
         )
     })?;
-    crate::normalize_value(&mut value, "", yaml, changed)?;
-    let position = |field: &str, msg: String| {
+    let position = |path: &str, msg: String| {
+        // Top-level front matter keys are also the useful anchor for nested values.
+        let field = path.trim_start_matches('/').split('/').next().unwrap_or("");
         let line = yaml
             .lines()
-            .position(|l| l.split_once(':').is_some_and(|(k, _)| k == field))
+            .position(|l| {
+                l.strip_prefix(field)
+                    .is_some_and(|rest| rest.starts_with(':'))
+            })
             .map_or(2, |i| i + 2);
-        LoadError::new(line, 1, format!("/{field}"), msg)
+        LoadError::new(line, 1, path, msg)
     };
+    crate::normalize_value(&mut value, "", changed)
+        .map_err(|e| position(&e.location, e.message))?;
     if value["format"] != "jmd" {
         return Err(position(
-            "format",
+            "/format",
             "expected jmd in YAML front matter".into(),
         ));
     }
-    for key in [
-        "title",
-        "language",
-        "created_at",
-        "updated_at",
-        "id",
-        "format_version",
-    ] {
-        if !value[key].as_str().is_some_and(|s| !s.is_empty()) {
-            return Err(position(key, "a nonempty string is required".into()));
-        }
-    }
-    value["format_version"]
-        .as_str()
-        .unwrap()
-        .parse::<crate::Version>()
-        .map_err(|e| position("format_version", e.into()))?;
-    value["id"]
-        .as_str()
-        .unwrap()
-        .parse::<Id>()
-        .map_err(|e| position("id", e.into()))?;
-    for key in ["created_at", "updated_at"] {
-        chrono::DateTime::parse_from_rfc3339(value[key].as_str().unwrap())
-            .map_err(|e| position(key, e.to_string()))?;
-    }
-    let wire: FrontMatter =
-        serde_json::from_value(value).map_err(|e| position("front_matter", e.to_string()))?;
+    crate::json::check_structure(&value).map_err(|(path, msg)| position(&path, msg))?;
+    serde_json::from_value::<crate::Version>(value["format_version"].clone())
+        .map_err(|e| position("/format_version", e.to_string()))?;
+    let wire: FrontMatter = crate::json::typed(&value).map_err(|e| position("/", e.to_string()))?;
     let body: String = tail[body_start..].nfc().collect();
     let mut blocks = parse::body(&body);
-    let mut ordinal = 0;
-    assign_ids(&mut blocks, wire.header.id, &wire.block_ids, &mut ordinal);
+    assign_ids(&mut blocks, wire.header.id, &wire.block_ids);
     Ok(Document::Doc(DocFile {
         header: wire.header,
         blocks,
@@ -98,33 +80,99 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
     }))
 }
 
-fn assign_ids(blocks: &mut [Block], document: Id, saved: &[Id], ordinal: &mut usize) {
-    for block in blocks {
-        let id = saved.get(*ordinal).copied().unwrap_or_else(|| {
-            // Unsaved hand-written Markdown must have the same hash on independent loads.
+fn explicit_id(b: &Block) -> Option<Id> {
+    let Block::Known(b) = b else { return None };
+    ["x-office:id", "anchor"]
+        .iter()
+        .find_map(|k| b.attrs.get(*k)?.as_str()?.parse().ok())
+}
+
+struct ImportedIds {
+    document: Id,
+    next: u64,
+    reserved: HashSet<Id>,
+}
+
+impl ImportedIds {
+    fn fresh(&mut self) -> Id {
+        loop {
             let mut hash = Sha256::new();
-            hash.update(document.0.to_bytes());
-            hash.update((*ordinal as u64).to_be_bytes());
-            let digest = hash.finalize();
-            let mut bytes = document.0.to_bytes();
-            bytes[6..].copy_from_slice(&digest[..10]);
-            Id(Ulid::from_bytes(bytes))
-        });
-        *ordinal += 1;
-        match block {
+            hash.update(self.document.0.to_bytes());
+            hash.update(self.next.to_be_bytes());
+            self.next += 1;
+            let mut bytes = self.document.0.to_bytes();
+            bytes[6..].copy_from_slice(&hash.finalize()[..10]);
+            let id = Id(Ulid::from_bytes(bytes));
+            if self.reserved.insert(id) {
+                return id;
+            }
+        }
+    }
+    fn assign(&mut self, b: &mut Block, saved: &[Id], cursor: &mut usize) {
+        let id = explicit_id(b)
+            .or_else(|| saved.get(*cursor).copied())
+            .unwrap_or_else(|| self.fresh());
+        *cursor += 1;
+        match b {
             Block::Known(b) => {
-                b.id = b
-                    .attrs
+                b.id = id;
+                if b.attrs
+                    .get("x-office:id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.parse::<Id>().is_ok())
+                {
+                    b.attrs.remove("x-office:id");
+                }
+                if b.attrs
                     .get("anchor")
                     .and_then(Value::as_str)
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(id);
-                assign_ids(&mut b.children, document, saved, ordinal);
+                    .is_some_and(|s| s.parse::<Id>().is_ok())
+                {
+                    b.attrs.remove("anchor");
+                }
+                for child in &mut b.children {
+                    self.assign(child, saved, cursor)
+                }
             }
             Block::Unknown { raw } => {
                 raw.insert("id".into(), Value::String(id.to_string()));
             }
         }
+    }
+}
+
+fn assign_ids(blocks: &mut [Block], document: Id, saved: &[Id]) {
+    fn reserve(blocks: &[Block], ids: &mut HashSet<Id>) {
+        for b in blocks {
+            if let Some(id) = explicit_id(b) {
+                ids.insert(id);
+            }
+            reserve(b.children(), ids);
+        }
+    }
+    let mut ids = ImportedIds {
+        document,
+        next: 0,
+        reserved: saved.iter().copied().collect(),
+    };
+    ids.reserved.insert(document);
+    reserve(blocks, &mut ids.reserved);
+    let positions: HashMap<_, _> = saved.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+    let anchored = blocks
+        .iter()
+        .filter_map(explicit_id)
+        .any(|id| positions.contains_key(&id));
+    let mut cursor = 0;
+    for block in blocks {
+        // A top-level anchor travels with text edited outside the core. Its own
+        // preorder slice identifies nested cells/items even after moving a section.
+        if let Some(position) = explicit_id(block).and_then(|id| positions.get(&id)) {
+            cursor = *position;
+        } else if anchored && matches!(block, Block::Known(_)) {
+            ids.assign(block, &[], &mut 0);
+            continue;
+        }
+        ids.assign(block, saved, &mut cursor);
     }
 }
 
@@ -144,11 +192,11 @@ pub(crate) fn encode(doc: &DocFile) -> Result<String, SaveError> {
     }
     let mut block_ids = Vec::new();
     collect(&doc.blocks, &mut block_ids)?;
-    let yaml = serde_yaml_ng::to_string(&FrontMatter {
+    let front = crate::normalized_model(&FrontMatter {
         header: doc.header.clone(),
         block_ids,
-    })
-    .map_err(|e| SaveError(e.to_string()))?;
-    let body = render::blocks(&doc.blocks)?;
+    })?;
+    let yaml = serde_yaml_ng::to_string(&front).map_err(|e| SaveError(e.to_string()))?;
+    let body = render::document(&doc.blocks)?;
     Ok(format!("---\n{yaml}---\n\n{body}"))
 }

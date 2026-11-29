@@ -69,7 +69,7 @@ impl<'de> Deserialize<'de> for Block {
             .and_then(Value::as_str)
             .ok_or_else(|| de::Error::custom("block needs a type string"))?;
         if BlockKind::deserialize(Value::String(kind.into())).is_ok() {
-            return KnownBlock::deserialize(Value::Object(raw))
+            return crate::json::typed::<KnownBlock>(&Value::Object(raw))
                 .map(Self::Known)
                 .map_err(de::Error::custom);
         }
