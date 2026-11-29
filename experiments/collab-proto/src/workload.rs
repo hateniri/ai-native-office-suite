@@ -159,6 +159,25 @@ pub fn run<S: Store>(trace: &Trace, order: &[usize], duplicate: bool) -> Measure
         );
         assert_eq!(peer.canonical(), bytes, "divergent JMD bytes");
     }
+    let saved = office_core::load(&bytes).unwrap();
+    let office_core::Document::Doc(doc) = &saved else {
+        unreachable!()
+    };
+    assert_eq!(doc.blocks.len(), view.blocks.len());
+    for (block, expected) in doc.blocks.iter().zip(&view.blocks) {
+        assert_eq!(block.id(), Some(expected.id));
+        assert_eq!(office_core::operations::block_text(block), expected.text);
+        let office_core::Block::Known(block) = block else {
+            unreachable!()
+        };
+        for (key, value) in &expected.attrs {
+            assert_eq!(block.attrs[key].as_str(), Some(value.as_str()));
+        }
+    }
+    assert_eq!(
+        office_core::save(&saved, office_core::SaveMode::SingleText).unwrap(),
+        bytes
+    );
     let state_bytes = std::array::from_fn(|i| peers[i].save().len());
     Measurement {
         apply_us,

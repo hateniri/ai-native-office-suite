@@ -53,7 +53,7 @@ impl Store for AutomergeStore {
         self.doc
             .get(&self.fields, key)
             .unwrap()
-            .map(|(v, _)| v.to_str().unwrap().to_owned())
+            .map(|(v, _)| v.as_str().unwrap().to_owned())
     }
 
     fn fields(&self) -> Vec<(String, String)> {
@@ -71,7 +71,7 @@ impl Store for AutomergeStore {
     fn order(&self) -> Vec<Placement> {
         self.doc
             .list_range(&self.order, ..)
-            .map(|item| serde_json::from_str(item.value.into_value().to_str().unwrap()).unwrap())
+            .map(|item| serde_json::from_str(item.value.into_value().as_str().unwrap()).unwrap())
             .collect()
     }
 
