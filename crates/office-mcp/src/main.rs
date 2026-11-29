@@ -1,4 +1,5 @@
 mod actor;
+mod plugins;
 mod read;
 mod registry;
 mod server;
@@ -33,11 +34,18 @@ impl ServerHandler for Stdio {
             return Err(ErrorData::invalid_params("ツール一覧は1ページです。", None));
         }
         Ok(ListToolsResult::with_all_items(
-            registry::TOOLS.values().map(|e| e.tool.clone()).collect(),
+            registry::TOOLS
+                .values()
+                .map(|e| e.tool.clone())
+                .chain(self.0.plugins.tools.values().map(|e| e.tool.clone()))
+                .collect(),
         ))
     }
     fn get_tool(&self, name: &str) -> Option<Tool> {
-        registry::TOOLS.get(name).map(|e| e.tool.clone())
+        registry::TOOLS
+            .get(name)
+            .map(|e| e.tool.clone())
+            .or_else(|| self.0.plugins.tools.get(name).map(|e| e.tool.clone()))
     }
     async fn call_tool(
         &self,

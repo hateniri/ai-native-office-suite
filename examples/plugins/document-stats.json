@@ -14,7 +14,7 @@
           "path": { "type": "string", "minLength": 1 },
           "document_id": { "type": "string", "minLength": 1 }
         },
-        "oneOf": [{ "required": ["path"] }, { "required": ["document_id"] }],
+        "anyOf": [{ "required": ["path"] }, { "required": ["document_id"] }],
         "additionalProperties": false
       },
       "outputSchema": {

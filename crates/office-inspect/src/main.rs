@@ -1,9 +1,5 @@
-use office_core::{Block, Document, content_hash, load, validate};
+use office_core::{Document, content_hash, load, operations::count_blocks, validate};
 use std::{env, fs, path::Path, process::ExitCode};
-
-fn count_blocks(blocks: &[Block]) -> usize {
-    blocks.iter().map(|b| 1 + count_blocks(b.children())).sum()
-}
 
 fn inspect(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let doc = load(&fs::read(path)?)?;

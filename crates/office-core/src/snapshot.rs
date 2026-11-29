@@ -188,6 +188,13 @@ pub fn append_audit(db: &Connection, key: &str, entry: &Value) -> Result<()> {
     )?;
     Ok(())
 }
+/// A workspace tool can fail before it has identified a document. Store its
+/// audit in the workspace root, using the same lock and journal as snapshots.
+pub fn audit_workspace(root: &Path, key: &str, entry: &Value) -> Result<()> {
+    let _lock = directory_lock(root)?;
+    let db = database(root, true)?.ok_or(Error::ReadOnly)?;
+    append_audit(&db, key, entry)
+}
 pub fn save_receipt(db: &Connection, file: &str, r: &Receipt) -> Result<()> {
     db.execute(
         "INSERT INTO receipts VALUES (?1,?2,?3,?4,?5)",

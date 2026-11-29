@@ -1,0 +1,198 @@
+use super::{Builtin, InstalledTool};
+use jsonschema::Validator;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+const RESERVED: &[&str] = &[
+    "office_",
+    "doc_",
+    "sheet_",
+    "slides_",
+    "file_",
+    "workflow_",
+    "signing_",
+    "search_",
+];
+
+pub(super) struct Rejection {
+    pub tool: Option<String>,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl Rejection {
+    pub fn new(code: &'static str, message: impl ToString) -> Self {
+        Self {
+            tool: None,
+            code,
+            message: message.to_string(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    plugin_id: String,
+    version: String,
+    tools: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Definition {
+    name: String,
+    description: String,
+    implementation: String,
+    read_only: bool,
+    destructive: bool,
+    #[serde(rename = "inputSchema")]
+    input: Option<Value>,
+    #[serde(rename = "outputSchema")]
+    output: Option<Value>,
+}
+
+fn identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn reserved(s: &str) -> bool {
+    RESERVED.iter().any(|prefix| s.starts_with(prefix))
+}
+
+// An installed manifest describes both schemas inline. No resolution of a URI
+// or recursive reference is needed to register or call a bundled tool.
+fn inline_schema(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map.iter().all(|(key, child)| match key.as_str() {
+            "$ref" | "$dynamicRef" | "$recursiveRef" => false,
+            "$schema" => child == "https://json-schema.org/draft/2020-12/schema",
+            _ => inline_schema(child),
+        }),
+        Value::Array(items) => items.iter().all(inline_schema),
+        _ => true,
+    }
+}
+
+fn compile_schema(schema: &Value, field: &str) -> Result<Validator, Rejection> {
+    let invalid = |reason: &str| Rejection::new("invalid_schema", format!("{field}: {reason}"));
+    if schema["type"] != "object" {
+        return Err(invalid("ルートに type: object が必要です。"));
+    }
+    if !inline_schema(schema) {
+        return Err(invalid(
+            "Draft 2020-12 のインライン定義を指定してください。参照は使えません。",
+        ));
+    }
+    jsonschema::draft202012::new(schema).map_err(|e| invalid(&e.to_string()))
+}
+
+fn compile_tool(id: &str, raw: Value, core: &BTreeSet<String>) -> Result<InstalledTool, Rejection> {
+    let d: Definition =
+        serde_json::from_value(raw).map_err(|e| Rejection::new("invalid_tool", e))?;
+    if core.contains(&d.name) {
+        return Err(Rejection::new(
+            "core_collision",
+            "コアの既存ツール名と衝突します。",
+        ));
+    }
+    let mut parts = d.name.split('.');
+    let (prefix, owner, local) = (parts.next(), parts.next(), parts.next().unwrap_or(""));
+    if reserved(&d.name) || reserved(local) {
+        return Err(Rejection::new(
+            "reserved_namespace",
+            "コアの予約名前空間です。",
+        ));
+    }
+    if prefix != Some("plugin") || owner != Some(id) || !identifier(local) || parts.next().is_some()
+    {
+        return Err(Rejection::new(
+            "invalid_tool_name",
+            "plugin.<plugin_id>.<tool_name> の形式で指定してください。",
+        ));
+    }
+    if d.description.trim().is_empty() {
+        return Err(Rejection::new("invalid_tool", "description が空です。"));
+    }
+    if d.destructive {
+        return Err(Rejection::new(
+            "confirmation_unavailable",
+            "破壊的操作を確認できる同梱実装がありません。",
+        ));
+    }
+    if !d.read_only {
+        return Err(Rejection::new(
+            "unsupported_access",
+            "この同梱実装は読み取り専用です。",
+        ));
+    }
+    let builtin = match d.implementation.as_str() {
+        "document_block_count" => Builtin::DocumentBlockCount,
+        _ => {
+            return Err(Rejection::new(
+                "unknown_implementation",
+                "登録された同梱実装を指定してください。",
+            ));
+        }
+    };
+    let input = d
+        .input
+        .ok_or_else(|| Rejection::new("missing_input_schema", "inputSchema が必要です。"))?;
+    let output = d
+        .output
+        .ok_or_else(|| Rejection::new("missing_output_schema", "outputSchema が必要です。"))?;
+    let input_validator = compile_schema(&input, "inputSchema")?;
+    let output_validator = compile_schema(&output, "outputSchema")?;
+    let tool = serde_json::from_value(json!({
+        "name":d.name, "description": d.description, "inputSchema":input, "outputSchema":output,
+        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
+    })).map_err(|e| Rejection::new("invalid_tool", e))?;
+    Ok(InstalledTool {
+        tool,
+        plugin_id: id.to_owned(),
+        input_validator,
+        output_validator,
+        builtin,
+    })
+}
+
+/// Validate the entire manifest before exposing any of its tools.
+pub(super) fn compile(
+    raw: Value,
+    core: &BTreeSet<String>,
+) -> Result<(String, BTreeMap<String, InstalledTool>), Rejection> {
+    let manifest: Manifest =
+        serde_json::from_value(raw).map_err(|e| Rejection::new("invalid_manifest", e))?;
+    let id = &manifest.plugin_id;
+    if !identifier(id) || reserved(id) {
+        return Err(Rejection::new(
+            "invalid_plugin_id",
+            "plugin_id に有効な名前を指定してください。",
+        ));
+    }
+    if manifest.version.trim().is_empty() || manifest.tools.is_empty() {
+        return Err(Rejection::new(
+            "invalid_manifest",
+            "version と1件以上のツールが必要です。",
+        ));
+    }
+    let mut tools = BTreeMap::new();
+    for raw in manifest.tools {
+        let name = raw["name"].as_str().map(str::to_owned);
+        let tool = compile_tool(id, raw, core).map_err(|e| Rejection { tool: name, ..e })?;
+        let name = tool.tool.name.to_string();
+        if tools.insert(name.clone(), tool).is_some() {
+            return Err(Rejection {
+                tool: Some(name),
+                ..Rejection::new(
+                    "duplicate_tool",
+                    "マニフェスト内でツール名が重複しています。",
+                )
+            });
+        }
+    }
+    Ok((manifest.version, tools))
+}

@@ -1,5 +1,6 @@
 use crate::{
     actor::{Actor, DocumentAccess},
+    plugins::{InstalledTool, Plugins},
     read,
     registry::TOOLS,
     workflow,
@@ -17,6 +18,7 @@ use uuid::Uuid;
 pub struct Server {
     workspace: Workspace,
     actor: Actor,
+    pub plugins: Plugins,
 }
 pub(super) fn failure(code: &str, message: impl ToString, details: Value) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message.to_string(),
@@ -47,7 +49,7 @@ pub(super) fn store_error(e: snapshot::Error) -> Value {
         snapshot::Error::Other(message) => problem(Problem::invalid("/path", message)),
     }
 }
-fn success(s: &Snapshot, extra: Value) -> Value {
+pub(super) fn success(s: &Snapshot, extra: Value) -> Value {
     let mut result = json!({"ok":true,"document_id":s.document.id(),"revision":s.revision,"content_hash":s.content_hash});
     if let Some(v) = extra.as_object() {
         result.as_object_mut().unwrap().extend(v.clone());
@@ -62,6 +64,14 @@ struct Request<'a> {
 }
 impl Request<'_> {
     fn audit(&self, s: &Snapshot, status: &str, after: u64, hash: &str, confirmed: bool) -> Value {
+        self.audit_entry(Some((s, after, hash)), status, confirmed)
+    }
+    fn audit_entry(
+        &self,
+        state: Option<(&Snapshot, u64, &str)>,
+        status: &str,
+        confirmed: bool,
+    ) -> Value {
         let fields = self.args.as_object().map_or(0, Map::len);
         let count = ["rows", "updates", "row_ids"]
             .iter()
@@ -82,8 +92,9 @@ impl Request<'_> {
             );
         }
         json!({"timestamp":time.to_rfc3339(),"actor":{"kind":crate::actor::kind(self.actor),"id":self.actor},"tool":self.name,
-            "document_id":s.document.id(),"status":status,"before_revision":s.revision,"after_revision":after,
-            "before_content_hash":s.content_hash,"after_content_hash":hash,"arguments":arguments,
+            "document_id":state.map(|(s,_,_)|s.document.id()),"status":status,
+            "before_revision":state.map(|(s,_,_)|s.revision),"after_revision":state.map(|(_,after,_)|after),
+            "before_content_hash":state.map(|(s,_,_)|&s.content_hash),"after_content_hash":state.map(|(_,_,hash)|hash),"arguments":arguments,
             "confirmed":confirmed,"confirmed_by":confirmed.then_some(self.actor)})
     }
 }
@@ -105,7 +116,82 @@ impl Server {
         if let Err(e) = workflow::recover(&workspace) {
             eprintln!("確定処理の復旧: {}", e["error"]["message"]);
         }
-        Ok(Self { workspace, actor })
+        let plugins = Plugins::load(&workspace.root);
+        Ok(Self {
+            workspace,
+            actor,
+            plugins,
+        })
+    }
+    fn document_access(&self, read_only: bool) -> Result<(), Value> {
+        if self.actor.document_access == DocumentAccess::None
+            || (!read_only && self.actor.document_access != DocumentAccess::Edit)
+        {
+            return Err(workflow::denied(
+                "この接続には指定した文書操作の権限がありません。",
+            ));
+        }
+        Ok(())
+    }
+    fn document_snapshot(&self, selector: &Value, read_only: bool) -> Result<Snapshot, Value> {
+        let path = self.workspace.identify(selector).map_err(problem)?;
+        let s = if read_only {
+            Snapshot::observe(&path)
+        } else {
+            Snapshot::open(&path, true)
+        }
+        .map_err(store_error)?;
+        if let Some(id) = selector["document_id"].as_str()
+            && !s.document.id().to_string().eq_ignore_ascii_case(id)
+        {
+            return Err(problem(Problem::missing("/document_id", id)));
+        }
+        Ok(s)
+    }
+    fn call_plugin(&self, tool: &InstalledTool, name: &str, args: &Value) -> Value {
+        let req = Request {
+            actor: &self.actor.id,
+            name,
+            args,
+            fingerprint: digest(args.to_string().as_bytes()),
+        };
+        let (result, mut entry) = {
+            let snapshot = tool
+                .validate_input(args)
+                .and_then(|()| self.document_access(true))
+                .and_then(|()| self.document_snapshot(args, true));
+            match snapshot {
+                Ok(s) => {
+                    let result = tool.run(&s).unwrap_or_else(|e| e);
+                    let status = result["error"]["code"].as_str().unwrap_or("success");
+                    let entry = req.audit(&s, status, s.revision, &s.content_hash, false);
+                    (result, entry)
+                }
+                Err(error) => {
+                    let status = error["error"]["code"]
+                        .as_str()
+                        .unwrap_or("validation_failed");
+                    let entry = req.audit_entry(None, status, false);
+                    (error, entry)
+                }
+            }
+        }; // Release the document lock before locking the workspace audit.
+        let plugin_actor = format!("plugin:{}", tool.plugin_id);
+        entry["plugin_actor"] = json!(plugin_actor);
+        entry["ok"] = result["ok"].clone();
+        if let Err(e) = snapshot::audit_workspace(&self.workspace.root, &plugin_actor, &entry) {
+            let error = store_error(e);
+            // The call fails closed. Keep an audit record on stderr even if
+            // the workspace store has become read-only or unavailable.
+            entry["ok"] = json!(false);
+            entry["status"] = error["error"]["code"].clone();
+            eprintln!(
+                "{}",
+                json!({"event":"plugin_audit_unavailable","entry":entry,"message":error["error"]["message"]})
+            );
+            return error;
+        }
+        result
     }
     fn audit_rejected_document(
         &self,
@@ -134,6 +220,9 @@ impl Server {
     }
     pub fn call(&self, name: &str, args: Value) -> Value {
         let Some(entry) = TOOLS.get(name) else {
+            if let Some(tool) = self.plugins.tools.get(name) {
+                return self.call_plugin(tool, name, &args);
+            }
             return problem(Problem::unsupported("未対応ツールです。"));
         };
         let selector = if name == "generate_from_template" {
@@ -187,6 +276,9 @@ impl Server {
         if name == "office_get_capabilities" {
             let mut v = read::capabilities();
             v["actor"] = json!({"id":self.actor.id,"kind":crate::actor::kind(&self.actor.id)});
+            if !self.plugins.installed.is_empty() {
+                v["plugins"] = json!(self.plugins.installed);
+            }
             return v;
         }
         if name.starts_with("signing_")
@@ -218,33 +310,18 @@ impl Server {
                 Err(e) => e,
             };
         }
-        if self.actor.document_access == DocumentAccess::None
-            || (entry.access != "read" && self.actor.document_access != DocumentAccess::Edit)
-        {
-            return workflow::denied("この接続には指定した文書操作の権限がありません。");
+        let read_only = entry.access == "read";
+        if let Err(error) = self.document_access(read_only) {
+            return error;
         }
         if name == "file_list" {
             return read::files(&self.workspace, &args).unwrap_or_else(problem);
         }
-        let path = match self.workspace.identify(&selector) {
-            Ok(p) => p,
-            Err(e) => return problem(e),
-        };
-        let snapshot = if entry.access == "read" {
-            Snapshot::observe(&path)
-        } else {
-            Snapshot::open(&path, true)
-        };
-        let mut s = match snapshot {
+        let mut s = match self.document_snapshot(&selector, read_only) {
             Ok(s) => s,
-            Err(e) => return store_error(e),
+            Err(e) => return e,
         };
-        if let Some(id) = selector["document_id"].as_str()
-            && !s.document.id().to_string().eq_ignore_ascii_case(id)
-        {
-            return problem(Problem::missing("/document_id", id));
-        }
-        if entry.access == "read" {
+        if read_only {
             return read::document(name, &s, &args)
                 .map(|v| success(&s, v))
                 .unwrap_or_else(problem);

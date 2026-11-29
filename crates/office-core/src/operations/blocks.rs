@@ -25,6 +25,11 @@ pub fn walk_blocks<'a>(blocks: &'a [Block], visit: &mut impl FnMut(&'a Block)) {
         walk_blocks(block.children(), visit);
     }
 }
+pub fn count_blocks(blocks: &[Block]) -> usize {
+    let mut count = 0;
+    walk_blocks(blocks, &mut |_| count += 1);
+    count
+}
 pub fn heading_level(b: &Block) -> Option<u64> {
     if let Block::Known(b) = b
         && b.kind == BlockKind::Heading
