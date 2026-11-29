@@ -1,7 +1,7 @@
 //! Calculated views of a workbook. Stored formulas, values and row order are untouched.
 mod decimal;
 mod parser;
-use super::{Problem, Result, cell_address, column, find_sheet};
+use super::{CellText, Problem, Result, cell_address, cell_text, column, find_sheet};
 use crate::{Cell, Column, Id, LayoutSheet, Row, Sheet, SheetFile, TableSheet};
 pub(crate) use decimal::exact;
 use decimal::json_number;
@@ -37,6 +37,17 @@ enum Scalar {
     Stored(Value),
 }
 impl Scalar {
+    fn equals(&self, other: &Self) -> bool {
+        // Layout formulas can refer to the same printed label as invoice-jp,
+        // for example IF(B6="切り捨て", ...) when B6 contains styled text.
+        if let (Self::Stored(a), Self::Stored(b)) = (self, other)
+            && (a.is_array() || b.is_array())
+        {
+            return matches!((cell_text(a), cell_text(b)),
+                (Some(CellText::Filled(left)), Some(CellText::Filled(right))) if left == right);
+        }
+        self == other
+    }
     fn read(v: &Value) -> Result<Self> {
         match v {
             Value::Number(n) => Ok(Self::Number(exact(n)?)),

@@ -222,7 +222,7 @@ impl<'s> Parser<'s, '_, '_> {
         let left = self.expression(1, depth)?;
         if self.take('=') {
             Ok(Scalar::Stored(Value::Bool(
-                left == self.expression(1, depth)?,
+                left.equals(&self.expression(1, depth)?),
             )))
         } else {
             Ok(left)

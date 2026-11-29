@@ -226,3 +226,70 @@ fn filling_layout_fields_preserves_literal_values_and_unrelated_rich_content() {
     assert_eq!(at("B3"), &json!([{"t":"text","text":"=1/0"}]));
     assert_eq!(at("B4"), 12);
 }
+
+#[test]
+fn invoice_distinguishes_unfilled_rich_fields_from_invalid_typed_values() {
+    let mut v = model();
+    set_cell(
+        &mut v,
+        "B2",
+        json!([{"type":"paragraph", "content":[
+            {"t":"ruby","base":"青葉","ruby":"あおば"}, {"t":"text","text":"社","marks":["bold"]},
+            {"t":"future","content":[{"t":"field","name":"opaque"}]}
+        ]}]),
+    );
+    set_cell(
+        &mut v,
+        "B3",
+        json!([{"t":"text","text":"T12345"},
+        {"t":"link","href":"#id","content":[{"t":"text","text":"67890123"}]}]),
+    );
+    assert!(codes(&report(&serde_json::to_vec(&v).unwrap())).is_empty());
+    set_cell(
+        &mut v,
+        "B2",
+        json!([{"t":"text","text":"株式会社"},
+        {"t":"link","href":"#name","content":[{"t":"field","name":"社名"}]}]),
+    );
+    set_cell(&mut v, "B3", json!([{"t":"text","text":"t1234567890123"}]));
+    set_cell(&mut v, "B4", json!([{"t":"text","text":"　 "}]));
+    set_cell(&mut v, "B5", json!(20261129));
+    assert_eq!(
+        codes(&report(&serde_json::to_vec(&v).unwrap())),
+        [
+            "registration_number.invalid",
+            "issuer.missing",
+            "recipient.missing",
+            "transaction_date.invalid",
+        ]
+    );
+}
+
+#[test]
+fn empty_line_items_point_to_the_identified_table() {
+    let mut v = model();
+    let sheet = v["sheets"][0]["id"].as_str().unwrap().to_owned();
+    v["sheets"][0]["rows"] = json!([]);
+    let result = report(&serde_json::to_vec(&v).unwrap());
+    let issue = result["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["code"] == "line_items.missing")
+        .unwrap();
+    assert_eq!(issue["location"], format!("/sheets/{sheet}/rows"));
+}
+
+#[test]
+fn invoice_formulas_compare_exact_values_and_only_evaluate_the_selected_if_arm() {
+    let mut v = model();
+    for (formula, expected) in [
+        ("= IF(0.1 + 0.2 = 0.3, 5, 1 / 0)", 5),
+        ("= IF(1 = \"1\", 未定義.A1, 6)", 6),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected);
+    }
+    set_cell(&mut v, "B13", json!("= IF(true, 1 / 0, 7)"));
+    assert_eq!(calculate(&v, "B13").unwrap_err().kind, Some("div_by_zero"));
+}

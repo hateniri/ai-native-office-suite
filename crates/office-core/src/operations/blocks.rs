@@ -1,5 +1,5 @@
 use super::{Change, Problem, Result, done, fresh_id, removed};
-use crate::{Block, BlockKind, DocFile, Id, Inline, InlineKind, InlineValue};
+use crate::{Block, BlockKind, DocFile, Extra, Id, Inline, InlineKind, InlineValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,36 +34,108 @@ pub fn heading_level(b: &Block) -> Option<u64> {
         None
     }
 }
-fn inline_text(inlines: &[Inline], out: &mut String) {
+/// Append visible text and report whether it still contains a template field.
+fn inline_text(inlines: &[Inline], out: &mut String) -> bool {
+    let mut has_field = false;
     for i in inlines {
         if let InlineKind::Known(k) = &i.kind {
             match k {
                 InlineValue::Text { text, .. } => out.push_str(text),
                 InlineValue::Ruby { base, .. } => out.push_str(base),
-                InlineValue::Link { content, .. } => inline_text(content, out),
+                InlineValue::Link { content, .. } => has_field |= inline_text(content, out),
                 InlineValue::Image { alt, .. } => out.push_str(alt),
                 InlineValue::Ref { target, .. } => out.push_str(target),
                 InlineValue::Break => out.push('\n'),
-                InlineValue::Field { name } | InlineValue::Footnote { name } => out.push_str(name),
+                InlineValue::Field { name } => {
+                    has_field = true;
+                    out.push_str(name);
+                }
+                InlineValue::Footnote { name } => out.push_str(name),
             }
         }
     }
+    has_field
+}
+fn append_block_text(
+    kind: BlockKind,
+    content: &[Inline],
+    attrs: Option<&Extra>,
+    out: &mut String,
+) -> bool {
+    let has_field = inline_text(content, out);
+    if matches!(kind, BlockKind::Embed | BlockKind::Image)
+        && let Some(caption) = attrs
+            .and_then(|a| a.get("caption").or_else(|| a.get("alt")))
+            .and_then(Value::as_str)
+    {
+        out.push_str(caption);
+    }
+    has_field
 }
 pub fn block_text(b: &Block) -> String {
     let mut out = String::new();
     if let Block::Known(b) = b {
-        inline_text(&b.content, &mut out);
-        if matches!(b.kind, BlockKind::Embed | BlockKind::Image) {
-            out.push_str(
-                b.attrs
-                    .get("caption")
-                    .or_else(|| b.attrs.get("alt"))
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-            );
-        }
+        append_block_text(b.kind, &b.content, Some(&b.attrs), &mut out);
     }
     out
+}
+
+pub(crate) enum CellText {
+    Filled(String),
+    Unfilled,
+}
+
+// Layout cells store raw JSON. Only the displayed content matters here, so a
+// paragraph can be read even when the template omitted its editing ID.
+fn cell_blocks_text(blocks: &[Value], lines: &mut Vec<String>) -> Option<bool> {
+    let mut has_field = false;
+    for block in blocks {
+        let kind = block.get("type")?.as_str()?;
+        let Ok(kind) = BlockKind::deserialize(Value::String(kind.into())) else {
+            continue;
+        };
+        let content = match block.get("content") {
+            Some(v) => crate::json::typed::<Vec<Inline>>(v).ok()?,
+            None => Vec::new(),
+        };
+        let mut line = String::new();
+        has_field |= append_block_text(
+            kind,
+            &content,
+            block.get("attrs").and_then(Value::as_object),
+            &mut line,
+        );
+        if !line.is_empty() {
+            lines.push(line);
+        }
+        if let Some(children) = block.get("children") {
+            has_field |= cell_blocks_text(children.as_array()?, lines)?;
+        }
+    }
+    Some(has_field)
+}
+
+/// A textual cell is a string, an inline sequence, or a sequence of blocks.
+/// Keep an unfilled field distinct from its visible name, including in links.
+pub(crate) fn cell_text(v: &Value) -> Option<CellText> {
+    if let Some(s) = v.as_str() {
+        return Some(CellText::Filled(s.to_owned()));
+    }
+    let items = v.as_array()?;
+    let mut out = String::new();
+    let has_field = if let Ok(inlines) = crate::json::typed::<Vec<Inline>>(v) {
+        inline_text(&inlines, &mut out)
+    } else {
+        let mut lines = Vec::new();
+        let has_field = cell_blocks_text(items, &mut lines)?;
+        out = lines.join("\n");
+        has_field
+    };
+    Some(if has_field {
+        CellText::Unfilled
+    } else {
+        CellText::Filled(out)
+    })
 }
 fn locate(blocks: &[Block], id: Id) -> Result<Vec<usize>> {
     fn visit(

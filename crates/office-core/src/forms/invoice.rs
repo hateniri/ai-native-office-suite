@@ -1,7 +1,7 @@
 use crate::{
     Document, Sheet, SheetFile,
     operations::{
-        Evaluator, Problem, Result, column, find_sheet,
+        CellText, Evaluator, Problem, Result, cell_text, column, find_sheet,
         formula::{Rounding, exact},
     },
 };
@@ -137,17 +137,27 @@ impl Invoice<'_, '_> {
     }
     fn text(&mut self, name: &str, code: &str, valid: impl FnOnce(&str) -> bool) -> Option<String> {
         let (v, location) = self.named(name, code, true)?;
-        if let Some(s) = v.as_str()
-            && valid(s)
-            && !s.contains("{{field:")
-        {
-            return Some(s.into());
+        let text = cell_text(&v);
+        match text {
+            Some(CellText::Unfilled) => self.report.issue(
+                &format!("{code}.missing"),
+                &location,
+                &format!("「{name}」に未入力の差込欄があります。"),
+            ),
+            Some(CellText::Filled(s)) if s.trim().is_empty() || s.contains("{{field:") => {
+                self.report.issue(
+                    &format!("{code}.missing"),
+                    &location,
+                    &format!("「{name}」が未入力です。"),
+                );
+            }
+            Some(CellText::Filled(s)) if valid(&s) => return Some(s),
+            _ => self.report.issue(
+                &format!("{code}.invalid"),
+                &location,
+                &format!("「{name}」の形式を確認してください。"),
+            ),
         }
-        self.report.issue(
-            &format!("{code}.invalid"),
-            &location,
-            &format!("「{name}」の形式を確認してください。"),
-        );
         None
     }
     fn amount(&mut self, name: &str, code: &str, expected: Option<&BigInt>, required: bool) {
@@ -197,8 +207,11 @@ impl Invoice<'_, '_> {
             return;
         };
         if t.rows.is_empty() {
-            self.report
-                .issue("line_items.missing", "/sheets/明細/rows", "明細が空です。");
+            self.report.issue(
+                "line_items.missing",
+                &format!("/sheets/{}/rows", t.id),
+                "明細が空です。",
+            );
         }
         let rates = column(t, "税率区分").ok();
         let amounts = column(t, "金額").ok();
