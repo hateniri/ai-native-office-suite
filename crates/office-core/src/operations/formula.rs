@@ -237,6 +237,13 @@ impl<'a> Evaluator<'a> {
         self.named(name)?.json()
     }
     pub fn table_cell(&mut self, t: &'a TableSheet, row: &'a Row, c: &'a Column) -> Result<Value> {
+        if !c.is_computed() {
+            return Ok(row
+                .cells
+                .get(&c.id.to_string())
+                .cloned()
+                .unwrap_or(Value::Null));
+        }
         self.row_value(t, row, c)
             .and_then(Scalar::json)
             .map_err(|mut e| {
@@ -247,6 +254,13 @@ impl<'a> Evaluator<'a> {
             })
     }
     pub fn layout_cell(&mut self, s: &'a LayoutSheet, c: &'a Cell) -> Result<Value> {
+        if !c
+            .value
+            .as_str()
+            .is_some_and(|v| v.trim_start().starts_with('='))
+        {
+            return Ok(c.value.clone());
+        }
         self.layout_value(s, c)
             .and_then(Scalar::json)
             .map_err(|mut e| {

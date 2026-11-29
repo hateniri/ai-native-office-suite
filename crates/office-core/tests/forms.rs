@@ -200,3 +200,29 @@ fn generation_fills_native_fields_and_preserves_literal_jmd_text() {
         );
     }
 }
+
+#[test]
+fn filling_layout_fields_preserves_literal_values_and_unrelated_rich_content() {
+    use office_core::forms::generate_from_template;
+    let mut v = model();
+    let extra = json!({"t":"future","content":[{"t":"field","name":"対象外"}],"config":null});
+    let rich = json!([{"type":"paragraph","attrs":{},"children":[],"content":[
+        {"t":"link","href":"#entry","content":[{"t":"field","name":"宛名","ext":1}]},
+        {"t":"text","text":" 様","marks":[]}, extra
+    ]}]);
+    set_cell(&mut v, "B2", rich.clone());
+    set_cell(&mut v, "B3", json!("{{field:宛名}}"));
+    set_cell(&mut v, "B4", json!("{{field:個数}}"));
+    let source = serde_json::to_vec(&v).unwrap();
+    let data = json!({"fields":{"宛名":"=1/0","個数":12}});
+    let new =
+        generate_from_template(&source, &load(&source).unwrap(), data, "請求書", "local").unwrap();
+    let sheet: Value = serde_json::from_slice(&new.bytes).unwrap();
+    let cells = sheet["sheets"][1]["cells"].as_array().unwrap();
+    let at = |name| &cells.iter().find(|c| c["ref"] == name).unwrap()["value"];
+    let mut filled = rich;
+    filled[0]["content"][0]["content"][0] = json!({"t":"text","text":"=1/0","ext":1});
+    assert_eq!(at("B2"), &filled);
+    assert_eq!(at("B3"), &json!([{"t":"text","text":"=1/0"}]));
+    assert_eq!(at("B4"), 12);
+}

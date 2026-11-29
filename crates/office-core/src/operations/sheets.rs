@@ -89,18 +89,22 @@ fn check_len(n: usize, path: &str) -> Result<()> {
 fn values(table: &TableSheet, input: Map<String, Value>) -> Result<Extra> {
     let mut cells = Extra::new();
     for (name, mut value) in input {
-        let col = column(table, &name)?;
-        crate::normalize_value(&mut value, "/cells", &mut false)
+        let location = format!("/cells/{name}");
+        let col = column(table, &name).map_err(|mut e| {
+            e.location = location.clone();
+            e
+        })?;
+        crate::normalize_value(&mut value, &location, &mut false)
             .map_err(|e| Problem::invalid(&e.location, e.message))?;
         if !col.allows_scalar_edit() || !valid_cell(col, &value) {
             return Err(Problem::invalid(
-                "/cells",
+                &location,
                 format!("列「{name}」に適用できない値または計算列です。"),
             ));
         }
         if cells.insert(col.id.to_string(), value).is_some() {
             return Err(Problem::invalid(
-                "/cells",
+                &location,
                 "同じ列が二重に指定されています。",
             ));
         }

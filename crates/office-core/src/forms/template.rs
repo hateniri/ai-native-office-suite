@@ -1,5 +1,6 @@
 use crate::{
-    Block, Document, Extra, Format, Id, Inline, InlineKind, InlineValue, Sheet, SheetFile, edit,
+    Block, BlockKind, Document, Extra, Format, Id, Inline, InlineKind, InlineValue, Sheet,
+    SheetFile, edit,
     operations::{self, Problem, Result},
     validate,
 };
@@ -102,21 +103,47 @@ fn layout_string(src: &str, fields: &Extra, loc: &str) -> Result<Value> {
     }
     Ok(Value::String(rendered))
 }
+// Layout cells keep their rich content as raw JSON. Rewrite only field nodes,
+// including ones inside links and known blocks, preserving extension members.
+fn fill_rich(items: &mut [Value], fields: &Extra, loc: &str) -> Result<()> {
+    for item in items {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        let children: &[&str] = match obj.get("t").and_then(Value::as_str) {
+            Some("field") => {
+                let name = obj
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| Problem::invalid(loc, "差込欄の名前を指定してください。"))?;
+                let replacement = text(&scalar(fields, name)?);
+                obj.remove("name");
+                obj.insert("t".into(), Value::String("text".into()));
+                obj.insert("text".into(), Value::String(replacement));
+                continue;
+            }
+            Some("link") => &["content"],
+            None if obj
+                .get("type")
+                .is_some_and(|t| BlockKind::deserialize(t).is_ok()) =>
+            {
+                &["content", "children"]
+            }
+            _ => continue,
+        };
+        for &key in children {
+            if let Some(nested) = obj.get_mut(key).and_then(Value::as_array_mut) {
+                fill_rich(nested, fields, loc)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn fill_layout(value: &mut Value, fields: &Extra, loc: &str) -> Result<()> {
     match value {
         Value::String(s) if s.contains("{{field:") => *value = layout_string(s, fields, loc)?,
-        Value::Array(a) if a.iter().any(|v| v.get("t").is_some()) => {
-            let mut inlines: Vec<Inline> =
-                crate::json::typed(value).map_err(|e| Problem::invalid(loc, e))?;
-            fill_inlines(&mut inlines, fields)?;
-            *value = serde_json::json!(inlines);
-        }
-        Value::Array(a) if a.iter().any(|v| v.get("type").is_some()) => {
-            let mut blocks: Vec<Block> =
-                crate::json::typed(value).map_err(|e| Problem::invalid(loc, e))?;
-            fill_blocks(&mut blocks, fields)?;
-            *value = serde_json::json!(blocks);
-        }
+        Value::Array(a) => fill_rich(a, fields, loc)?,
         _ => {}
     }
     Ok(())

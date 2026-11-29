@@ -10,12 +10,20 @@ pub(super) fn evaluate<'a>(
         .trim()
         .strip_prefix('=')
         .ok_or_else(|| syntax("式は = で始めてください。"))?;
+    evaluate_input(input, evaluator, scope, 0)
+}
+fn evaluate_input<'a>(
+    input: &str,
+    evaluator: &mut Evaluator<'a>,
+    scope: Scope<'a>,
+    depth: usize,
+) -> Result<Scalar> {
     let mut p = Parser {
         input,
         evaluator,
         scope,
     };
-    let value = p.expression(1, 0)?;
+    let value = p.comparison(depth)?;
     if !p.input.trim().is_empty() {
         return Err(syntax("式の末尾に余分な入力があります。"));
     }
@@ -71,7 +79,7 @@ impl<'s> Parser<'s, '_, '_> {
         self.input = self.input.trim_start();
         let end = self
             .input
-            .find(['+', '-', '*', '/', '(', ')', ',', '"'])
+            .find(['+', '-', '*', '/', '(', ')', ',', '"', '='])
             .unwrap_or(self.input.len());
         let (raw, tail) = self.input.split_at(end);
         let name = raw.trim_end();
@@ -114,7 +122,7 @@ impl<'s> Parser<'s, '_, '_> {
             });
         }
         if self.take('(') {
-            let v = self.expression(1, depth + 1)?;
+            let v = self.comparison(depth + 1)?;
             self.expect(')')?;
             return Ok(v);
         }
@@ -131,7 +139,7 @@ impl<'s> Parser<'s, '_, '_> {
             !name.is_empty()
                 && self.input.strip_prefix(name).is_some_and(|tail| {
                     let tail = tail.trim_start();
-                    tail.is_empty() || tail.starts_with(['+', '-', '*', '/', ')', ','])
+                    tail.is_empty() || tail.starts_with(['+', '-', '*', '/', ')', ',', '='])
                 })
         };
         if let Scope::Row(t, r) = self.scope
@@ -142,7 +150,11 @@ impl<'s> Parser<'s, '_, '_> {
                 .max_by_key(|c| c.name.len())
         {
             self.input = &self.input[c.name.len()..];
-            return self.evaluator.row_value(t, r, c);
+            return self.evaluator.row_value(
+                t,
+                r,
+                column(t, &c.name).map_err(|_| reference(&c.name))?,
+            );
         }
         if let Some(n) = self.evaluator.book.and_then(|b| {
             b.named_ranges
@@ -206,9 +218,67 @@ impl<'s> Parser<'s, '_, '_> {
         }
         Ok(left)
     }
+    fn comparison(&mut self, depth: usize) -> Result<Scalar> {
+        let left = self.expression(1, depth)?;
+        if self.take('=') {
+            Ok(Scalar::Stored(Value::Bool(
+                left == self.expression(1, depth)?,
+            )))
+        } else {
+            Ok(left)
+        }
+    }
+    /// Locate an IF arm without evaluating the unselected expression.
+    fn arm(&mut self) -> Result<&'s str> {
+        let mut nesting = 0;
+        let mut quoted = false;
+        let mut escaped = false;
+        for (i, c) in self.input.char_indices() {
+            if quoted {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    quoted = false;
+                }
+            } else {
+                match c {
+                    '"' => quoted = true,
+                    ',' | ')' if nesting == 0 => {
+                        let (arm, rest) = self.input.split_at(i);
+                        if arm.trim().is_empty() {
+                            return Err(syntax("IF の返す値を指定してください。"));
+                        }
+                        self.input = rest;
+                        return Ok(arm);
+                    }
+                    '(' => nesting += 1,
+                    ')' => nesting -= 1,
+                    _ => {}
+                }
+            }
+        }
+        Err(syntax("IF の引数または閉じ括弧が不足しています。"))
+    }
     fn function(&mut self, name: &str, depth: usize) -> Result<Scalar> {
         let op = name.to_ascii_uppercase();
         let v = match op.as_str() {
+            "IF" => {
+                let Scalar::Stored(Value::Bool(test)) = self.comparison(depth)? else {
+                    return Err(mismatch());
+                };
+                self.expect(',')?;
+                let yes = self.arm()?;
+                self.expect(',')?;
+                let no = self.arm()?;
+                evaluate_input(
+                    if test { yes } else { no },
+                    self.evaluator,
+                    self.scope,
+                    depth,
+                )?
+            }
             "SUM" | "COUNTIF" | "SUMIF" => self.aggregate(&op, depth)?,
             "ROUND" | "ROUNDDOWN" | "ROUNDUP" => {
                 let n = self.expression(1, depth)?.numeric()?.ok_or_else(mismatch)?;

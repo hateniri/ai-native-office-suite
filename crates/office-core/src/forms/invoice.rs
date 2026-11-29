@@ -87,8 +87,8 @@ struct Invoice<'a, 'r> {
 }
 impl Invoice<'_, '_> {
     fn named(&mut self, name: &str, code: &str, required: bool) -> Option<(Value, String)> {
-        let loc = format!("/named_ranges/{name}");
-        if !self.book.named_ranges.iter().any(|n| n.name == name) {
+        let mut loc = format!("/named_ranges/{name}");
+        let Some(named) = self.book.named_ranges.iter().find(|n| n.name == name) else {
             if required {
                 self.report.issue(
                     &format!("{code}.missing"),
@@ -97,6 +97,17 @@ impl Invoice<'_, '_> {
                 );
             }
             return None;
+        };
+        if let Some(target) = &named.target
+            && let Ok(Sheet::Layout(sheet)) = find_sheet(self.book, &target.sheet)
+        {
+            loc = format!(
+                "/sheets/{}/cells/{}",
+                sheet.id,
+                target.range.to_ascii_uppercase()
+            );
+        } else if named.value.is_some() {
+            loc.push_str("/value");
         }
         match self.eval.named_value(name) {
             Ok(v) if !v.is_null() && !v.as_str().is_some_and(|s| s.trim().is_empty()) => {
@@ -165,7 +176,9 @@ impl Invoice<'_, '_> {
         self.text("発行者名", "issuer", |_| true);
         self.text("受領者名", "recipient", |_| true);
         self.text("取引年月日", "transaction_date", |s| {
-            s.len() == 10 && NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+            s.len() == 10
+                && NaiveDate::parse_from_str(s, "%Y-%m-%d")
+                    .is_ok_and(|date| date.format("%Y-%m-%d").to_string() == s)
         });
         let rule = self.text("端数処理", "rounding", |s| {
             matches!(s, "切り捨て" | "切り上げ" | "四捨五入")
