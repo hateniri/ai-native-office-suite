@@ -58,6 +58,12 @@ type Result<T> = std::result::Result<T, Error>;
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+/// Hash a file of arbitrary size without copying it into memory.
+pub fn digest_reader(mut reader: impl std::io::Read) -> std::io::Result<String> {
+    let mut digest = Sha256::new();
+    std::io::copy(&mut reader, &mut digest)?;
+    Ok(format!("{:x}", digest.finalize()))
+}
 #[derive(Serialize, Deserialize)]
 pub struct Receipt {
     pub actor: String,
@@ -134,11 +140,16 @@ fn database(parent: &Path, track: bool) -> Result<Option<Connection>> {
     db.execute_batch("PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS snapshots (file TEXT PRIMARY KEY, rev INTEGER NOT NULL, raw TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS pending (file TEXT PRIMARY KEY, entry TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS receipts (file TEXT, actor TEXT, key TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(file,actor,key));
-        CREATE TABLE IF NOT EXISTS confirmations (file TEXT NOT NULL, binding TEXT NOT NULL, token TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, PRIMARY KEY(file,binding));
         CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, file TEXT NOT NULL, entry TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS trash (seq INTEGER PRIMARY KEY, file TEXT NOT NULL, revision INTEGER NOT NULL, removed TEXT NOT NULL);")?;
+    initialize_request_storage(&db)?;
     Ok(Some(db))
+}
+/// Shared replay and confirmation records, also used in the independent signing database.
+pub fn initialize_request_storage(db: &Connection) -> Result<()> {
+    db.execute_batch("CREATE TABLE IF NOT EXISTS receipts (file TEXT, actor TEXT, key TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(file,actor,key));
+        CREATE TABLE IF NOT EXISTS confirmations (file TEXT NOT NULL, binding TEXT NOT NULL, token TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, PRIMARY KEY(file,binding));")?;
+    Ok(())
 }
 fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
     let tx = db.transaction()?;
