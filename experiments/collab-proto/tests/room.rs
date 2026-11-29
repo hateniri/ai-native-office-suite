@@ -14,6 +14,12 @@ use std::{fs, path::Path, process::Command};
 mod compaction;
 #[path = "room/identity.rs"]
 mod identity;
+#[path = "room/injection.rs"]
+mod injection;
+#[path = "room/retention.rs"]
+mod retention;
+#[path = "room/transport.rs"]
+mod transport;
 
 const SEED: &[u8] = include_bytes!("../seed.jmd");
 const INVOICE: &[u8] = include_bytes!(concat!(
