@@ -118,3 +118,37 @@ fn empty_headings_and_list_items_can_be_filled_without_changing_their_ids() {
         assert!(output.contains(expected));
     }
 }
+
+#[test]
+fn editing_a_link_label_preserves_its_marks_destination_title_and_nearby_raw_html() {
+    use office_core::{InlineKind, InlineValue};
+    let (front, _) = std::str::from_utf8(REPORT)
+        .unwrap()
+        .split_once("\n---\n")
+        .unwrap();
+    let input = format!(
+        "{front}\n---\n\n[**資料**](https://example.invalid/guide \"手順書\") と <kbd>Enter</kbd>\n"
+    );
+    let original = doc(input.as_bytes());
+    let bytes = edit_jmd_text(&original, &[text(&original.blocks[0], &[0, 0], "改訂資料")])
+        .unwrap()
+        .unwrap();
+    let reopened = doc(&bytes);
+    let Block::Known(block) = &reopened.blocks[0] else {
+        panic!()
+    };
+    let link = &block.content[0];
+    let InlineKind::Known(InlineValue::Link { href, content }) = &link.kind else {
+        panic!()
+    };
+    assert_eq!(href, "https://example.invalid/guide");
+    assert_eq!(link.extra["title"], "手順書");
+    assert!(
+        matches!(&content[0].kind, InlineKind::Known(InlineValue::Text{text,marks}) if text == "改訂資料" && marks == &["bold"])
+    );
+    assert!(
+        std::str::from_utf8(&bytes)
+            .unwrap()
+            .contains("<kbd>Enter</kbd>")
+    );
+}

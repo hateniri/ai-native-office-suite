@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文書エディター</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#document">本文へ移動</a>
+  <header class="appbar">
+    <div class="toolbar">
+      <div class="identity"><span class="file-icon" aria-hidden="true"></span><span>文書エディター</span></div>
+      <span id="filename"></span>
+      <div class="actions">
+        <div class="modes" role="group" aria-label="表示モード">
+          <button id="read" type="button" aria-pressed="true" disabled>閲覧</button>
+          <button id="edit" type="button" aria-pressed="false" disabled>編集</button>
+        </div>
+        <span id="status" role="status">読み込み中</span>
+        <button id="save" type="button" disabled>保存</button>
+      </div>
+    </div>
+    <div id="receipt" role="status" hidden>保存した文書のハッシュ <code id="hash"></code></div>
+    <div id="error" role="alert" hidden></div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <details id="outline" open>
+        <summary>目次</summary>
+        <nav id="contents" aria-label="文書の目次"></nav>
+      </details>
+    </aside>
+    <main id="document" class="paper" tabindex="-1" aria-busy="true">
+      <noscript>文書の表示と編集には JavaScript を有効にしてください。</noscript>
+      <header class="document-header">
+        <div id="metadata"></div>
+        <h1 id="title"></h1>
+        <p id="description" hidden></p>
+      </header>
+      <p id="vertical" class="notice" hidden>この文書の設定は縦書きです。ここでは横書きで表示し、保存時も縦書きの設定を保持します。</p>
+      <p id="edit-hint" class="notice" hidden>本文の入力欄を編集し、「保存」でファイルに反映します。参照や埋め込みはそのまま保持します。</p>
+      <div id="blocks"></div>
+    </main>
+  </div>
+</body>
+</html>

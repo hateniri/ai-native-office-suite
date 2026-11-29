@@ -6,6 +6,36 @@
 
 ライセンス: Apache License 2.0
 
+## ブラウザーで JMD 文書を編集する
+
+`office-web` は起動時に選んだ1つの単体テキスト文書を開きます。週報を試すときは、コピーを作って起動できます。
+
+```sh
+cp tests/fixtures/weekly-report.jmd /tmp/weekly-report.jmd
+cargo run --locked -p office-web -- /tmp/weekly-report.jmd 3000
+```
+
+起動時に端末に表示される `http://127.0.0.1:3000/` をブラウザーで開きます。ポートを省略すると3000、`0` を指定すると空いているポートを使います。終了は端末で Ctrl+C です。
+
+1. 「閲覧」で見出し、段落、リスト、表を読みます。「目次」から見出しに移れます。縦書き指定の文書は横書きで表示し、設定を保存します。
+2. 「編集」で見出し・段落・リスト項目の入力欄が開きます。ルビの親文字と読み、リンクの表示名、書式のある文字列は個別に直せます。閲覧に切り替えると、保存前の内容も確認できます。
+3. 「保存」または Ctrl+S（macOS は ⌘+S）で同じファイルに反映し、画面に内容の SHA-256 を表示します。変更がなければ入力ファイルのバイト列を維持します。変更時はコアが正規形で書き戻すため、手書きの記号やフロントマターの書式・コメントは正規化の対象になります。
+
+未知のディレクティブは「原文を保持」から確認できます。表・参照・埋め込みは閲覧用です。保存して再度開いたときに構造や未知の値が失われる編集はエラーになります。他のタブやツールが先にファイルを更新した場合は、入力欄の変更を控えてからページを再読み込みしてください。
+
+### 実装と動作確認
+
+`GET /api/document` はファイル名、ヘッダー、ブロック、元バイト列の `revision`、正規形の `content_hash` を返します。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。各編集はブロック ULID、インラインの添字列、変更する文字列を指定します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
+
+UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは [TypeScript のソース](crates/office-web/ui/app.ts) を編集し、`tsc -p crates/office-web/ui` で同梱の `app.js` を更新します。
+
+```sh
+cargo test --locked --workspace
+python3 crates/office-web/tests/smoke.py
+```
+
+2つ目は Python 3 と curl を使い、一時コピーでサーバーの起動、画面・API の取得、未編集保存のバイト一致、見出し1件の編集、office-inspect のハッシュ照合を行います。
+
 ## 第1バッチの読み書きコア
 
 `office-core` はバイト列から形式を判別し、文書を編集可能な Rust のモデルに読み込みます。出力は UTF-8、NFC、LF の単体テキストで、末尾に改行を1つ置きます。`content_hash` はこの出力の SHA-256 です。
