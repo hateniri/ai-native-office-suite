@@ -242,9 +242,6 @@ pub fn respond(
     if action == "viewed" && e.signers[i].status == Progress::Viewed {
         return Ok(e.reply());
     }
-    if action != "decline" {
-        source::current(ws, &e.target)?;
-    }
     e.signers[i].auth_method = Some(actor.auth_method().into());
     store::append(
         db,
@@ -270,6 +267,7 @@ pub fn respond(
         )?;
         return Ok(e.reply());
     }
+    let pdf = source::current(ws, &e.target)?;
     if e.signers[i].status != Progress::Viewed {
         e.signers[i].status = Progress::Viewed;
         store::append(
@@ -296,7 +294,8 @@ pub fn respond(
         "name":args["name"],"stamp_ref":args["stamp_ref"]}),
     )?;
     e.status = Status::PartiallySigned;
-    backend::execute_and_record(&backend::BuiltinL1, db, e, i, actor, at)?;
+    let provider = backend::for_level(&e.signers[i].level)?;
+    backend::execute_and_record(provider, db, e, i, actor, at, &pdf)?;
     if e.signers.iter().all(|s| s.status == Progress::Signed) {
         if !verify::chain(db, e)?.is_empty() {
             return Err(invalid(

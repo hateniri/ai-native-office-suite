@@ -68,12 +68,21 @@ pub fn chain(db: &Connection, e: &Envelope) -> Result<Vec<Value>> {
             Some("signed") => {
                 let id = d["signature_id"].as_str().unwrap_or_default();
                 let principal = actor.unwrap_or_default();
+                // Earlier L1 events bind these through the outer event and envelope.
+                for (field, expected) in [
+                    ("signing_id", json!(e.signing_id)),
+                    ("finalized_id", json!(e.target.finalized_id)),
+                    ("signed_at", event["at"].clone()),
+                ] {
+                    check(d.get(field).is_none_or(|v| v == &expected), field);
+                }
+
                 check(consents.contains_key(principal), "agreement");
                 check(d["before_hash"] == e.target.document_hash, "before_hash");
                 check(d["after_hash"] == e.target.document_hash, "after_hash");
                 check(
                     d["level"] == "L1"
-                        && d["backend"] == "builtin"
+                        && d["backend"].as_str().is_some_and(|name| !name.is_empty())
                         && d["certificate"].is_null()
                         && d["timestamp_token"].is_null(),
                     "level",
