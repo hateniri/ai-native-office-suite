@@ -11,10 +11,21 @@
 | 2026-11-29 10:01 | JSheet・JSlide のスキーマ検証、位置付き読み込み、定義順の保存、ZIP の主ファイルと全収録 SHA-256 の照合を追加。両形式で周辺を編集しても未知データを保持。 | 11件成功、0件失敗（JSON・ZIP とモデル） |
 | 2026-11-29 10:01 | comrak の AST から表・脚注・ルビ・ディレクティブ等を共有ブロックへ変換し、自前の書き出しを追加。未知ディレクティブ内の HTML が後続段落を取り込む不具合を回帰テストで確認。 | 19件成功、0件失敗（3形式とモデル） |
 | 2026-11-29 10:11 | 編集後の NFC・改行・キー衝突を検証。大きな未知数値の桁、表の null、入れ子の属性・傍点を保持し、テキストエディタで前に段落を挿入しても既存のブロック ID を維持。 | コア27件成功、0件失敗 |
+| 2026-11-29 10:12 | CLI の通常起動と失敗時の終了コードを検査。ローカルの最終ビルドで日本語フィクスチャ3件の形式・題名・ULID・SHA-256 を確認。 | 29件成功、0件失敗（読み書き24、モデル3、CLI 2）。fmt 成功、全ターゲットの Clippy 警告0件 |
+
+## 受け入れ検証
+
+`cargo test`、`cargo fmt --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --workspace --locked` がすべて成功。依存グラフで serde_json の preserve_order は無効。dev-01 の検証では CARGO_HOME と RUSTUP_HOME に利用者の `~/.cargo` と `~/.rustup`、CARGO_TARGET_DIR に作業ディレクトリの `target` を指定し、取得済みの Cargo.lock でオフライン実行した。
+
+| office-inspect の入力 | 読み取った件数 | content_hash（SHA-256） |
+|---|---|---|
+| weekly-report.jmd | 26ブロック（入れ子を含む） | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| invoice.jsheet | 2シート | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| proposal.jslide | 2スライド、ノートを含む2ブロック | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
 
 ## 要確認
 
-- 開始時の `git init` は読み取り専用エラー。その後、同じ作業ディレクトリに初期履歴と指定の origin が準備されたため、その履歴を基点にした。`gh repo view` と `gh repo create hateniri/ai-native-office-suite --private` は GitHub API に接続できず、Private 設定とリモート CI は未確認。
+- 開始時の `git init` は読み取り専用エラー。その後、同じ作業ディレクトリに初期履歴と指定の origin が準備されたため、その履歴を基点にした。`gh repo view` と `gh repo create hateniri/ai-native-office-suite --private` は GitHub API に接続できず、この環境からは `git push origin main` も GitHub の名前解決に失敗した。接続済み GitHub アプリの照会は 404。Private 設定・実装コミットの push・GitHub Actions の実行結果はこの時点で未確認。
 - 現行 1.0 から見て直前は 0.x。規定された旧版固有の形がないため、同じ構造なら 0.x を読み、保存時に 1.0 にする。非負整数の major に 0 より古い値は存在しない。負数と将来の major を位置付きで拒否する。
 - 別紙1の表の例にある `c_item` や省略記号付き ID は説明用と解釈し、実ファイルでは列も含めて完全な ULID を使う。集計式は第4.5節の英語関数名を採用する。
 - 指定外の直接依存として、タイムゾーン付き日時の検証に chrono、保存時の NFC 正規化に unicode-normalization を使用。
