@@ -1,0 +1,93 @@
+use office_core::{Block, DocFile, Document, TextEdit, TextPart, edit_jmd_text, load};
+const REPORT: &[u8] = include_bytes!("../../../tests/fixtures/weekly-report.jmd");
+
+fn doc(input: &[u8]) -> DocFile {
+    let Document::Doc(doc) = load(input).unwrap() else {
+        panic!()
+    };
+    doc
+}
+fn text(block: &Block, inline_path: &[usize], value: &str) -> TextEdit {
+    TextEdit {
+        block_id: block.id().unwrap(),
+        inline_path: inline_path.into(),
+        part: TextPart::Text,
+        text: value.into(),
+    }
+}
+
+#[test]
+fn heading_list_and_rich_paragraph_edits_keep_their_structure() {
+    let original = doc(REPORT);
+    let mut ruby = text(&original.blocks[1], &[0], "検査");
+    ruby.part = TextPart::RubyBase;
+    let item = &original.blocks[4].children()[0].children()[0];
+    let output = edit_jmd_text(
+        &original,
+        &[
+            text(&original.blocks[0], &[0], "今週の進捗"),
+            text(item, &[0], "端末を再確認"),
+            ruby,
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    let reopened = doc(&output);
+    assert_eq!(reopened.blocks.len(), original.blocks.len());
+    assert_eq!(reopened.blocks[1].id(), original.blocks[1].id());
+    assert_eq!(
+        reopened.blocks[4].children()[0].children()[0].id(),
+        item.id()
+    );
+    let written = std::str::from_utf8(&output).unwrap();
+    for word in [
+        "# 今週の進捗",
+        "- 端末を再確認",
+        "{検査|てんけん}",
+        "{{ref:figure:計測結果}}",
+        "audience=",
+    ] {
+        assert!(written.contains(word), "{word}");
+    }
+}
+
+#[test]
+fn plain_text_edits_can_include_literal_markdown_and_newlines() {
+    let original = doc(REPORT);
+    let output = edit_jmd_text(
+        &original,
+        &[text(
+            &original.blocks[0],
+            &[0],
+            "進捗 *A* と [確認]\n二行目",
+        )],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(original.blocks[0].id(), doc(&output).blocks[0].id());
+}
+
+#[test]
+fn guards_reject_unsupported_edits_as_a_batch() {
+    let original = doc(REPORT);
+    let first = || text(&original.blocks[0], &[0], "次週");
+    for invalid in [
+        text(&original.blocks[1], &[0], "ルビを平坦化"),
+        text(&original.blocks[4], &[0], "リスト全体"),
+        text(&original.blocks[0], &[99], "不明"),
+        first(),
+    ] {
+        assert!(edit_jmd_text(&original, &[first(), invalid]).is_err());
+    }
+    let mut invalid_ruby = text(&original.blocks[1], &[0], "検査}");
+    invalid_ruby.part = TextPart::RubyBase;
+    assert!(edit_jmd_text(&original, &[invalid_ruby]).is_err());
+    assert!(
+        edit_jmd_text(
+            &original,
+            &[text(&original.blocks[0], &[0], "点検アプリの進捗")]
+        )
+        .unwrap()
+        .is_none()
+    );
+}

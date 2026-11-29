@@ -1,0 +1,176 @@
+//! Text edits target a leaf of an existing block. Inline markup, attributes
+//! and opaque source stay with the original model rather than coming from a UI.
+use crate::{
+    Block, BlockKind, CURRENT_VERSION, DocFile, Document, Id, Inline, InlineKind, InlineValue,
+    SaveError, SaveMode, load, save,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextPart {
+    #[default]
+    Text,
+    RubyBase,
+    RubyReading,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextEdit {
+    pub block_id: Id,
+    /// Index in the block's content, followed by indices into nested link labels.
+    pub inline_path: Vec<usize>,
+    #[serde(default)]
+    pub part: TextPart,
+    pub text: String,
+}
+
+/// Apply the batch atomically and return canonical single-text bytes. None
+/// means keep the original file verbatim, including its Markdown/YAML spelling.
+pub fn edit_jmd_text(doc: &DocFile, edits: &[TextEdit]) -> Result<Option<Vec<u8>>, SaveError> {
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    let mut pending: HashMap<Id, Vec<&TextEdit>> = HashMap::new();
+    let mut seen = HashSet::new();
+    for edit in edits {
+        if !seen.insert((edit.block_id, &edit.inline_path, edit.part)) {
+            return Err(SaveError(format!(
+                "同じ編集箇所が重複しています ({})",
+                edit.block_id
+            )));
+        }
+        pending.entry(edit.block_id).or_default().push(edit);
+    }
+    let mut expected = doc.clone();
+    let mut changed = false;
+    apply(&mut expected.blocks, &mut pending, &mut changed)?;
+    if let Some(id) = pending.keys().next() {
+        return Err(SaveError(format!("指定のブロックが見つかりません ({id})")));
+    }
+    if !changed {
+        return Ok(None);
+    }
+
+    let document = Document::Doc(expected);
+    let bytes = save(&document, SaveMode::SingleText)?;
+    let Document::Doc(mut actual) = load(&bytes).map_err(|e| SaveError(e.to_string()))? else {
+        return Err(SaveError("JMD として再読込できません".into()));
+    };
+    let Document::Doc(mut expected) = document else {
+        unreachable!()
+    };
+    // The writer upgrades the version and CommonMark may split escaped text
+    // into adjacent runs. All other structure and unknown data must survive.
+    expected.header.format_version = CURRENT_VERSION.parse().expect("current version");
+    normalize_runs(&mut expected.blocks);
+    normalize_runs(&mut actual.blocks);
+    if expected.header != actual.header || expected.blocks != actual.blocks {
+        return Err(SaveError("この編集は JMD に保存すると構造や書式が変わります。空の段落や書式の境界を確認してください。".into()));
+    }
+    Ok(Some(bytes))
+}
+
+fn apply(
+    blocks: &mut [Block],
+    pending: &mut HashMap<Id, Vec<&TextEdit>>,
+    changed: &mut bool,
+) -> Result<(), SaveError> {
+    for block in blocks {
+        if pending.is_empty() {
+            break;
+        }
+        let Block::Known(block) = block else { continue };
+        if let Some(edits) = pending.remove(&block.id) {
+            if !matches!(block.kind, BlockKind::Heading | BlockKind::Paragraph) {
+                return Err(SaveError(format!(
+                    "このブロックは読み取り専用です ({})",
+                    block.id
+                )));
+            }
+            for edit in edits {
+                let text = text_slot(&mut block.content, &edit.inline_path, edit.part).ok_or_else(
+                    || {
+                        SaveError(format!(
+                            "このインライン要素は指定の方法で編集できません ({})",
+                            block.id
+                        ))
+                    },
+                )?;
+                let replacement = crate::normalize_string(&edit.text);
+                if replacement.chars().any(crate::forbidden) {
+                    return Err(SaveError("本文に使用できない制御文字があります".into()));
+                }
+                if *text != replacement {
+                    *text = replacement;
+                    *changed = true;
+                }
+            }
+        }
+        apply(&mut block.children, pending, changed)?;
+    }
+    Ok(())
+}
+
+fn text_slot<'a>(
+    mut content: &'a mut [Inline],
+    path: &[usize],
+    part: TextPart,
+) -> Option<&'a mut String> {
+    let (last, parents) = path.split_last()?;
+    for &index in parents {
+        let InlineKind::Known(InlineValue::Link { content: label, .. }) =
+            &mut content.get_mut(index)?.kind
+        else {
+            return None;
+        };
+        content = label;
+    }
+    match (&mut content.get_mut(*last)?.kind, part) {
+        (InlineKind::Known(InlineValue::Text { text, .. }), TextPart::Text) => Some(text),
+        (InlineKind::Known(InlineValue::Ruby { base, .. }), TextPart::RubyBase) => Some(base),
+        (InlineKind::Known(InlineValue::Ruby { ruby, .. }), TextPart::RubyReading) => Some(ruby),
+        _ => None,
+    }
+}
+
+fn normalize_runs(blocks: &mut [Block]) {
+    for block in blocks {
+        if let Block::Known(b) = block {
+            join_text(&mut b.content);
+            normalize_runs(&mut b.children);
+        }
+    }
+}
+
+fn join_text(items: &mut Vec<Inline>) {
+    for mut item in std::mem::take(items) {
+        if let InlineKind::Known(InlineValue::Link { content, .. }) = &mut item.kind {
+            join_text(content);
+        }
+        if let InlineKind::Known(InlineValue::Text { text, marks }) = &item.kind
+            && item.extra.is_empty()
+        {
+            if text.is_empty() && marks.is_empty() {
+                continue;
+            }
+            if let Some(Inline {
+                kind:
+                    InlineKind::Known(InlineValue::Text {
+                        text: previous,
+                        marks: style,
+                    }),
+                extra,
+            }) = items.last_mut()
+                && extra.is_empty()
+                && style == marks
+            {
+                previous.push_str(text);
+                continue;
+            }
+        }
+        items.push(item);
+    }
+}
