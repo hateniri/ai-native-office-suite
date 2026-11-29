@@ -2,6 +2,7 @@
 import concurrent.futures
 import contextlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -16,7 +17,8 @@ TOOLS = dict.fromkeys("""
     sheet_list_sheets sheet_get_table sheet_get_range slides_get search_in_document
     doc_insert_block doc_update_block doc_replace_text doc_move_block doc_delete_block
     doc_update_meta sheet_append_rows sheet_update_rows sheet_set_cell sheet_delete_rows
-    generate_from_template validate_form
+    generate_from_template validate_form workflow_start workflow_get_status workflow_list_pending
+    workflow_approve workflow_reject workflow_cancel
 """.split())
 DOC, BOOK, DECK = "weekly-report.jmd", "invoice.jsheet", "proposal.jslide"
 GOLDEN = {
@@ -27,9 +29,13 @@ GOLDEN = {
 
 
 class Client:
-    def __init__(self, binary, root, *, umask=-1):
+    def __init__(self, binary, root, *, umask=-1, token=None):
+        env = os.environ.copy()
+        env.pop("OFFICE_MCP_TOKEN", None)
+        if token is not None:
+            env["OFFICE_MCP_TOKEN"] = token
         self.p = subprocess.Popen([binary, "--workspace", root], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, encoding="utf-8", umask=umask)
+                                  stdout=subprocess.PIPE, encoding="utf-8", umask=umask, env=env)
         self.i = 0
         hello = self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                              "clientInfo": {"name": "office-integration", "version": "1"}})
@@ -63,8 +69,8 @@ class Client:
 
 
 @contextlib.contextmanager
-def client(binary, root, *, umask=-1):
-    c = Client(binary, root, umask=umask)
+def client(binary, root, *, umask=-1, token=None):
+    c = Client(binary, root, umask=umask, token=token)
     try:
         yield c
     finally:
@@ -104,7 +110,7 @@ def discovery(binary, root):
                 assert tool[k] == original[k]
         cap = c.call("office_get_capabilities")
         assert set(cap["tools"]) == TOOLS.keys()
-        assert cap["features"] == dict(workflow=False, signing=False, forms=True, sheet_evaluation=False, table_row_arithmetic=True, layout_computed_values=True)
+        assert cap["features"] == dict(workflow=True, signing=False, forms=True, sheet_evaluation=False, table_row_arithmetic=True, layout_computed_values=True)
         assert cap["limits"]["max_limit"] == 200 and cap["limits"]["max_batch"] == 1000
         page = c.call("file_list", {"limit": 1})
         rest = c.call("file_list", {"cursor": page["next_cursor"]})
@@ -392,8 +398,9 @@ def boundaries(binary, root):
                 c.call("file_read_meta", {"path": path}, "permission_denied")
             assert "link.jmd" not in [e["path"] for e in c.call("file_list")["entries"]]
             a = {"path": DOC}
-            for tool in ("workflow_approve", "signing_request", "grant_role"):
+            for tool in ("signing_request", "grant_role"):
                 c.call(tool, a, "unsupported")
+            c.call("workflow_approve", a, "validation_failed")
             c.call("doc_update_meta", {**a, "meta": {"title": "bad"}}, "validation_failed")
             c.call("doc_update_meta", {**a, "base_revision": 1, "meta": {"title": "bad"}, "actor": "admin"}, "validation_failed")
             c.call("file_read_meta", {}, "validation_failed")

@@ -1,9 +1,11 @@
 use std::{path::Path, process::Command};
 
 fn scenario(case: &str) {
-    let (script, case) = case
-        .strip_prefix("forms/")
-        .map_or(("stdio.py", case), |c| ("forms_stdio.py", c));
+    let (script, case) = match case.split_once('/') {
+        Some(("forms", case)) => ("forms_stdio.py", case),
+        Some(("workflow", case)) => ("workflow_stdio.py", case),
+        _ => ("stdio.py", case),
+    };
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join(script);
@@ -92,4 +94,45 @@ fn generate_and_validate_rich_invoice_fields() {
 #[test]
 fn a_generation_key_is_required_for_idempotent_retries() {
     scenario("forms/required_generation_key");
+}
+
+#[test]
+fn workflow_sequential_assignments_and_audit() {
+    scenario("workflow/sequential");
+}
+#[test]
+fn workflow_parallel_quorums_and_concurrent_votes() {
+    scenario("workflow/parallel");
+}
+#[test]
+fn workflow_changed_document_requires_new_votes() {
+    scenario("workflow/changed_document");
+}
+#[test]
+fn workflow_rejection_is_final_and_retains_its_reason() {
+    scenario("workflow/rejected");
+}
+#[test]
+fn workflow_changes_can_be_resubmitted_with_the_same_id() {
+    scenario("workflow/changes");
+}
+#[test]
+fn workflow_survives_an_interrupted_process() {
+    scenario("workflow/restart");
+}
+#[test]
+fn workflow_binds_human_authority_to_the_stdio_session() {
+    scenario("workflow/authority");
+}
+#[test]
+fn workflow_cancellation_checks_actor_and_preview() {
+    scenario("workflow/cancel");
+}
+#[test]
+fn workflow_terminals_and_supported_graphs() {
+    scenario("workflow/terminal_and_scope");
+}
+#[test]
+fn workflow_checkpoint_audit_and_receipt_commit_together() {
+    scenario("workflow/atomic_checkpoint");
 }
