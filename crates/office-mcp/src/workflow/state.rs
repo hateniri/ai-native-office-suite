@@ -78,6 +78,7 @@ pub enum Status {
 #[serde(rename_all = "snake_case")]
 enum StepStatus {
     Pending,
+    Active,
     Waiting,
     Completed,
     Failed,
@@ -303,14 +304,22 @@ impl State {
     }
     fn validation_complete(&mut self, ev: &mut Events<'_>) {
         if self.graph_id == Graph::Finalize {
+            self.begin_node(VALIDATE, ev);
             self.complete_node(VALIDATE, json!({"rule_set":self.payload.rule_set}), ev);
         }
+    }
+    pub fn begin_node(&mut self, id: &str, ev: &mut Events<'_>) {
+        let step = &mut self.steps[self.current_step];
+        debug_assert_eq!(step.spec.step_id, id);
+        step.status = StepStatus::Active;
+        ev.add(self, "step_started", Value::Null);
     }
     pub fn complete_node(&mut self, event: &str, detail: Value, ev: &mut Events<'_>) {
         let step = &mut self.steps[self.current_step];
         debug_assert_eq!(step.spec.step_id, event);
         step.status = StepStatus::Completed;
         ev.add(self, event, detail);
+        ev.add(self, "step_completed", Value::Null);
         if self.current_step + 1 < self.steps.len() {
             self.current_step += 1;
         }
@@ -506,6 +515,7 @@ impl State {
             Value::Null,
         );
         if !valid {
+            self.begin_node(VALIDATE, ev);
             ev.add(self, "validation_failed", Value::Null);
             self.wait_for_correction(ev);
             return;
@@ -527,7 +537,9 @@ impl State {
         for step in &mut self.steps {
             match step.status {
                 StepStatus::Completed => {}
-                StepStatus::Waiting if matches!(status, Status::Rejected | Status::Failed) => {
+                StepStatus::Active | StepStatus::Waiting
+                    if matches!(status, Status::Rejected | Status::Failed) =>
+                {
                     step.status = StepStatus::Failed
                 }
                 _ => step.status = StepStatus::Skipped,

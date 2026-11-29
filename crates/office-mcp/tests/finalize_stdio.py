@@ -1,7 +1,9 @@
 """Exercise the approval-to-PDF boundary using the shipped stdio server and real storage."""
 
 import concurrent.futures
+from datetime import datetime, timedelta, timezone
 import hashlib
+import os
 import json
 from pathlib import Path
 import shutil
@@ -9,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
@@ -103,6 +106,11 @@ def happy(h):
     done = h.vote(B, h.vote(A, wf))
     state, path = verify(h, wf)
     assert done["result"] == state["result"] and h.raw == h.doc.read_bytes()
+    for step in state["steps"]:
+        events = [e["type"] for e in state["history"] if e["step_id"] == step["step_id"]]
+        assert events.count("step_started") == events.count("step_completed") == 1
+        assert events.index("step_started") < events.index("step_completed")
+
     texts = json.loads(
         subprocess.check_output(["python3", ROOT / "crates/office-pdf/tests/read_pdf.py", path])
     )
@@ -347,19 +355,78 @@ def slides(h):
     name = "proposal.jslide"
     shutil.copy2(FIXTURES / name, h.folder / name)
     wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], "team/" + name))
-    h.vote(A, wf)
+    h.vote(A, wf, idempotency_key="slide-final")
     state, path = verify(h, wf)
     raw = path.read_bytes()
     assert state["result"]["pages"] > 1
     path.unlink()
     path.write_bytes(b"another file")
-    h.call(OWNER, "workflow_get_status", {"workflow_id": wf["workflow_id"]}, "validation_failed")
+    assert h.status(wf) == state
+    h.vote(A, wf, error="validation_failed", idempotency_key="slide-final")
     assert path.read_bytes() == b"another file" and archive_rows(h)[0][3] == raw
     path.unlink()
-    assert h.status(wf) == state and path.read_bytes() == raw
+    assert h.status(wf) == state and not path.exists()
+    assert h.vote(A, wf, idempotency_key="slide-final")["result"] == state["result"]
+    assert path.read_bytes() == raw
     print(
         "slides finalized", state["result"]["pages"], "pages; foreign file preserved and original restored"
     )
+
+
+def during_render(h):
+    # Hold the real converter at its entry point while an external writer changes
+    # the source, or a deadline passes. The server itself has no test-only switch.
+    gate = h.root / "converter"
+    gate.mkdir()
+    wrapper = gate / "gs"
+    real = shutil.which("gs")
+    command = [real] if real else [sys.executable, str(ROOT / "crates/office-pdf/src/ghostscript.py")]
+    wrapper.write_text(
+        "#!"
+        + sys.executable
+        + "\nimport os, sys, time\nfrom pathlib import Path\n"
+        + f"gate = Path({str(gate)!r})\nargs = {command!r} + sys.argv[1:]\n"
+        + "(gate/'entered').touch()\nwhile not (gate/'release').exists(): time.sleep(0.02)\n"
+        + "os.execv(args[0], args)\n"
+    )
+    wrapper.chmod(0o700)
+    h.session(OWNER)
+    original = os.environ["PATH"]
+    try:
+        os.environ["PATH"] = str(gate) + os.pathsep + original
+        h.session(A)
+    finally:
+        os.environ["PATH"] = original
+    for condition in ("edit", "deadline"):
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=5)
+        meta = h.call(OWNER, "file_read_meta", {"path": PATH})
+        args = request([{"assignees": [A]}], revision=meta["revision"])
+        if condition == "deadline":
+            args["params"]["deadline"] = deadline.isoformat()
+        wf = h.call(OWNER, "workflow_start", args)
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            error = "revision_conflict" if condition == "edit" else "validation_failed"
+            result = pool.submit(h.vote, A, wf, error=error, idempotency_key=condition)
+            try:
+                timeout = time.monotonic() + 15
+                while not (gate / "entered").exists():
+                    assert time.monotonic() < timeout and not result.done(), "converter did not start"
+                    time.sleep(0.025)
+                if condition == "edit":
+                    h.doc.write_bytes(
+                        h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode())
+                    )
+                else:
+                    time.sleep(max(0, (deadline - datetime.now(timezone.utc)).total_seconds()) + 0.05)
+            finally:
+                (gate / "release").touch()
+            result.result(timeout=20)
+        assert not archive_rows(h) and not list(h.folder.glob("*.pdf"))
+        state = h.status(wf)
+        assert state["status"] == ("waiting" if condition == "edit" else "expired")
+        for name in ("entered", "release"):
+            (gate / name).unlink()
+    print("external edit and deadline during real PDF conversion each produced zero committed artifacts")
 
 
 CASES = {
@@ -375,6 +442,7 @@ CASES = {
         recover_action,
         original_lost_after_approval,
         slides,
+        during_render,
     )
 }
 if __name__ == "__main__":

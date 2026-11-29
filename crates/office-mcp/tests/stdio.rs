@@ -187,3 +187,9 @@ fn finalize_preserves_the_existing_missing_original_policy() {
 fn finalize_restores_verified_slide_pdf_without_overwriting_other_files() {
     scenario("finalize/slides");
 }
+
+#[cfg(unix)]
+#[test]
+fn finalize_rechecks_external_changes_and_deadline_at_publication() {
+    scenario("finalize/during_render");
+}

@@ -96,7 +96,7 @@ cargo build --locked -p office-mcp
 
 承認者は自分の一覧で原稿の版とハッシュを確認し、`workflow_approve` を呼びます。必要票数がそろうと、サーバーが原稿を開き直してハッシュを照合し、確定 PDF を生成します。途中で原稿が変わると `revision_conflict` が返り、最初の承認者に新しい版が提示されます。修正依頼を受けた場合は開始者が同じ ID と `workflow:"finalize"` で再提出します。
 
-完了時の `result.finalized_id` は確定 ID、`result.path` は PDF のワークスペース相対パスです。`approved_hash` は承認した原稿、`result.pdf_hash` は確定 PDF 全バイトの SHA-256 です。元の版とハッシュは PDF のメタデータにも入ります。正本のバイト列を原稿と同じディレクトリの `.office-state.sqlite3` に保管し、そこから `<確定ID>.pdf` を出力します。保存中に停止しても同じ ID とバイト列で復旧できます。
+完了時の `result.finalized_id` は確定 ID、`result.path` は PDF のワークスペース相対パスです。`approved_hash` は承認した原稿、`result.pdf_hash` は確定 PDF 全バイトの SHA-256 です。元の版とハッシュは PDF のメタデータにも入ります。正本のバイト列を原稿と同じディレクトリの `.office-state.sqlite3` に保管し、そこから `<確定ID>.pdf` を出力します。保存中に停止しても同じ ID とバイト列で復旧できます。確定後に出力用のコピーを紛失した場合は、最終承認を同じ再送キーで再送すると同じ PDF が復元されます。状態と監査履歴はコピーの有無にかかわらず照会できます。
 
 `請求書` というレイアウトシート、または `登録番号`・`請求合計` の名前付き範囲を持つシートは、承認前に既存の `invoice-jp` で検証します。ほかの名前を使う請求書は `params.rule_set` に `"invoice-jp"` を指定します。不備は `validation_failed` の `details.issues` で確認できます。
 

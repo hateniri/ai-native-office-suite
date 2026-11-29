@@ -159,8 +159,8 @@ pub(super) fn publish(loc: &Location) -> Result<()> {
 }
 
 pub(super) fn advance(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Value> {
-    // One new snapshot lets an external editor that changed the file during
-    // rendering immediately put the workflow back into review.
+    // On a change during rendering the action rolls back. A fresh transaction
+    // can then persist the new review round or the deadline event.
     for _ in 0..2 {
         if let Some(reply) = attempt(ws, loc, round)? {
             if reply["status"] == "completed" {
@@ -206,6 +206,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
         })?
         .to_owned();
     let mut ev = Events::new(SERVICE, at);
+    st.begin_node(VERIFY, &mut ev);
     let snap = match source {
         Ok(s) => s,
         Err((code, message)) => {
@@ -246,6 +247,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
         ));
     }
     st.complete_node(VERIFY, json!({"approved_hash":snap.content_hash}), &mut ev);
+    st.begin_node(PDF, &mut ev);
     let id = Id::generate().map_err(db_error)?;
     let when = at.to_rfc3339();
     let key = format!("{}:{PDF}", loc.id);
@@ -279,6 +281,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
         "confirmation_method":"workflow_approval","confirmed_by":approver}),
         &mut ev,
     );
+    st.begin_node(NOTIFY, &mut ev);
     st.complete_node(
         NOTIFY,
         json!({"finalized_id":id,"recipient":st.initiator}),
@@ -290,6 +293,9 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
         Ok(()) => {}
         Err(snapshot::Error::Conflict { .. }) => return Ok(None),
         Err(e) => return Err(store_error(e)),
+    }
+    if st.deadline.is_some_and(|deadline| deadline <= now()) {
+        return Ok(None);
     }
     tx.commit().map_err(db_error)?;
     Ok(Some(response(&st, None)))
@@ -305,6 +311,13 @@ fn settled(st: &State, round: Option<u64>) -> Result<Value> {
     }
     if st.graph_id == Graph::Finalize && st.status == Status::Completed {
         return Ok(response(st, None));
+    }
+    if st.status == Status::Expired {
+        return Err(failure(
+            "validation_failed",
+            "確定依頼の期限を過ぎています。",
+            json!({"workflow_id":st.workflow_id,"status":"expired"}),
+        ));
     }
     Err(invalid(
         "/workflow_id",

@@ -550,11 +550,7 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
     }
     if name == "workflow_get_status" {
         let loc = store::locate(ws, identifier(&args["workflow_id"])?)?;
-        let reply = status(&loc, actor, true)?;
-        if reply["graph_id"] == "finalize" && reply["status"] == "completed" {
-            finalize::publish(&loc)?;
-        }
-        return Ok(reply);
+        return status(&loc, actor, true);
     }
     if !human_id(&actor.id) {
         audit_error(ws, actor, name, args, "permission_denied")?;
