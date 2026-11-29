@@ -1,0 +1,1848 @@
+{
+  "version": "0.1",
+  "generated_from": "MCP_SPEC.md v0.1 (2026-11-28)",
+  "common": {
+    "error_codes": [
+      "not_found",
+      "revision_conflict",
+      "validation_failed",
+      "confirmation_required",
+      "confirmation_mismatch",
+      "permission_denied",
+      "unsupported",
+      "formula_error",
+      "rate_limited"
+    ]
+  },
+  "tools": [
+    {
+      "name": "office_get_capabilities",
+      "description": "サーバーの対応形式・版・上限を返す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "office_apply_operations",
+      "description": "変更系ツールを原子的に一括適用する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "operations"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "file_list",
+      "description": "ワークスペース内の一覧",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "file_read_meta",
+      "description": "メタデータのみ取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "file_create",
+      "description": "空文書またはテンプレートから作成",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "doc",
+              "sheet",
+              "slides"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "template_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "file_duplicate",
+      "description": "文書を複製する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "new_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "file_delete",
+      "description": "文書をゴミ箱へ移動する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "file_rename",
+      "description": "題名を変更する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "new_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "new_title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "import_file",
+      "description": "既存Officeファイル等を取り込む",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target_kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target_kind"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_get_outline",
+      "description": "見出し木構造を取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_get",
+      "description": "ブロックまたは本文を取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "range": {
+            "type": "object"
+          },
+          "format": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_insert_block",
+      "description": "ブロックを挿入",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "position": {
+            "type": "object"
+          },
+          "block": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "position",
+          "block"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_update_block",
+      "description": "ブロックを書き換える",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "block_id": {
+            "type": "string"
+          },
+          "block": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "block_id",
+          "block"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_replace_text",
+      "description": "文字列置換",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "find": {
+            "type": "string"
+          },
+          "replace": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "find",
+          "replace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_move_block",
+      "description": "ブロックを並べ替える",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "block_id": {
+            "type": "string"
+          },
+          "new_position": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "block_id",
+          "new_position"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_delete_block",
+      "description": "ブロックを削除する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "block_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "block_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "doc_update_meta",
+      "description": "メタデータを更新",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "meta": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "meta"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "doc_set_theme",
+      "description": "テーマと書字方向を変更",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "theme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_list_sheets",
+      "description": "シート一覧",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_get_table",
+      "description": "tableシートを取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "filter": {
+            "type": "object"
+          },
+          "sort": {
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "values": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "sheet"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_get_range",
+      "description": "layoutシートの範囲を取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "sheet",
+          "range"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_add_sheet",
+      "description": "シートを追加",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "kind",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_append_rows",
+      "description": "行を追加",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_update_rows",
+      "description": "行を更新",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "updates": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "updates"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_delete_rows",
+      "description": "行を削除",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "row_ids": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "row_ids"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "sheet_add_column",
+      "description": "列を追加",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "column": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "column"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_rename_column",
+      "description": "列名を変更し参照式を連動書き換え",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "column_id": {
+            "type": "string"
+          },
+          "new_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "column_id",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_delete_column",
+      "description": "列を削除",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "column_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "column_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "sheet_set_formula",
+      "description": "式を設定",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "target": {
+            "type": "object"
+          },
+          "formula": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "target",
+          "formula"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_evaluate",
+      "description": "計算結果を取得（変更なし）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "targets"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_set_cell",
+      "description": "layoutシートのセルを設定",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "ref"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_merge_cells",
+      "description": "セルを結合",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "range"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_unmerge_cells",
+      "description": "セル結合を解除",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "range"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_apply_border",
+      "description": "罫線プリセットを適用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "range": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "sheet",
+          "range",
+          "preset"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "sheet_set_named_range",
+      "description": "名前付き範囲・値を定義",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "type": "object"
+          },
+          "value": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_get",
+      "description": "スライドを取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "slide_ids": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_add_slide",
+      "description": "スライドを追加",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "layout": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "layout"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_update_slide",
+      "description": "スライド内容を更新",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "slide_id": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "slide_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_set_notes",
+      "description": "発表者ノートを更新",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "slide_id": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "slide_id",
+          "notes"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_move_slide",
+      "description": "スライドを並べ替える",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "slide_id": {
+            "type": "string"
+          },
+          "new_index": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "slide_id",
+          "new_index"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "slides_delete_slide",
+      "description": "スライドを削除",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "base_revision": {
+            "type": "integer"
+          },
+          "confirmation_token": {
+            "type": "string"
+          },
+          "slide_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "base_revision",
+          "slide_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "generate_from_template",
+      "description": "テンプレートへデータを差し込み新規文書を生成",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "data",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "validate_form",
+      "description": "帳票の必須項目を検証（変更なし）",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "rule_set": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "rule_set"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "export_file",
+      "description": "各種形式へ書き出す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "pdf",
+              "csv",
+              "md",
+              "png",
+              "docx",
+              "xlsx",
+              "pptx"
+            ]
+          }
+        },
+        "required": [
+          "document_id",
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "pdf_finalize",
+      "description": "確定PDFを生成する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "pdf_verify",
+      "description": "確定PDFの改ざん検出を行う",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "finalized_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finalized_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_start",
+      "description": "承認・確定・署名ワークフローを開始",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "workflow": {
+            "type": "string"
+          },
+          "params": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "document_id",
+          "workflow"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_get_status",
+      "description": "ワークフローの状態と履歴",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_list_pending",
+      "description": "承認待ち一覧",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actor": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_approve",
+      "description": "承認する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_reject",
+      "description": "差し戻す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "workflow_cancel",
+      "description": "ワークフローを取り消す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "signing_prepare",
+      "description": "署名フローを準備する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "signers": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_id",
+          "signers"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "signing_request",
+      "description": "署名依頼を送信する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "signing_id": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "signing_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "signing_get_status",
+      "description": "署名の進捗を取得",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "signing_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "signing_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "signing_cancel",
+      "description": "署名依頼を取り消す",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "signing_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "confirmation_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "signing_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": true
+    },
+    {
+      "name": "signing_verify",
+      "description": "署名とタイムスタンプを検証する",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "signing_id": {
+            "type": "string"
+          },
+          "finalized_id": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "search_documents",
+      "description": "ワークスペース横断検索",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "object"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    },
+    {
+      "name": "search_in_document",
+      "description": "文書内検索",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x_destructive": false
+    }
+  ]
+}
