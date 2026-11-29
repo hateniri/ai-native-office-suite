@@ -29,7 +29,7 @@ cargo build --locked -p office-mcp
 }
 ```
 
-接続すると `tools/list` に読み取り11件と変更11件が出ます。`office_get_capabilities` は対応機能と上限、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
+接続すると `tools/list` に読み取り13件と変更15件が出ます。`office_get_capabilities` は対応機能、上限と接続者の `actor`、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
 
 ```json
 {"name":"file_read_meta","arguments":{"path":"weekly-report.jmd"}}
@@ -54,7 +54,37 @@ cargo build --locked -p office-mcp
 
 文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
 
-全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する22件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する28件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+
+## 文書の承認を依頼する
+
+単独で試す場合は、`office_get_capabilities` が返す `actor.id` を承認者に指定します。複数人で使う場合、サーバーの運用者が利用者ごとにランダムなトークンを発行します。例えば Python の `secrets.token_hex(32)` で生成し、ワークスペース直下の `.office-actors.json` にトークンの SHA-256（小文字16進数64桁）と権限を次の形式で登録します。Unix ではサーバー実行者を所有者にしてモードを `0600` にします。各クライアントは自身のトークンを stdio サーバーの環境変数 `OFFICE_MCP_TOKEN` に渡します。
+
+```json
+{
+  "<開始者トークンのSHA-256>": {"id":"user:writer","document_access":"edit"},
+  "<承認者トークンのSHA-256>": {"id":"user:alice","document_access":"read"},
+  "<管理者トークンのSHA-256>": {"id":"user:admin","admin":true}
+}
+```
+
+`document_access` はワークスペースの文書に対する権限で、既定は `none` です。開始・再提出には `edit` が必要です。承認者には原稿を確認できるよう `read` を指定します。`admin` を持つ人は承認依頼の状態確認と取り消しができます。
+
+開始者が `file_read_meta` で対象の版を確認し、手順ごとに承認者を指定します。順次承認では配列の順に各人の承認待ち一覧に表示されます。複数人で並列承認する手順には `"mode":"parallel"` と `"quorum":"all"`（全員）、`"any"`（1人）、`"majority"`（過半数）のいずれかを指定します。
+
+```json
+{"name":"workflow_start","arguments":{"path":"weekly-report.jmd","workflow":"approval","base_revision":1,"params":{"steps":[{"step_id":"review","assignees":["user:alice"]}]}}}
+```
+
+承認者は `workflow_list_pending` で自分の依頼を取得し、原稿を確認します。判断時にはその依頼の `workflow_id`、`step_id`、`revision`、`content_hash` を使います。次は承認の例です。
+
+```json
+{"name":"workflow_approve","arguments":{"workflow_id":"<依頼のID>","step_id":"review","base_revision":1,"content_hash_seen":"<提示されたcontent_hash>","idempotency_key":"weekly-review-1"}}
+```
+
+`workflow_get_status` に依頼の ID を渡すと、状態と判断履歴を取得できます。承認待ちに原稿が変わると `revision_conflict` が返り、新しい版を最初の手順から確認します。全手順が成立すると `approved_hash` に承認済みのハッシュが入ります。
+
+`workflow_reject` には `reason` が必要です。差し戻しは `rejected` で終了します。修正して再審査する場合は `"decision":"request_changes"` を添えます。開始者が原稿を直し、同じ文書と `workflow_id`、`workflow:"approval"`、最新の `base_revision` で `workflow_start` を呼ぶと、元の手順で再提出できます。開始者または管理者が取り消すときは `workflow_cancel` の差分を確認し、返された `confirmation_token` と同じ引数で確定します。承認経過は文書と同じディレクトリの `.office-state.sqlite3` に残ります。
 
 ## 帳票をテンプレートから作る
 

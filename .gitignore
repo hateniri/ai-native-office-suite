@@ -2,3 +2,4 @@
 **/target
 .DS_Store
 .office-state.sqlite3*
+.office-actors.json

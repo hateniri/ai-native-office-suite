@@ -200,6 +200,10 @@ AIが一連の操作を1回の呼び出しで原子的に適用するための�
 | workflow_reject | 書 | workflow_id, reason | status | 差し戻し。理由必須 |
 | workflow_cancel | 破 | workflow_id | status | 開始者または管理者による取り消し |
 
+第9バッチの `workflow_start` は `workflow="approval"` を受け付け、状態の `graph_id` に記録する。開始時に `params.steps` で承認者と順序、任意で `params.deadline` に全体期限を指定する。変更系の共通引数 `base_revision` は文書の版を指す。承認・差し戻しでは提示された `step_id` と `content_hash_seen` も指定できる。判断者は stdio 接続に結び付いた本人に限る。
+
+`workflow_reject` に `decision="request_changes"` と理由を渡すと、開始者の修正を待つ。開始者が同じ文書、同じ `workflow_id`、最新の版で `workflow_start` を再度呼ぶと、開始時の手順を使って再審査する。再提出では `params` を省略する。`workflow_cancel` には第4章の二段階確認を適用する。状態と履歴は再接続後も同じ ID で取得できる。[操作例](../README.md#文書の承認を依頼する)
+
 ### 6.8 契約・電子サイン
 | ツール | 種別 | 必須入力 | 主な返却 | 説明 |
 |---|---|---|---|---|
