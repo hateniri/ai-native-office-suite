@@ -2,10 +2,22 @@ use std::{path::Path, process::Command};
 
 #[test]
 fn reads_each_fixture_with_its_canonical_digest() {
-    for (name, count) in [
-        ("weekly-report.jmd", "blocks: 26"),
-        ("invoice.jsheet", "sheets: 2"),
-        ("proposal.jslide", "slides: 2"),
+    for (name, count, hex) in [
+        (
+            "weekly-report.jmd",
+            "blocks: 26",
+            "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
+        ),
+        (
+            "invoice.jsheet",
+            "sheets: 2",
+            "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
+        ),
+        (
+            "proposal.jslide",
+            "slides: 2",
+            "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
+        ),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures")
@@ -18,11 +30,6 @@ fn reads_each_fixture_with_its_canonical_digest() {
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
         let stdout = String::from_utf8(output.stdout).unwrap();
-        let hex = office_core::content_hash(&doc)
-            .unwrap()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
         for expected in [
             format!("format: {}", doc.format().name()),
             format!("title: {}", doc.meta().title),

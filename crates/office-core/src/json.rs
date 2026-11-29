@@ -1,4 +1,8 @@
 use crate::{Document, Format, LoadError, Version};
+use serde::{
+    Deserialize, Deserializer,
+    de::{MapAccess, Visitor},
+};
 use serde_json::{Value, value::RawValue};
 use std::{collections::BTreeMap, sync::LazyLock};
 
@@ -12,6 +16,30 @@ static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
         .build(&schema)
         .expect("bundled schema is valid")
 });
+
+/// Keep source order and every occurrence of a key, borrowing each value verbatim.
+pub(crate) struct Members<'a>(pub Vec<(String, &'a RawValue)>);
+
+impl<'de> Deserialize<'de> for Members<'de> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Object;
+        impl<'de> Visitor<'de> for Object {
+            type Value = Members<'de>;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut entries = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    entries.push(entry);
+                }
+                Ok(Members(entries))
+            }
+        }
+        d.deserialize_map(Object)
+    }
+}
 
 /// Locate the value at a JSON pointer in the original input (also handles repeated keys
 /// in different objects). For a missing member, report its containing object.

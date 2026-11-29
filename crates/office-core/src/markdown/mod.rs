@@ -1,6 +1,7 @@
 mod attrs;
 mod parse;
 mod render;
+mod yaml;
 
 use crate::{Block, DocFile, DocHeader, Document, Format, Id, LoadError, SaveError};
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,8 @@ struct ImportedIds {
     document: Id,
     next: u64,
     reserved: HashSet<Id>,
+    anchors: HashSet<Id>,
+    used: HashSet<Id>,
 }
 
 impl ImportedIds {
@@ -108,11 +111,17 @@ impl ImportedIds {
             }
         }
     }
-    fn assign(&mut self, b: &mut Block, saved: &[Id], cursor: &mut usize) {
-        let id = explicit_id(b)
-            .or_else(|| saved.get(*cursor).copied())
+    fn assign(&mut self, b: &mut Block, saved: &mut std::slice::Iter<'_, Id>) {
+        let candidate = match explicit_id(b) {
+            Some(anchor) => Some(anchor),
+            None => saved
+                .by_ref()
+                .copied()
+                .find(|id| !self.anchors.contains(id) && !self.used.contains(id)),
+        };
+        let id = candidate
+            .filter(|id| self.used.insert(*id))
             .unwrap_or_else(|| self.fresh());
-        *cursor += 1;
         match b {
             Block::Known(b) => {
                 b.id = id;
@@ -131,7 +140,7 @@ impl ImportedIds {
                     b.attrs.remove("anchor");
                 }
                 for child in &mut b.children {
-                    self.assign(child, saved, cursor)
+                    self.assign(child, saved)
                 }
             }
             Block::Unknown { raw } => {
@@ -150,29 +159,61 @@ fn assign_ids(blocks: &mut [Block], document: Id, saved: &[Id]) {
             reserve(b.children(), ids);
         }
     }
+    let mut anchors = HashSet::new();
+    reserve(blocks, &mut anchors);
+    let mut reserved = anchors.clone();
+    reserved.extend(saved);
+    reserved.insert(document);
     let mut ids = ImportedIds {
         document,
         next: 0,
-        reserved: saved.iter().copied().collect(),
+        reserved,
+        anchors,
+        used: HashSet::from([document]),
     };
-    ids.reserved.insert(document);
-    reserve(blocks, &mut ids.reserved);
     let positions: HashMap<_, _> = saved.iter().enumerate().map(|(i, &id)| (id, i)).collect();
-    let anchored = blocks
+    let mut boundaries: Vec<_> = blocks
         .iter()
         .filter_map(explicit_id)
-        .any(|id| positions.contains_key(&id));
-    let mut cursor = 0;
-    for block in blocks {
-        // A top-level anchor travels with text edited outside the core. Its own
-        // preorder slice identifies nested cells/items even after moving a section.
-        if let Some(position) = explicit_id(block).and_then(|id| positions.get(&id)) {
-            cursor = *position;
+        .filter_map(|id| positions.get(&id).copied())
+        .collect();
+    boundaries.sort_unstable();
+    boundaries.dedup();
+    let anchored = !boundaries.is_empty();
+    boundaries.push(saved.len());
+    let mut pool = saved[..boundaries[0]].iter();
+    let mut blocks = blocks.iter_mut().peekable();
+    while let Some(block) = blocks.next() {
+        if let Some(anchor) = explicit_id(block) {
+            pool = match positions.get(&anchor) {
+                Some(&start) if !ids.used.contains(&anchor) => {
+                    let end = boundaries[boundaries.partition_point(|&b| b <= start)];
+                    saved[start + 1..end].iter()
+                }
+                _ => [].iter(),
+            };
+            ids.assign(block, &mut pool);
         } else if anchored && matches!(block, Block::Known(_)) {
-            ids.assign(block, &[], &mut 0);
-            continue;
+            ids.assign(block, &mut [].iter());
+        } else {
+            // Opaque siblings have no written anchor. Align them at the end of
+            // the old slice, so inserting a comment before one keeps its ID.
+            let mut run = vec![block];
+            while blocks
+                .peek()
+                .is_some_and(|b| matches!(b, Block::Unknown { .. }))
+            {
+                run.push(blocks.next().unwrap());
+            }
+            let new_count = run.len().saturating_sub(pool.len());
+            for (i, b) in run.into_iter().enumerate() {
+                if i < new_count {
+                    ids.assign(b, &mut [].iter())
+                } else {
+                    ids.assign(b, &mut pool)
+                }
+            }
         }
-        ids.assign(block, saved, &mut cursor);
     }
 }
 
@@ -196,7 +237,7 @@ pub(crate) fn encode(doc: &DocFile) -> Result<String, SaveError> {
         header: doc.header.clone(),
         block_ids,
     })?;
-    let yaml = serde_yaml_ng::to_string(&front).map_err(|e| SaveError(e.to_string()))?;
+    let yaml = yaml::encode(&front)?;
     let body = render::document(&doc.blocks)?;
     Ok(format!("---\n{yaml}---\n\n{body}"))
 }

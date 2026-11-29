@@ -537,3 +537,94 @@ fn unfamiliar_arguments_on_a_known_directive_keep_the_entire_source() {
     let doc = round_trip(jmd(input).as_bytes());
     assert!(matches!(&doc_blocks(&doc)[0],Block::Unknown{raw} if raw["markdown"]==input));
 }
+
+#[test]
+fn canonical_fixture_bytes_match_batch_one() {
+    let golden = include_bytes!("../../../tests/fixtures/canonical/weekly-report.jmd");
+    for (input, expected) in [
+        (REPORT, golden.as_slice()),
+        (INVOICE, INVOICE),
+        (PROPOSAL, PROPOSAL),
+    ] {
+        assert_eq!(canonical(&load(input).unwrap()), expected);
+    }
+}
+
+#[test]
+fn front_matter_has_interoperable_numeric_scalars() {
+    let input = jmd("本文").replace("writing_mode: horizontal", "writing_mode: horizontal\nx-a: 2\npage: {size: A4, margin_mm: 20}\nx-future: {values: [3, null, -1], ratio: 0.5}\nsource: {index: 9}");
+    let output = String::from_utf8(canonical(&round_trip(input.as_bytes()))).unwrap();
+    let (yaml, _) = output[4..].split_once("\n---\n").unwrap();
+    assert!(yaml.lines().any(|l| l == "x-a: 2"));
+    assert!(!yaml.contains("$serde_json"));
+    let native: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml).unwrap();
+    assert_eq!(native["page"]["margin_mm"].as_u64(), Some(20));
+    assert_eq!(native["source"]["index"].as_u64(), Some(9));
+    assert_eq!(native["x-future"]["values"][2].as_i64(), Some(-1));
+    assert_eq!(native["x-future"]["ratio"].as_f64(), Some(0.5));
+}
+
+#[test]
+fn appending_a_list_item_preserves_the_following_anchors() {
+    let before = round_trip(jmd("- 項目一\n- 項目二\n\n# 次の見出し\n\n本文").as_bytes());
+    let saved = String::from_utf8(canonical(&before))
+        .unwrap()
+        .replace("- 項目二\n", "- 項目二\n- 項目三\n");
+    let after = round_trip(saved.as_bytes());
+    assert!(validate(&after).is_empty());
+    let previous = doc_blocks(&before);
+    let current = doc_blocks(&after);
+    assert_eq!(previous[1..], current[1..]);
+    assert_eq!(previous[0].children(), &current[0].children()[..2]);
+    assert_eq!(current[0].children().len(), 3);
+}
+
+#[test]
+fn inserting_opaque_source_keeps_anchors_and_ids_distinct() {
+    let before = round_trip(jmd("# 見出しA\n\n<!-- note: 一 -->\n\n# 見出しB").as_bytes());
+    let saved = String::from_utf8(canonical(&before)).unwrap().replace(
+        "<!-- note: 一 -->",
+        "<!-- note: 新 -->\n\n<!-- note: 一 -->",
+    );
+    let after = round_trip(saved.as_bytes());
+    assert!(validate(&after).is_empty());
+    let current = doc_blocks(&after);
+    assert_eq!(current[0], doc_blocks(&before)[0]);
+    assert_eq!(current[2..], doc_blocks(&before)[1..]);
+}
+
+#[test]
+fn copying_an_anchored_subtree_allocates_new_ids() {
+    let before = round_trip(jmd("- 一\n- 二").as_bytes());
+    let saved = String::from_utf8(canonical(&before)).unwrap();
+    let body = saved.split_once("\n---\n").unwrap().1;
+    let after = round_trip(format!("{saved}\n{body}").as_bytes());
+    let blocks = doc_blocks(&after);
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0], doc_blocks(&before)[0]);
+    assert_eq!(blocks[1].children().len(), 2);
+    assert!(validate(&after).is_empty());
+}
+
+#[test]
+fn adjacent_nested_lists_remain_separate() {
+    for (body, inside_item) in [
+        ("- 外\n  - a\n  + b", true),
+        ("> - a\n> + b", false),
+        ("> 1. a\n> 1) b\n> 1. c", false),
+    ] {
+        let doc = round_trip(jmd(body).as_bytes());
+        let children = if inside_item {
+            doc_blocks(&doc)[0].children()[0].children()
+        } else {
+            doc_blocks(&doc)[0].children()
+        };
+        assert_eq!(
+            children
+                .iter()
+                .filter(|b| known(b).kind == BlockKind::List)
+                .count(),
+            if body.contains("1. c") { 3 } else { 2 }
+        );
+    }
+}

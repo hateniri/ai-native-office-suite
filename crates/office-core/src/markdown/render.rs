@@ -5,7 +5,7 @@ use serde_json::Value;
 pub(super) fn document(items: &[Block]) -> Result<String, SaveError> {
     let mut parts = Vec::new();
     for item in items {
-        let mut text = block(item)?;
+        let mut text = block(item, false)?;
         if let Block::Known(b) = item {
             let id = if b.attrs.contains_key("anchor") {
                 format!("x-office:id={}", b.id)
@@ -30,14 +30,24 @@ pub(super) fn document(items: &[Block]) -> Result<String, SaveError> {
 }
 
 pub(super) fn blocks(items: &[Block]) -> Result<String, SaveError> {
-    items
-        .iter()
-        .map(block)
-        .collect::<Result<Vec<_>, _>>()
-        .map(|v| v.join("\n\n"))
+    let mut previous = None;
+    let mut alternate = false;
+    let mut parts = Vec::new();
+    for item in items {
+        let family = match item {
+            Block::Known(b) if b.kind == BlockKind::List => {
+                Some(b.attrs.get("ordered") == Some(&Value::Bool(true)))
+            }
+            _ => None,
+        };
+        alternate = family.is_some() && family == previous && !alternate;
+        parts.push(block(item, alternate)?);
+        previous = family;
+    }
+    Ok(parts.join("\n\n"))
 }
 
-fn block(item: &Block) -> Result<String, SaveError> {
+fn block(item: &Block, alternate: bool) -> Result<String, SaveError> {
     let b = match item {
         Block::Known(b) => b,
         Block::Unknown { raw } => {
@@ -69,11 +79,19 @@ fn block(item: &Block) -> Result<String, SaveError> {
             let mut items = Vec::new();
             for (i, child) in b.children.iter().enumerate() {
                 let prefix = if ordered {
-                    format!("{}. ", start.saturating_add(i as u64))
+                    format!(
+                        "{}{} ",
+                        start.saturating_add(i as u64),
+                        if alternate { ')' } else { '.' }
+                    )
                 } else {
-                    "- ".into()
+                    if alternate { "+ " } else { "- " }.into()
                 };
-                items.push(indent(&block(child)?, &prefix, &" ".repeat(prefix.len())));
+                items.push(indent(
+                    &block(child, false)?,
+                    &prefix,
+                    &" ".repeat(prefix.len()),
+                ));
             }
             (items.join("\n"), &["ordered", "start"])
         }
@@ -153,7 +171,7 @@ fn table(b: &KnownBlock) -> Result<String, SaveError> {
         let mut cells = Vec::new();
         for cell in &row.children {
             // The GFM table scanner consumes one backslash before each pipe.
-            cells.push(block(cell)?.replace("\\|", "|").replace('|', "\\|"));
+            cells.push(block(cell, false)?.replace("\\|", "|").replace('|', "\\|"));
         }
         lines.push(format!("| {} |", cells.join(" | ")));
         if i == 0 {
