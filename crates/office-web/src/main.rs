@@ -1,7 +1,4 @@
-mod document;
-mod http;
-
-use document::Editor;
+use office_web::{Editor, serve_one};
 use std::{
     env,
     error::Error,
@@ -13,18 +10,16 @@ use std::{
     time::Duration,
 };
 
-fn client(mut stream: TcpStream, editor: &Editor, port: u16) -> std::io::Result<()> {
+fn client(stream: TcpStream, editor: &Editor, port: u16) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let reply = http::handle(&mut BufReader::new(&stream), editor, port);
-    reply.write_to(&mut stream)
+    serve_one(&mut BufReader::new(&stream), &mut &stream, editor, port)
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    const USAGE: &str = "使い方: office-web <ファイル.jmd|.jsheet|.jslide> [ポート]";
     let mut args = env::args_os().skip(1);
-    let path = args
-        .next()
-        .ok_or("使い方: office-web <ファイル.jmd> [ポート]")?;
+    let path = args.next().ok_or(USAGE)?;
     let port: u16 = args
         .next()
         .map(|p| {
@@ -36,7 +31,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .unwrap_or("3000")
         .parse()?;
     if args.next().is_some() {
-        return Err("使い方: office-web <ファイル.jmd> [ポート]".into());
+        return Err(USAGE.into());
     }
     let editor = Arc::new(Editor::open(Path::new(&path))?);
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;

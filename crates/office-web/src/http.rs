@@ -141,6 +141,14 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/app.js"),
         )),
+        ("GET", "/dom.js") => Ok(Reply::asset(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/dom.js"),
+        )),
+        ("GET", "/sheets.js") => Ok(Reply::asset(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/sheets.js"),
+        )),
         ("GET", "/api/document") => Reply::document(editor.get()?),
         ("POST", "/api/document") => {
             if !headers
@@ -169,7 +177,7 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
                 .map_err(|e| Error::new(400, format!("編集データが不正です ({e})")))?;
             Reply::document(editor.save(&request)?)
         }
-        (_, "/" | "/app.js" | "/style.css" | "/api/document") => {
+        (_, "/" | "/app.js" | "/dom.js" | "/sheets.js" | "/style.css" | "/api/document") => {
             Err(Error::new(405, "この操作は使用できません。"))
         }
         _ => Err(Error::new(404, "指定のページはありません。")),

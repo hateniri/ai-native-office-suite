@@ -1,11 +1,5 @@
-function element(tag, text, cls) {
-    const el = document.createElement(tag);
-    if (text !== undefined)
-        el.textContent = text;
-    if (cls)
-        el.className = cls;
-    return el;
-}
+import { element } from "./dom.js";
+import { sheetSection } from "./sheets.js";
 function byId(id) {
     return document.getElementById(id);
 }
@@ -13,6 +7,7 @@ let model;
 let editing = false;
 let busy = false;
 const changes = new Map();
+const cellChanges = new Map();
 const readButton = byId("read");
 const editButton = byId("edit");
 const saveButton = byId("save");
@@ -33,14 +28,17 @@ function controls() {
     readButton.disabled = editButton.disabled = saveButton.disabled = busy || !model;
     readButton.setAttribute("aria-pressed", String(!editing));
     editButton.setAttribute("aria-pressed", String(editing));
-    status.textContent = busy ? "保存中…" : changes.size ? "未保存の変更あり" : "保存済み";
+    status.textContent = busy ? "保存中…" : changes.size || cellChanges.size ? "未保存の変更あり" : "保存済み";
 }
+function dirty() { receipt.hidden = true; controls(); }
 function input(id, path, part, original, label) {
+    return textField(key(id, path, part), original, label, text => ({ block_id: id, inline_path: path, part, text }));
+}
+function textField(address, original, label, edit) {
     const fragment = document.createDocumentFragment();
     const field = element("textarea");
-    const address = key(id, path, part);
     field.id = "edit-" + address;
-    field.value = current(id, path, part, original);
+    field.value = changes.get(address)?.text ?? original;
     field.rows = Math.min(7, Math.max(1, field.value.split("\n").length, Math.ceil(field.value.length / 32)));
     field.toggleAttribute("data-changed", changes.has(address));
     const caption = element("label", label);
@@ -49,10 +47,9 @@ function input(id, path, part, original, label) {
         if (field.value === original)
             changes.delete(address);
         else
-            changes.set(address, { block_id: id, inline_path: path, part, text: field.value });
+            changes.set(address, edit(field.value));
         field.toggleAttribute("data-changed", changes.has(address));
-        receipt.hidden = true;
-        controls();
+        dirty();
     });
     fragment.append(caption, field);
     return fragment;
@@ -149,6 +146,15 @@ function inlineNodes(inlines, id, label, parents = []) {
 function hasEditableText(items) {
     return items.some(i => i.t === "text" || i.t === "ruby" || (i.t === "link" && hasEditableText(i.content ?? [])));
 }
+function outlineEntry(label, target, nested = false) {
+    const entry = element("a", label, nested ? "subheading" : "");
+    entry.href = "#" + target;
+    entry.addEventListener("click", () => {
+        toc.querySelector("[aria-current]")?.removeAttribute("aria-current");
+        entry.setAttribute("aria-current", "location");
+    });
+    toc.append(entry);
+}
 function blockNode(b, inItem = false) {
     const a = b.attrs ?? {};
     const contents = b.content ?? [];
@@ -167,22 +173,17 @@ function blockNode(b, inItem = false) {
                 root.append(inlineNodes(runs, b.id, label));
             }
             else {
-                root = heading ? document.createElement("h" + Math.min(6, level + 1)) : element("p");
+                const depth = level + (model?.format === "jslide" ? 2 : 1);
+                root = heading ? document.createElement("h" + Math.min(6, depth)) : element("p");
                 if (heading) {
                     root.className = "body-heading";
-                    if (level === 6)
-                        root.setAttribute("aria-level", "7");
+                    if (depth > 6)
+                        root.setAttribute("aria-level", String(depth));
                 }
                 root.append(inlineNodes(runs, b.id));
             }
-            if (heading) {
-                const entry = element("a", textOf(runs, b.id) || "見出し", level > 1 ? "subheading" : "");
-                entry.href = "#b-" + b.id;
-                entry.addEventListener("click", () => {
-                    toc.querySelector("[aria-current]")?.removeAttribute("aria-current");
-                    entry.setAttribute("aria-current", "location");
-                });
-                toc.append(entry);
+            if (heading && model?.format === "jmd") {
+                outlineEntry(textOf(runs, b.id) || "見出し", "b-" + b.id, level > 1);
             }
             break;
         }
@@ -217,7 +218,17 @@ function blockNode(b, inItem = false) {
                         td.scope = "col";
                     if (align[n] === "right" || align[n] === "center")
                         td.className = "align-" + align[n];
-                    td.append(inlineNodes(cell.content ?? [], cell.id));
+                    const content = cell.content ?? [];
+                    const nested = cell.children ?? [];
+                    if (model?.format === "jslide" && editing && cell.type === "table_cell" && (content.length || !nested.length)) {
+                        const runs = hasEditableText(content) ? content : [...content, { t: "text", text: "" }];
+                        td.append(inlineNodes(runs, cell.id, "表のセル " + (tr.rowIndex + 1) + " 行 " + (n + 1) + " 列"));
+                    }
+                    else {
+                        td.append(inlineNodes(content, cell.id));
+                    }
+                    if (model?.format === "jslide")
+                        td.append(...nested.map(child => blockNode(child)));
                     tr.append(td);
                 });
             }
@@ -263,6 +274,36 @@ function blockNode(b, inItem = false) {
     root.id = "b-" + b.id;
     return root;
 }
+function slideSection(slide, i) {
+    const root = element("section", undefined, "slide-section");
+    root.id = "slide-" + slide.id;
+    const titleKey = root.id + "-title", notesKey = root.id + "-notes";
+    const title = changes.get(titleKey)?.text ?? slide.title ?? "";
+    const heading = (i + 1) + ". " + (title || "無題のスライド");
+    outlineEntry(heading, root.id);
+    root.append(element("h2", heading), element("p", slide.layout + (slide.hidden ? " · 非表示" : ""), "section-meta"));
+    if (editing)
+        root.append(textField(titleKey, slide.title ?? "", "スライド " + (i + 1) + " のタイトル", text => ({ slide_id: slide.id, field: "title", text })));
+    const roles = { title: "タイトル", subtitle: "副題", body: "本文" };
+    for (const group of slide.blocks) {
+        const region = element("div", undefined, "slide-role");
+        region.append(element("span", Object.hasOwn(roles, group.role) ? roles[group.role] : group.role, "block-label"), ...group.items.map(b => blockNode(b)));
+        root.append(region);
+    }
+    const notes = changes.get(notesKey)?.text ?? slide.notes;
+    if (editing || notes || slide.notes_blocks?.length) {
+        const detail = element("details", undefined, "speaker-notes");
+        detail.open = editing;
+        detail.append(element("summary", "発表者ノート"));
+        if (editing)
+            detail.append(textField(notesKey, slide.notes, "スライド " + (i + 1) + " のノート", text => ({ slide_id: slide.id, field: "notes", text })));
+        else if (notes)
+            detail.append(element("p", notes));
+        detail.append(...(slide.notes_blocks ?? []).map(b => blockNode(b)));
+        root.append(detail);
+    }
+    return root;
+}
 function render() {
     if (!model)
         return;
@@ -275,10 +316,30 @@ function render() {
     const date = element("time", "更新 " + model.header.updated_at.slice(0, 10));
     date.dateTime = model.header.updated_at;
     byId("metadata").replaceChildren(date, ...(model.header.tags ?? []).map(t => element("span", t, "tag")));
-    byId("vertical").hidden = model.header.writing_mode !== "vertical";
+    byId("vertical").hidden = model.format !== "jmd" || model.header.writing_mode !== "vertical";
+    const outlineName = { jmd: "目次", jsheet: "シート一覧", jslide: "スライド一覧" }[model.format];
+    byId("outline-name").textContent = outlineName;
+    toc.setAttribute("aria-label", outlineName);
+    byId("edit-hint").textContent = { jmd: "本文の入力欄を編集し、「保存」でファイルに反映します。",
+        jsheet: "変更するセルを選んで値を入力し、「保存」で反映します。数式は未評価のまま表示します。",
+        jslide: "タイトル、本文、発表者ノートを編集し、「保存」で反映します。" }[model.format];
     byId("edit-hint").hidden = !editing;
     toc.replaceChildren();
-    byId("blocks").replaceChildren(...model.blocks.map(b => blockNode(b)));
+    const blocks = byId("blocks");
+    switch (model.format) {
+        case "jmd":
+            blocks.replaceChildren(...model.blocks.map(b => blockNode(b)));
+            break;
+        case "jsheet":
+            blocks.replaceChildren(...model.sheets.map(s => {
+                outlineEntry(s.name, "sheet-" + s.id);
+                return sheetSection(s, editing, cellChanges, dirty);
+            }));
+            break;
+        case "jslide":
+            blocks.replaceChildren(...model.slides.map(slideSection));
+            break;
+    }
     byId("outline").hidden = !toc.childElementCount;
     paper.setAttribute("aria-busy", "false");
     controls();
@@ -304,15 +365,17 @@ async function save() {
     if (!model || busy)
         return;
     const active = document.activeElement;
-    const cursor = active instanceof HTMLTextAreaElement ? [active.selectionStart, active.selectionEnd] : null;
+    const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
+        [active.selectionStart, active.selectionEnd] : null;
     busy = true;
     paper.inert = true;
     errorBox.hidden = receipt.hidden = true;
     controls();
     try {
         model = await request({ method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ base_revision: model.revision, edits: [...changes.values()] }) });
+            body: JSON.stringify({ base_revision: model.revision, edits: [...changes.values(), ...cellChanges.values()] }) });
         changes.clear();
+        cellChanges.clear();
         render();
         byId("hash").textContent = model.content_hash;
         receipt.hidden = false;
@@ -327,7 +390,7 @@ async function save() {
         if (active instanceof HTMLElement && active.id) {
             const next = document.getElementById(active.id);
             next?.focus({ preventScroll: true });
-            if (cursor && next instanceof HTMLTextAreaElement)
+            if (cursor && (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement))
                 next.setSelectionRange(cursor[0], cursor[1]);
         }
     }
@@ -342,7 +405,7 @@ document.addEventListener("keydown", e => {
     }
 });
 window.addEventListener("beforeunload", e => {
-    if (changes.size) {
+    if (changes.size || cellChanges.size) {
         e.preventDefault();
         e.returnValue = "";
     }
@@ -352,4 +415,3 @@ request().then(view => { model = view; render(); }).catch(e => {
     paper.setAttribute("aria-busy", "false");
     showError(e);
 });
-export {};

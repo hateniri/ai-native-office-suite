@@ -153,3 +153,26 @@ fn slide_titles_notes_and_nested_text_share_one_atomic_edit() {
     original["slides"][0]["blocks"][0]["items"][0]["id"] = note["block_id"].clone();
     assert!(apply(&original, ops).is_err());
 }
+
+#[test]
+fn slide_table_cells_and_child_headings_keep_their_formats_and_positions() {
+    let mut original = parse(PROPOSAL);
+    let table = json!({"id":"01J9Z3K7Q8M2N4P6R8T0V2X480","type":"table","children":[
+        {"id":"01J9Z3K7Q8M2N4P6R8T0V2X481","type":"table_row","children":[
+            {"id":"01J9Z3K7Q8M2N4P6R8T0V2X482","type":"table_cell","content":[{"t":"text","text":"表中","marks":["bold"]}]},
+            {"id":"01J9Z3K7Q8M2N4P6R8T0V2X483","type":"table_cell","children":[
+                {"id":"01J9Z3K7Q8M2N4P6R8T0V2X484","type":"heading","attrs":{"level":1},
+                 "content":[{"t":"text","text":"詳細"}]}]}]}]});
+    let cells = &table["children"][0]["children"];
+    let edits = vec![
+        block(&cells[0], "次回"),
+        block(&cells[1]["children"][0], "確認"),
+    ];
+    original["slides"][1]["blocks"] = json!([{"role":"body","items":[table]}]);
+    let after = parse(&apply(&original, edits).unwrap().unwrap());
+    let mut expected = original;
+    let cells = &mut expected["slides"][1]["blocks"][0]["items"][0]["children"][0]["children"];
+    cells[0]["content"][0]["text"] = json!("次回");
+    cells[1]["children"][0]["content"][0]["text"] = json!("確認");
+    assert_eq!(after, expected);
+}

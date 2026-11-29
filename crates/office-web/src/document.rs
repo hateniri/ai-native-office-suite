@@ -1,4 +1,5 @@
-use office_core::{Block, DocHeader, Document, TextEdit, content_hash, edit_jmd_text, load};
+mod view;
+use office_core::{Document, FileEdit, Format, content_hash, edit_file, load};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,6 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+use view::Content;
 
 #[derive(Debug)]
 pub struct Error {
@@ -42,16 +44,16 @@ impl std::error::Error for Error {}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SaveRequest {
+pub(crate) struct SaveRequest {
     pub base_revision: String,
-    pub edits: Vec<TextEdit>,
+    pub edits: Vec<FileEdit>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct View {
+pub(crate) struct View {
     pub file_name: String,
-    pub header: DocHeader,
-    pub blocks: Vec<Block>,
+    #[serde(flatten)]
+    content: Content,
     /// SHA-256 of the actual file distinguishes external, formatting-only edits.
     pub revision: String,
     /// Canonical single-text hash, as reported by office-inspect.
@@ -62,25 +64,10 @@ fn revision(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn decode(bytes: &[u8]) -> Result<Document, Error> {
-    if bytes.starts_with(b"PK\x03\x04") {
-        return Err(Error::new(
-            422,
-            "このエディターでは単体テキストの .jmd を開いてください。",
-        ));
-    }
-    match load(bytes).map_err(|e| Error::new(422, e))? {
-        doc @ Document::Doc(_) => Ok(doc),
-        _ => Err(Error::new(
-            422,
-            "選択したファイルの形式が .jmd ではありません。",
-        )),
-    }
-}
-
 pub struct Editor {
     path: PathBuf,
     name: String,
+    format: Format,
 }
 
 impl Editor {
@@ -90,50 +77,71 @@ impl Editor {
             .ok_or_else(|| Error::new(422, "文書のファイル名を指定してください。"))?
             .to_string_lossy()
             .into_owned();
+        let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+        let format = [Format::Jmd, Format::Jsheet, Format::Jslide]
+            .into_iter()
+            .find(|f| ext.eq_ignore_ascii_case(f.name()))
+            .ok_or_else(|| Error::new(422, "対応する拡張子は .jmd、.jsheet、.jslide です。"))?;
         let path = path.canonicalize()?;
         if !path.is_file() {
-            return Err(Error::new(422, "通常の .jmd ファイルを指定してください。"));
+            return Err(Error::new(
+                422,
+                "単体テキストの通常ファイルを指定してください。",
+            ));
         }
-        let editor = Self { path, name };
+        let editor = Self { path, name, format };
         editor.get()?;
         Ok(editor)
     }
 
+    fn decode(&self, bytes: &[u8]) -> Result<Document, Error> {
+        if bytes.starts_with(b"PK\x03\x04") {
+            return Err(Error::new(
+                422,
+                "ZIP パッケージは再保存できません。単体テキストを開いてください。",
+            ));
+        }
+        let doc = load(bytes).map_err(|e| Error::new(422, e))?;
+        if doc.format() != self.format {
+            return Err(Error::new(
+                422,
+                format!(
+                    "拡張子 .{} と内容の形式 {} が一致しません。",
+                    self.format.name(),
+                    doc.format().name()
+                ),
+            ));
+        }
+        Ok(doc)
+    }
+
     fn view(&self, doc: Document, revision: String) -> Result<View, Error> {
         let digest = content_hash(&doc).map_err(|e| Error::new(422, e))?;
-        let Document::Doc(doc) = doc else {
-            unreachable!()
-        };
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         Ok(View {
             file_name: self.name.clone(),
-            header: doc.header,
-            blocks: doc.blocks,
+            content: Content::from(doc),
             revision,
             content_hash: format!("sha256:{hex}"),
         })
     }
 
-    pub fn get(&self) -> Result<View, Error> {
+    pub(crate) fn get(&self) -> Result<View, Error> {
         let bytes = fs::read(&self.path)?;
-        self.view(decode(&bytes)?, revision(&bytes))
+        self.view(self.decode(&bytes)?, revision(&bytes))
     }
 
-    pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
+    pub(crate) fn save(&self, request: &SaveRequest) -> Result<View, Error> {
         let original = fs::read(&self.path)?;
         let base = revision(&original);
         if base != request.base_revision {
             return Err(Error::conflict());
         }
-        let doc = decode(&original)?;
-        let Document::Doc(ref jmd) = doc else {
-            unreachable!()
-        };
-        let Some(bytes) = edit_jmd_text(jmd, &request.edits).map_err(|e| Error::new(422, e))?
+        let Some(bytes) = edit_file(&original, &request.edits).map_err(|e| Error::new(422, e))?
         else {
-            return self.view(doc, base);
+            return self.view(self.decode(&original)?, base);
         };
-        let next = self.view(decode(&bytes)?, revision(&bytes))?;
+        let next = self.view(self.decode(&bytes)?, revision(&bytes))?;
         self.replace(&bytes, &original)?;
         Ok(next)
     }

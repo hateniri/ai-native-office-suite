@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 const REPORT: &[u8] = include_bytes!("../../../../tests/fixtures/weekly-report.jmd");
+const INVOICE: &[u8] = include_bytes!("../../../../tests/fixtures/invoice.jsheet");
+const PROPOSAL: &[u8] = include_bytes!("../../../../tests/fixtures/proposal.jslide");
 const GOLDEN: &str = "sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110";
 
 struct Sample {
@@ -13,10 +15,13 @@ struct Sample {
 }
 impl Sample {
     fn new(bytes: &[u8]) -> Self {
+        Self::named("weekly-report.jmd", bytes)
+    }
+    fn named(name: &str, bytes: &[u8]) -> Self {
         let directory =
             std::env::temp_dir().join(format!("office-web-test-{}", Id::generate().unwrap()));
         fs::create_dir(&directory).unwrap();
-        let file = directory.join("weekly-report.jmd");
+        let file = directory.join(name);
         fs::write(&file, bytes).unwrap();
         let editor = Editor::open(&file).unwrap();
         Self {
@@ -62,6 +67,8 @@ fn serves_the_bundled_ui_and_document_model() {
     for (path, expected) in [
         ("/", "文書エディター"),
         ("/app.js", "/api/document"),
+        ("/sheets.js", "sheetSection"),
+        ("/dom.js", "createElement"),
         ("/style.css", ".paper"),
     ] {
         let reply = sample.request("GET", path, None);
@@ -183,15 +190,145 @@ fn simultaneous_saves_commit_only_one_revision() {
 }
 
 #[test]
-fn only_single_text_jmd_can_be_opened_for_editing() {
+fn extension_and_content_must_match_and_packages_stay_untouched() {
     let sample = Sample::new(REPORT);
-    for bytes in [
-        include_bytes!("../../../../tests/fixtures/invoice.jsheet").as_slice(),
-        include_bytes!("../../../../tests/fixtures/proposal.jslide").as_slice(),
-        b"PK\x03\x04",
-    ] {
+    for bytes in [INVOICE, PROPOSAL, b"PK\x03\x04"] {
         fs::write(&sample.file, bytes).unwrap();
         assert!(Editor::open(&sample.file).is_err());
         assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    }
+    let unknown = sample.file.with_extension("txt");
+    fs::write(&unknown, REPORT).unwrap();
+    assert!(
+        Editor::open(&unknown)
+            .err()
+            .unwrap()
+            .message
+            .contains("拡張子")
+    );
+    let mixed = Sample::named("invoice.JSheet", INVOICE);
+    assert_eq!(mixed.model()["format"], "jsheet");
+    fs::write(&mixed.file, PROPOSAL).unwrap();
+    assert_eq!(mixed.request("GET", "/api/document", None).status, 422);
+}
+
+fn quantity(view: &Value, value: &str) -> Value {
+    let sheet = &view["sheets"][0];
+    json!({"sheet_id":sheet["id"],"target":{"kind":"table","row_id":sheet["rows"][0]["id"],
+        "column_id":sheet["columns"][1]["id"]},"value":{"kind":"number","value":value}})
+}
+fn slide_body(view: &Value, text: &str) -> Value {
+    json!({"block_id":view["slides"][0]["blocks"][0]["items"][0]["id"],"inline_path":[0],"text":text})
+}
+
+#[test]
+fn unchanged_sheet_and_slide_keep_every_byte_including_noncanonical_json() {
+    for (name, fixture, format, hash) in [
+        (
+            "invoice.jsheet",
+            INVOICE,
+            "jsheet",
+            "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
+        ),
+        (
+            "proposal.jslide",
+            PROPOSAL,
+            "jslide",
+            "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
+        ),
+    ] {
+        let source = format!(
+            "  {}\r\n",
+            std::str::from_utf8(fixture).unwrap().replace('\n', "\r\n")
+        );
+        let sample = Sample::named(name, source.as_bytes());
+        let view = sample.model();
+        assert_eq!(view["format"], format);
+        let same = if format == "jsheet" {
+            quantity(&view, "3")
+        } else {
+            slide_body(&view, "初週は二つの現場で試します。")
+        };
+        for edits in [json!([]), json!([same])] {
+            let reply = sample.save(&view, edits);
+            assert_eq!(reply.status, 200);
+            let after: Value = serde_json::from_slice(&reply.body).unwrap();
+            assert_eq!(after["content_hash"], format!("sha256:{hash}"));
+            assert_eq!(after["revision"], view["revision"]);
+            assert_eq!(fs::read(&sample.file).unwrap(), source.as_bytes());
+        }
+    }
+}
+
+#[test]
+fn editing_one_invoice_cell_changes_its_hash_and_preserves_the_whole_book() {
+    let mut source: Value = serde_json::from_slice(INVOICE).unwrap();
+    source["sheets"][1]["grid"]["plugin"] = json!({"origin":[3,7]});
+    let sample = Sample::named("invoice.jsheet", &serde_json::to_vec(&source).unwrap());
+    let view = sample.model();
+    let key = view["sheets"][0]["columns"][1]["id"].as_str().unwrap();
+    let qty = &view["sheets"][0]["rows"][0]["cells"][key];
+    assert_eq!(qty, &json!({"kind":"number","value":"3"}));
+    assert_eq!(view["sheets"][0]["columns"][4]["editable"], false);
+    assert_eq!(
+        view["sheets"][1]["cells"][1]["value"]["value"],
+        "= SUM(明細.金額)"
+    );
+    let reply = sample.save(&view, json!([quantity(&view, "4")]));
+    assert_eq!(reply.status, 200);
+    let after = sample.model();
+    assert_ne!(after["content_hash"], view["content_hash"]);
+    assert_eq!(after["sheets"][0]["rows"][0]["cells"][key]["value"], "4");
+    source["sheets"][0]["rows"][0]["cells"][key] = json!(4);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn editing_one_proposal_block_changes_its_hash_and_preserves_the_whole_deck() {
+    let mut source: Value = serde_json::from_slice(PROPOSAL).unwrap();
+    source["slides"][0]["blocks"][0]["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"vendor","id":"01J9Z3K7Q8M2N4P6R8T0V2X491","data":[1,null]}));
+    let sample = Sample::named("proposal.jslide", &serde_json::to_vec(&source).unwrap());
+    let view = sample.model();
+    let op = slide_body(&view, "初週は三つの現場で試します。");
+    let reply = sample.save(&view, json!([op]));
+    assert_eq!(reply.status, 200);
+    let after = sample.model();
+    assert_ne!(after["content_hash"], view["content_hash"]);
+    source["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] = op["text"].clone();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
+        source
+    );
+}
+
+#[test]
+fn external_changes_and_cross_format_edits_never_replace_sheet_or_slide_files() {
+    let invoice = Sample::named("invoice.jsheet", INVOICE);
+    let proposal = Sample::named("proposal.jslide", PROPOSAL);
+    let sheet = invoice.model();
+    let slides = proposal.model();
+    let cell = quantity(&sheet, "4");
+    let block = slide_body(&slides, "変更");
+    for (s, m, valid, wrong, fixture) in [
+        (&invoice, sheet, &cell, &block, INVOICE),
+        (&proposal, slides, &block, &cell, PROPOSAL),
+    ] {
+        assert_eq!(s.save(&m, json!([valid, wrong])).status, 422);
+        let with_path = json!({"base_revision":m["revision"],"edits":[valid],"path":"other"});
+        assert_eq!(
+            s.request("POST", "/api/document", Some(&with_path)).status,
+            400
+        );
+        assert_eq!(fs::read(&s.file).unwrap(), fixture);
+        let external = [fixture, b" "].concat();
+        fs::write(&s.file, &external).unwrap();
+        assert_eq!(s.save(&m, json!([valid])).status, 409);
+        assert_eq!(fs::read(&s.file).unwrap(), external);
     }
 }
