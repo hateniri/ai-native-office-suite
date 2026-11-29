@@ -217,6 +217,15 @@ impl<S: Store> Replica<S> {
         let mut life = BTreeMap::<Id, Vec<Life>>::new();
         let mut view = View::default();
         for (key, value) in self.store.fields() {
+            if let Some(archived) = key.strip_prefix("history/") {
+                let (id, name) = archived.split_once('/').expect("archived register key");
+                let versions: Vec<Attribute> = serde_json::from_str(&value).unwrap();
+                view.attribute_history
+                    .entry((id.parse().unwrap(), name.into()))
+                    .or_default()
+                    .extend(versions);
+                continue;
+            }
             let mut parts = key.splitn(5, '/');
             match parts.next() {
                 Some("life") => {

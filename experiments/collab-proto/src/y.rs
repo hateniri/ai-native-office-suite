@@ -1,7 +1,7 @@
 use crate::{Change, Id, Placement, Store, TextChange};
 use yrs::{
     Any, Array, ArrayRef, Doc, GetString, Map, MapRef, Out, ReadTxn, StateVector, Text, Transact,
-    Update,
+    Update, WriteTxn,
     updates::{decoder::Decode, encoder::Encode},
 };
 
@@ -12,6 +12,52 @@ pub struct YrsStore {
 }
 
 impl YrsStore {
+    pub(crate) fn snapshot_marker(&self) -> std::io::Result<yrs::Snapshot> {
+        let txn = self.doc.transact();
+        if txn.store().pending_update().is_some() || txn.store().pending_ds().is_some() {
+            return Err(std::io::Error::other("unintegrated Yrs updates or deletes"));
+        }
+        Ok(txn.snapshot())
+    }
+
+    /// Rebuild only at a fenced epoch boundary. The caller has already
+    /// materialized the notice history and selected the surviving placements.
+    pub(crate) fn repack(
+        &self,
+        fields: std::collections::BTreeMap<String, String>,
+        placements: &[Placement],
+    ) -> Vec<u8> {
+        let mut base = Self::empty(0);
+        let mut names: Vec<String> = self
+            .doc
+            .transact()
+            .root_refs()
+            .map(|(name, _)| name.to_owned())
+            .filter(|name| name.starts_with("text/") || name.starts_with("run/"))
+            .collect();
+        names.sort();
+        {
+            let mut txn = base.doc.transact_mut();
+            for (key, value) in fields {
+                base.fields.insert(&mut txn, key, value);
+            }
+            for (i, placement) in placements.iter().enumerate() {
+                base.order.insert(
+                    &mut txn,
+                    i as u32,
+                    serde_json::to_string(placement).unwrap(),
+                );
+            }
+            for name in names {
+                let value = self.named_text(&name);
+                if !value.is_empty() {
+                    let target = txn.get_or_insert_text(name);
+                    target.insert(&mut txn, 0, &value);
+                }
+            }
+        }
+        base.save()
+    }
     pub(crate) fn state_vector(&self) -> Vec<u8> {
         self.doc.transact().state_vector().encode_v1()
     }

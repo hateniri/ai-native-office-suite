@@ -1,7 +1,9 @@
 //! A closed, centrally enrolled group of independent, offline-capable editors.
 //! Only fenced packets cross this boundary; the underlying Yrs sessions stay private.
+mod barrier;
 mod sync;
 mod wire;
+pub use barrier::{Activity, Metrics};
 
 use super::{JmdSession, MAX_EDITORS, Revival, SheetTrial, invalid};
 use crate::{Attribute, Change, Id, Op, Replica, Store, YrsStore};
