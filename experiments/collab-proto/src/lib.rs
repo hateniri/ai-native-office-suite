@@ -1,9 +1,12 @@
 //! Compare two editing-state representations of the same office document.
+#[cfg(feature = "comparison")]
 mod am;
+pub mod integration;
 mod model;
 pub mod workload;
 mod y;
 
+#[cfg(feature = "comparison")]
 pub use am::AutomergeStore;
 pub use model::{Attribute, BlockView, Op, Placement, Stamp, View, block_id, seed_blocks};
 use model::{Life, frontier, positions};
@@ -43,6 +46,22 @@ pub trait Store: Sized {
 pub struct Replica<S> {
     actor: u8,
     store: S,
+    trial: Trial,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Trial {
+    Comparison,
+    Integration,
+}
+
+impl Trial {
+    fn max_editor(self) -> u8 {
+        match self {
+            Self::Comparison => 3,
+            Self::Integration => integration::MAX_EDITORS,
+        }
+    }
 }
 
 impl<S: Store> Replica<S> {
@@ -50,6 +69,7 @@ impl<S: Store> Replica<S> {
         let mut origin = Self {
             actor: 0,
             store: S::empty(0),
+            trial: Trial::Comparison,
         };
         let mut after = None;
         for b in seed_blocks() {
@@ -69,6 +89,7 @@ impl<S: Store> Replica<S> {
         Self {
             actor,
             store: S::load(actor, state),
+            trial: Trial::Comparison,
         }
     }
 
@@ -86,10 +107,11 @@ impl<S: Store> Replica<S> {
         let actor = self.actor;
         // A peer can receive B's edit to an unrelated block before A's
         // original update. Carry everything B observed, including A's clock.
-        let mut clock = [0_u32; 4];
-        for writer in 0..clock.len() {
+        let mut clock = vec![0_u32; 4.max(usize::from(actor) + 1)];
+        for writer in 0..=self.trial.max_editor() {
             if let Some(v) = self.store.field(&format!("clock/{writer}")) {
-                let observed: [u32; 4] = serde_json::from_str(&v).unwrap();
+                let observed: Vec<u32> = serde_json::from_str(&v).unwrap();
+                clock.resize(clock.len().max(observed.len()), 0);
                 for (known, remote) in clock.iter_mut().zip(observed) {
                     *known = (*known).max(remote);
                 }
@@ -99,7 +121,7 @@ impl<S: Store> Replica<S> {
         let at = Stamp { actor, clock };
         let id = op.id();
         let life = Life {
-            at,
+            at: at.clone(),
             deleted: matches!(op, Op::Delete { .. }),
         };
         let mut change = Change {
@@ -107,7 +129,7 @@ impl<S: Store> Replica<S> {
             fields: vec![
                 (
                     format!("clock/{actor}"),
-                    serde_json::to_string(&clock).unwrap(),
+                    serde_json::to_string(&at.clock).unwrap(),
                 ),
                 (
                     format!("life/{id}/{actor}"),
@@ -117,16 +139,23 @@ impl<S: Store> Replica<S> {
             placement: None,
             text: None,
         };
+        if self.trial == Trial::Integration {
+            // An inbox must survive a subsequent edit that replaces the live frontier.
+            change.fields.push((
+                format!("event/{id}/{actor}/{}", at.sequence()),
+                serde_json::to_string(&life).unwrap(),
+            ));
+        }
         if let Op::Insert { after, .. } | Op::Move { after, .. } = op {
             assert_ne!(*after, Some(id), "a block cannot be its own anchor");
             let index = after.map_or(0, |anchor| positions(&self.store.order())[&anchor] + 1);
-            change.placement = Some((index, Placement { id, at }));
+            change.placement = Some((index, Placement { id, at: at.clone() }));
         }
         match op {
             Op::Insert { text, .. } => change.text = Some(TextChange::Create(text.clone())),
             Op::SetAttr { key, value, .. } => {
                 let attr = Attribute {
-                    at,
+                    at: at.clone(),
                     value: value.clone(),
                 };
                 // The actor and sequence make every attribute version immutable.
@@ -189,7 +218,7 @@ impl<S: Store> Replica<S> {
         let mut attrs = BTreeMap::<Id, BTreeMap<String, String>>::new();
         for ((id, key), versions) in &mut view.attribute_history {
             versions.sort_by_key(|v| (v.at.actor, v.at.sequence()));
-            let current = frontier(versions, |v| v.at);
+            let current = frontier(versions, |v| &v.at);
             attrs
                 .entry(*id)
                 .or_default()
@@ -201,7 +230,7 @@ impl<S: Store> Replica<S> {
             if chosen[&p.id] != index {
                 continue;
             }
-            let heads = frontier(&life[&p.id], |m| m.at);
+            let heads = frontier(&life[&p.id], |m| &m.at);
             if heads.iter().all(|m| m.deleted) {
                 continue;
             }

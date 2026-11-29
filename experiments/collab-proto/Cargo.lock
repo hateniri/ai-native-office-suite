@@ -234,6 +234,9 @@ dependencies = [
  "office-core",
  "serde",
  "serde_json",
+ "tempfile",
+ "unicode-normalization",
+ "unicode-segmentation",
  "yrs",
 ]
 

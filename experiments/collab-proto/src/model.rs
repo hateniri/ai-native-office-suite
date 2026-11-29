@@ -117,21 +117,22 @@ impl Op {
     }
 }
 
-/// Slot 0 is the import. Slots 1–3 are distinct editors in this experiment.
+/// Slot 0 is the import. Later slots are distinct editors.
 /// A write from one actor includes all writes already seen by that replica.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stamp {
     pub actor: u8,
-    pub clock: [u32; 4],
+    pub clock: Vec<u32>,
 }
 
 impl Stamp {
-    pub fn sequence(self) -> u32 {
+    pub fn sequence(&self) -> u32 {
         self.clock[self.actor as usize]
     }
 
-    fn follows(self, other: Self) -> bool {
-        self != other && self.clock[other.actor as usize] >= other.sequence()
+    pub(crate) fn follows(&self, other: &Self) -> bool {
+        self != other
+            && self.clock.get(other.actor as usize).copied().unwrap_or(0) >= other.sequence()
     }
 }
 
@@ -156,32 +157,32 @@ pub(crate) struct Life {
 /// First keep each actor's latest write, then discard writes causally observed
 /// by another writer. Remaining actors are concurrent, regardless of clocks
 /// on their devices or intervening changes to unrelated keys.
-pub(crate) fn frontier<T>(entries: &[T], stamp: impl Fn(&T) -> Stamp) -> Vec<&T> {
-    let mut latest = [None; 4];
+pub(crate) fn frontier<T>(entries: &[T], stamp: impl Fn(&T) -> &Stamp) -> Vec<&T> {
+    let mut latest = BTreeMap::<u8, &T>::new();
     for entry in entries {
         let s = stamp(entry);
-        let current = &mut latest[s.actor as usize];
-        if current.is_none_or(|old| stamp(old).sequence() < s.sequence()) {
-            *current = Some(entry);
+        if latest
+            .get(&s.actor)
+            .is_none_or(|old| stamp(old).sequence() < s.sequence())
+        {
+            latest.insert(s.actor, entry);
         }
     }
     latest
-        .iter()
-        .flatten()
+        .values()
         .copied()
         .filter(|entry| {
             !latest
-                .iter()
-                .flatten()
+                .values()
                 .any(|other| stamp(other).follows(stamp(entry)))
         })
         .collect()
 }
 
 pub(crate) fn positions(order: &[Placement]) -> BTreeMap<Id, usize> {
-    let mut by_id = BTreeMap::<Id, Vec<(usize, Stamp)>>::new();
+    let mut by_id = BTreeMap::<Id, Vec<(usize, &Stamp)>>::new();
     for (i, pos) in order.iter().enumerate() {
-        by_id.entry(pos.id).or_default().push((i, pos.at));
+        by_id.entry(pos.id).or_default().push((i, &pos.at));
     }
     by_id
         .into_iter()

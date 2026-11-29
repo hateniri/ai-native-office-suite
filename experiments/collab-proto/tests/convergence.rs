@@ -1,6 +1,6 @@
-use collab_proto::{
-    AutomergeStore, Id, Op, Replica, Store, YrsStore, block_id, seed_blocks, workload,
-};
+#[cfg(feature = "comparison")]
+use collab_proto::AutomergeStore;
+use collab_proto::{Id, Op, Replica, Store, YrsStore, block_id, seed_blocks, workload};
 use office_core::{Document, SaveMode, load, operations::block_text, save};
 use std::collections::BTreeSet;
 
@@ -278,4 +278,5 @@ macro_rules! backend_tests {
     };
 }
 backend_tests!(yrs, YrsStore);
+#[cfg(feature = "comparison")]
 backend_tests!(automerge, AutomergeStore);

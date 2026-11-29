@@ -1,13 +1,33 @@
 use crate::{Change, Id, Placement, Store, TextChange};
 use yrs::{
     Any, Array, ArrayRef, Doc, GetString, Map, MapRef, Out, ReadTxn, StateVector, Text, Transact,
-    Update, updates::decoder::Decode,
+    Update,
+    updates::{decoder::Decode, encoder::Encode},
 };
 
 pub struct YrsStore {
     doc: Doc,
     order: ArrayRef,
     fields: MapRef,
+}
+
+impl YrsStore {
+    pub(crate) fn state_vector(&self) -> Vec<u8> {
+        self.doc.transact().state_vector().encode_v1()
+    }
+
+    pub(crate) fn diff(&self, remote_vector: &[u8]) -> std::io::Result<Vec<u8>> {
+        let vector = StateVector::decode_v1(remote_vector).map_err(std::io::Error::other)?;
+        Ok(self.doc.transact().encode_diff_v1(&vector))
+    }
+
+    pub(crate) fn apply_bytes(&mut self, data: &[u8]) -> std::io::Result<()> {
+        let update = Update::decode_v1(data).map_err(std::io::Error::other)?;
+        self.doc
+            .transact_mut()
+            .apply_update(update)
+            .map_err(std::io::Error::other)
+    }
 }
 
 fn string(value: Out) -> String {
@@ -91,10 +111,7 @@ impl Store for YrsStore {
     }
 
     fn receive(&mut self, update: &[u8]) {
-        self.doc
-            .transact_mut()
-            .apply_update(Update::decode_v1(update).unwrap())
-            .unwrap();
+        self.apply_bytes(update).unwrap();
     }
 
     fn save(&mut self) -> Vec<u8> {
