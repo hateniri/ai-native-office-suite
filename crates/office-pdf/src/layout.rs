@@ -258,13 +258,14 @@ impl<'a> Flow<'a> {
 
     fn shape_row(&self, row: &Row, columns: &[usize], width: f64) -> Result<ShapedRow> {
         let blank = Rich::default();
+        let size = if self.slide { 14.0 } else { 9.5 };
         let mut cells = Vec::new();
         let mut heights: Vec<f64> = vec![];
         for &index in columns {
             let cell = self.fonts.shape(
                 self.pdf,
                 row.cells.get(index).unwrap_or(&blank),
-                Style::gothic(9.5, row.header),
+                Style::gothic(size, row.header),
                 width - 2.0 * PAD,
             )?;
             heights.resize(heights.len().max(cell.count()), 0.0);
@@ -402,9 +403,10 @@ impl<'a> Flow<'a> {
         let mut start = 0;
         while start < count {
             let mut band = vec![];
+            // Repeat the row label across column bands.
             if start > 0 {
                 band.push(0);
-            } // Repeat the row label across column bands.
+            }
             let end = count.min(start + capacity - band.len());
             band.extend(start..end);
             self.band(rows, &band, align, x)?;

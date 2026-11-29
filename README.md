@@ -6,6 +6,25 @@
 
 ライセンス: Apache License 2.0
 
+## 通常の PDF に書き出す
+
+`office-pdf <入力ファイル> <出力.pdf>` は文書を読み取り、検索・コピーできる日本語テキストを持つ配布・印刷用の PDF を作ります。成功すると出力先とページ数を表示します。入力の拡張子と形式を照合し、指定した PDF は全ページの生成が完了した時点で置き換えます。
+
+Debian 12・Ubuntu 24.04 以降の例です。PDF 生成には Pango 1.50 以降・PangoCairo・Cairo 1.16 以降と、日本語の Noto ゴシック・明朝が必要です。テストでは Python 3 と Ghostscript で生成物を別途読み戻します。
+
+```sh
+sudo apt-get install libcairo2 libpangocairo-1.0-0 fonts-noto-cjk python3 ghostscript
+cargo run --locked -p office-pdf -- tests/fixtures/weekly-report.jmd weekly-report.pdf
+cargo run --locked -p office-pdf -- tests/fixtures/invoice.jsheet invoice.pdf
+cargo run --locked -p office-pdf -- tests/fixtures/proposal.jslide proposal.pdf
+```
+
+- **文書**は既定で A4 縦を使い、原稿の `page.size` と `page.orientation` を反映します。見出し・段落・リスト・表を組み、ルビは親文字の上に、幅が足りない場合は直後の括弧内に描きます。縦書き指定の原稿には横書きで出力した旨を表示します。
+- **表**はシートごとに新しいページから始まります。明細は列と行、帳票は定義済みセルの A1 形式の位置と内容を表にします。計算列は列見出しに式を掲げ、各行に「未評価」と表示します。帳票セルの式は原式を読めます。
+- **スライド**は原稿の縦横比で1枚につき1ページです。タイトル・本文・表を配布対象とし、発表者ノートは省きます。`hidden: true` のスライドも原稿順に含み、「非表示」と表示します。
+
+PDF の文書情報で元のタイトルと形式（件名）を確認できます。`gothic` と `mincho` はシステムの Noto 日本語フォントに解決し、使用した文字のフォントを PDF に埋め込みます。
+
 ## ブラウザーで文書・表・スライドを編集する
 
 `office-web` は起動時に選んだ1ファイルを開きます。拡張子と内容が一致する単体テキストの `.jmd`・`.jsheet`・`.jslide` に対応しています。週報はコピーを作って起動できます。
