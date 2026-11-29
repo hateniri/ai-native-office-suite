@@ -87,6 +87,8 @@ struct ImportedIds {
 }
 
 impl ImportedIds {
+    // Imported text has no creation timestamp for its new nodes. Reuse the
+    // document timestamp for a reproducible import; editors use Id::generate().
     fn fresh(&mut self) -> Id {
         loop {
             let mut hash = Sha256::new();
@@ -110,8 +112,9 @@ impl ImportedIds {
                 .find(|id| !self.anchors.contains(id) && !self.used.contains(id)),
         };
         let id = candidate
-            .filter(|id| self.used.insert(*id))
+            .filter(|id| !self.used.contains(id))
             .unwrap_or_else(|| self.fresh());
+        self.used.insert(id);
         match b {
             Block::Known(b) => {
                 b.id = id;
@@ -183,8 +186,12 @@ fn assign_ids(blocks: &mut [Block], document: Id, saved: &[Id]) {
                 _ => [].iter(),
             };
             ids.assign(block, &mut pool);
-        } else if anchored && matches!(block, Block::Known(_)) {
-            ids.assign(block, &mut [].iter());
+        } else if matches!(block, Block::Known(_)) {
+            if anchored {
+                ids.assign(block, &mut [].iter())
+            } else {
+                ids.assign(block, &mut pool)
+            }
         } else {
             // Opaque siblings have no written anchor. Align them at the end of
             // the old slice, so inserting a comment before one keeps its ID.

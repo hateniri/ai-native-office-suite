@@ -91,7 +91,11 @@ pub(super) fn render(attrs: &Extra, skip: &[&str]) -> String {
             }
             ("anchor", Value::String(s)) if plain(s) => fields.push(format!("#{s}")),
             (k, Value::String(s))
-                if k != TYPED && plain(k) && !k.contains('=') && !s.contains('\n') =>
+                if k != TYPED
+                    && plain(k)
+                    && !k.contains('=')
+                    && !k.starts_with(['.', '#'])
+                    && !s.contains(['\n', '\r']) =>
             {
                 fields.push(format!(
                     "{k}={}",

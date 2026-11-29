@@ -182,7 +182,10 @@ pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
     .map_err(|(mut path, mut message)| {
         // Sheet selects its model by kind after buffering the object. Continue
         // tracking inside that serde boundary when a layout/table field failed.
-        if let Some(sheet) = value.pointer(&path)
+        if let Some(sheet) = path
+            .strip_prefix("/sheets/")
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|i| value["sheets"].get(i))
             && let Some(detail) = match sheet["kind"].as_str() {
                 Some("layout") => typed_at::<crate::LayoutSheet>(sheet).err(),
                 Some("table") => typed_at::<crate::TableSheet>(sheet).err(),

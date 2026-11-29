@@ -671,6 +671,8 @@ fn typed_model_attributes_survive_pandoc_string_attributes() {
         json!({"a":1,"nested":[null, false, "引用 \""]}),
     );
     p.attrs.insert("x-office:attrs".into(), json!("独自"));
+    p.attrs.insert("#reserved".into(), json!("文字列"));
+    p.attrs.insert(".reserved".into(), json!("先頭に点"));
     let expected = p.attrs.clone();
     let after = round_trip(&canonical(&doc));
     assert_eq!(known(&doc_blocks(&after)[0]).attrs, expected);
@@ -727,13 +729,21 @@ fn ambiguous_embed_and_unknown_marks_do_not_lose_data() {
 
 #[test]
 fn nested_markdown_combinations_are_byte_stable() {
+    fn contains(blocks: &[Block], kind: BlockKind) -> bool {
+        blocks
+            .iter()
+            .any(|b| matches!(b, Block::Known(k) if k.kind == kind) || contains(b.children(), kind))
+    }
     let contents = [
-        "- 一\n+ 二",
-        "::: callout kind=note\n<div>注</div>\n:::",
-        "本文\n{.内側}",
-        "~~~text\n{.literal}\n:::\n~~~",
+        ("- 一\n+ 二", BlockKind::List),
+        (
+            "::: callout kind=note\n<div>注</div>\n:::",
+            BlockKind::Callout,
+        ),
+        ("本文\n{.内側}", BlockKind::Paragraph),
+        ("~~~text\n{.literal}\n:::\n~~~", BlockKind::Code),
     ];
-    for body in contents {
+    for (body, kind) in contents {
         for prefixes in [
             ("", ""),
             ("> ", "> "),
@@ -752,6 +762,7 @@ fn nested_markdown_combinations_are_byte_stable() {
                 known(doc_blocks(&doc).last().unwrap()).kind,
                 BlockKind::Heading
             );
+            assert!(contains(doc_blocks(&doc), kind), "{nested}");
             assert!(validate(&doc).is_empty());
         }
     }
@@ -860,4 +871,121 @@ fn semantic_targets_track_ids_and_cell_references_after_reordering() {
     };
     second.id = id;
     assert_eq!(validate(&d)[0].target, Some(IssueTarget::Block(id)));
+}
+
+#[test]
+fn zip_requires_a_manifest_with_each_file_listed_once() {
+    fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for &(name, data) in entries {
+            zip.start_file(name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+    let main = "sheet.jsheet";
+    let missing = archive(&[(main, INVOICE)]);
+    assert_eq!(load(&missing).unwrap_err().location, "manifest.json");
+    let member = json!({"path":main,"sha256":format!("{:x}",Sha256::digest(INVOICE))});
+    for (files, extra, expected) in [
+        (json!([]), false, main),
+        (json!([member]), true, "meta/note"),
+        (json!([member, member]), false, main),
+    ] {
+        let manifest =
+            bytes(&json!({"format":"jsheet","format_version":"1.0","main":main,"files": files}));
+        let mut entries = vec![("manifest.json", manifest.as_slice()), (main, INVOICE)];
+        if extra {
+            entries.push(("meta/note", b"note"));
+        }
+        assert_eq!(load(&archive(&entries)).unwrap_err().location, expected);
+    }
+    let duplicates = include_bytes!("data/duplicate-names.zip");
+    assert!(
+        load(duplicates)
+            .unwrap_err()
+            .message
+            .contains("duplicate ZIP member")
+    );
+}
+
+#[test]
+fn previous_major_and_future_minor_rewrite_to_current_in_all_formats() {
+    for fixture in [REPORT, INVOICE, PROPOSAL] {
+        for version in ["0.7", "1.7"] {
+            let input = std::str::from_utf8(fixture).unwrap().replacen(
+                "\"1.0\"",
+                &format!("\"{version}\""),
+                1,
+            );
+            let doc = load(input.as_bytes()).unwrap();
+            assert_eq!(doc.version().as_str(), version);
+            assert_eq!(
+                load(&canonical(&doc)).unwrap().version().as_str(),
+                office_core::CURRENT_VERSION
+            );
+        }
+    }
+}
+
+#[test]
+fn optional_empty_collections_and_extension_values_have_explicit_canonical_forms() {
+    let mut deck = json(PROPOSAL);
+    deck["layouts"] = json!([]);
+    deck["meta"]["tags"] = json!([]);
+    deck["slides"][0]["notes_blocks"] = json!([]);
+    deck["meta"]["x-items"] = json!([]);
+    let saved = json(&canonical(&round_trip(&bytes(&deck))));
+    assert!(saved.get("layouts").is_none());
+    assert!(saved["meta"].get("tags").is_none());
+    assert!(saved["slides"][0].get("notes_blocks").is_none());
+    assert_eq!(saved["meta"]["x-items"], json!([]));
+
+    let mut sheet = json(INVOICE);
+    sheet["named_ranges"] = json!([]);
+    sheet["sheets"][1]["merges"] = json!([]);
+    let saved = json(&canonical(&round_trip(&bytes(&sheet))));
+    assert!(saved.get("named_ranges").is_none());
+    assert!(saved["sheets"][1].get("merges").is_none());
+}
+
+#[test]
+fn unknown_json_decimal_spelling_is_preserved_in_the_digest() {
+    let mut v = json(PROPOSAL);
+    v["meta"]["x-measure"] = json!(80);
+    let integer = round_trip(&bytes(&v));
+    v["meta"]["x-measure"] = json!(80.0);
+    let decimal = round_trip(&bytes(&v));
+    assert!(
+        String::from_utf8(canonical(&decimal))
+            .unwrap()
+            .contains("\"x-measure\": 80.0")
+    );
+    assert_ne!(
+        content_hash(&integer).unwrap(),
+        content_hash(&decimal).unwrap()
+    );
+}
+
+#[test]
+fn directive_boundaries_respect_literal_markdown_contexts() {
+    let input = jmd("::: callout kind=note\n~~~\n:::\n~~~\n\n<!--\n:::\n-->\n:::\n\n次の段落");
+    let doc = round_trip(input.as_bytes());
+    assert_eq!(doc_blocks(&doc).len(), 2);
+    let children = doc_blocks(&doc)[0].children();
+    assert_eq!(known(&children[0]).kind, BlockKind::Code);
+    assert!(matches!(&children[1], Block::Unknown {raw} if raw["markdown"] == "<!--\n:::\n-->"));
+
+    let opaque = "::: plugin.note\n<!-- plugin-owned syntax\n:::";
+    let doc = round_trip(jmd(&format!("{opaque}\n\n# 次\n")).as_bytes());
+    assert!(matches!(&doc_blocks(&doc)[0], Block::Unknown {raw} if raw["markdown"] == opaque));
+    assert_eq!(known(&doc_blocks(&doc)[1]).kind, BlockKind::Heading);
+}
+
+#[test]
+fn front_matter_large_integers_are_written_as_exact_scalars() {
+    let line = format!("x-count: {}", u128::MAX);
+    let input = jmd("本文").replace("writing_mode: horizontal", &line);
+    let saved = String::from_utf8(canonical(&round_trip(input.as_bytes()))).unwrap();
+    assert!(saved.lines().any(|l| l == line));
 }

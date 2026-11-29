@@ -85,8 +85,17 @@ impl FromStr for Version {
         if !valid_number(major) || !valid_number(minor) {
             return Err("expected nonnegative major.minor");
         }
-        if !matches!(major, "0" | "1") {
-            return Err("unsupported major version (supported: 0 and 1)");
+        let current: u64 = CURRENT_VERSION
+            .split_once('.')
+            .expect("major.minor")
+            .0
+            .parse()
+            .expect("valid major");
+        if !major
+            .parse::<u64>()
+            .is_ok_and(|v| v == current || current.checked_sub(1) == Some(v))
+        {
+            return Err("unsupported major version (expected current or previous major)");
         }
         Ok(Self(s.to_owned()))
     }

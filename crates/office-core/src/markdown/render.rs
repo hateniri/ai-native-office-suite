@@ -226,7 +226,7 @@ fn escape(s: &str) -> String {
     out
 }
 fn literal_text(text: &str, line_start: bool, line_end: bool) -> String {
-    let escaped = escape(text);
+    let escaped = escape(&text.replace("\r\n", "\n"));
     let leading = if line_start {
         escaped.len() - escaped.trim_start_matches(' ').len()
     } else {

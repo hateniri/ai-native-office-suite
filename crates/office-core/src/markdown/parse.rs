@@ -106,32 +106,40 @@ pub(super) fn body(text: &str) -> Vec<Block> {
     options.parse.escaped_char_spans = true;
     let arena = Arena::new();
     let initial = parse_document(&arena, text, &options);
-    let mut literal = vec![false; lines.len()];
-    let mut html = vec![None; lines.len()];
+    #[derive(Clone, Copy, PartialEq)]
+    enum Region {
+        Text,
+        Code,
+        Html(usize),
+        HtmlUntilBlank(usize),
+    }
+    let mut regions = vec![Region::Text; lines.len()];
     for node in initial.descendants() {
         let data = node.data.borrow();
         let p = data.sourcepos;
         let range = p.start.line.saturating_sub(1)..p.end.line.min(lines.len());
-        match &data.value {
-            NodeValue::CodeBlock(_) | NodeValue::Code(_) => literal[range].fill(true),
-            NodeValue::HtmlBlock(h) if h.block_type >= 6 => html[range].fill(Some(p.start.line)),
-            NodeValue::HtmlBlock(_) => literal[range].fill(true),
-            _ => {}
-        }
+        let region = match &data.value {
+            NodeValue::CodeBlock(_) | NodeValue::Code(_) => Region::Code,
+            NodeValue::HtmlBlock(h) if h.block_type >= 6 => Region::HtmlUntilBlank(p.start.line),
+            NodeValue::HtmlBlock(_) => Region::Html(p.start.line),
+            _ => continue,
+        };
+        regions[range].fill(region);
     }
     let mut markers = BTreeMap::new();
     let mut masked = String::new();
     let mut original_lines = Vec::new();
     let mut opaque_depth: usize = 0;
     let mut directive_depth: usize = 0;
-    let mut interrupted_html = None;
+    let mut interrupted_html = Region::Text;
     for (i, line) in lines.iter().enumerate() {
         let (prefix, content) = line.split_at(content_start(line));
         let mark = marker(content);
-        let inside_html = html[i].is_some() && html[i] != interrupted_html;
+        let region = regions[i];
+        let inside_html = matches!(region, Region::HtmlUntilBlank(_)) && region != interrupted_html;
         let closes_directive = matches!(mark, Some(Marker::Close)) && directive_depth > 0;
         if opaque_depth > 0 {
-            if !literal[i] {
+            if region != Region::Code {
                 match mark {
                     Some(Marker::Open(..)) => opaque_depth += 1,
                     Some(Marker::Close) => opaque_depth -= 1,
@@ -144,9 +152,10 @@ pub(super) fn body(text: &str) -> Vec<Block> {
             if opaque_depth == 0 {
                 markers.insert(i, Marker::Close);
                 directive_depth -= 1;
-                interrupted_html = html[i];
+                interrupted_html = region;
             }
-        } else if !literal[i]
+        } else if (matches!(region, Region::Text | Region::HtmlUntilBlank(_))
+            || region == interrupted_html)
             && (!inside_html || closes_directive)
             && let Some(mark) = mark
         {
@@ -155,7 +164,7 @@ pub(super) fn body(text: &str) -> Vec<Block> {
                 masked.push_str(prefix);
                 masked.push('\n');
                 original_lines.push(i + 1);
-                interrupted_html = html[i];
+                interrupted_html = region;
             }
             match &mark {
                 Marker::Open(name, attrs) => {
