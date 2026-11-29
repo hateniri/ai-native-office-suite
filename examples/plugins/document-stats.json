@@ -1,0 +1,34 @@
+{
+  "plugin_id": "document_stats",
+  "version": "1.0.0",
+  "tools": [
+    {
+      "name": "plugin.document_stats.count_blocks",
+      "description": ".jmd 文書の子ブロックを含む総ブロック数を返します。",
+      "implementation": "document_block_count",
+      "read_only": true,
+      "destructive": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1 },
+          "document_id": { "type": "string", "minLength": 1 }
+        },
+        "oneOf": [{ "required": ["path"] }, { "required": ["document_id"] }],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": { "const": true },
+          "document_id": { "type": "string" },
+          "revision": { "type": "integer", "minimum": 1 },
+          "content_hash": { "type": "string" },
+          "block_count": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["ok", "document_id", "revision", "content_hash", "block_count"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
