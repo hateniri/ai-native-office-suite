@@ -132,6 +132,9 @@ fn block(item: &Block, alternate: bool) -> Result<String, SaveError> {
             return Ok(format!("::: {ty}{fields}\n{}\n:::", blocks(&b.children)?));
         }
         Embed => {
+            if b.attrs.contains_key("sheet") && b.attrs.contains_key("source") {
+                return Err(SaveError("embed has both sheet and source".into()));
+            }
             let mut attrs = b.attrs.clone();
             if let Some(source) = attrs.remove("source") {
                 attrs.insert("sheet".into(), source);
@@ -207,7 +210,14 @@ fn fence(text: &str, c: char, min: usize) -> String {
 }
 fn escape(s: &str) -> String {
     let mut out = String::new();
-    for c in s.chars() {
+    for (i, c) in s.char_indices() {
+        if c == '.'
+            && s.as_bytes()[..i].last().is_some_and(u8::is_ascii_digit)
+            && s.as_bytes().get(i + 1).is_some_and(u8::is_ascii_digit)
+        {
+            out.push(c);
+            continue;
+        }
         if "\\\x60*_~[]!<>|&{}#-+.):=".contains(c) {
             out.push('\\')
         }
@@ -215,6 +225,30 @@ fn escape(s: &str) -> String {
     }
     out
 }
+fn literal_text(text: &str, line_start: bool, line_end: bool) -> String {
+    let escaped = escape(text);
+    let leading = if line_start {
+        escaped.len() - escaped.trim_start_matches(' ').len()
+    } else {
+        0
+    };
+    let trailing = if line_end {
+        escaped.trim_end_matches(' ').len()
+    } else {
+        escaped.len()
+    };
+    let mut output = String::new();
+    for (i, c) in escaped.char_indices() {
+        match c {
+            ' ' if i < leading || i >= trailing => output.push_str("&#32;"),
+            '\n' => output.push_str("&#10;"),
+            '\t' => output.push_str("&#9;"),
+            _ => output.push(c),
+        }
+    }
+    output
+}
+
 fn destination(url: &str, title: &str) -> String {
     let url = url
         .replace('\\', "\\\\")
@@ -249,7 +283,7 @@ fn mark(name: &str, closing: bool) -> &str {
 fn inlines(items: &[Inline]) -> Result<String, SaveError> {
     let mut out = String::new();
     let mut open: Vec<&str> = Vec::new();
-    for i in items {
+    for (index, i) in items.iter().enumerate() {
         let marks: Vec<_> = match &i.kind {
             InlineKind::Known(InlineValue::Text { marks, .. }) => {
                 marks.iter().map(String::as_str).collect()
@@ -263,6 +297,14 @@ fn inlines(items: &[Inline]) -> Result<String, SaveError> {
                 .filter_map(Value::as_str)
                 .collect(),
         };
+        if let Some(name) = marks
+            .iter()
+            .find(|name| **name != "code" && mark(name, false).is_empty())
+        {
+            return Err(SaveError(format!(
+                "no JMD representation for inline mark {name}"
+            )));
+        }
         let styled: Vec<_> = marks
             .iter()
             .copied()
@@ -296,7 +338,16 @@ fn inlines(items: &[Inline]) -> Result<String, SaveError> {
                     };
                     out.push_str(&format!("{f}{pad}{text}{pad}{f}"))
                 }
-                InlineValue::Text { text, .. } => out.push_str(&escape(text)),
+                InlineValue::Text { text, .. } => {
+                    let line_end = items.get(index + 1).is_none_or(|next| {
+                        matches!(next.kind, InlineKind::Known(InlineValue::Break))
+                    });
+                    out.push_str(&literal_text(
+                        text,
+                        out.is_empty() || out.ends_with('\n'),
+                        line_end,
+                    ));
+                }
                 InlineValue::Ruby { base, ruby } => out.push_str(&format!("{{{base}|{ruby}}}")),
                 InlineValue::Field { name } => out.push_str(&format!("{{{{field:{name}}}}}")),
                 InlineValue::Ref { target, kind } => {

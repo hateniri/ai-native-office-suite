@@ -63,76 +63,143 @@ struct Piece {
     part: Part,
 }
 
+fn list_prefix(line: &str) -> Option<usize> {
+    let trimmed = line.trim_start_matches([' ', '\t']);
+    let marker = if trimmed.starts_with(['-', '+', '*']) {
+        1
+    } else {
+        let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        if !(1..=9).contains(&digits) || !trimmed[digits..].starts_with(['.', ')']) {
+            return None;
+        }
+        digits + 1
+    };
+    trimmed[marker..]
+        .starts_with([' ', '\t'])
+        .then(|| line.len() - trimmed.len() + marker + 1)
+}
+
+// Keep the container prefix in the masked source. Comrak then places the
+// marker in its real parent, even in a list nested inside a block quote.
+fn content_start(mut line: &str) -> usize {
+    let len = line.len();
+    loop {
+        line = line.trim_start_matches([' ', '\t']);
+        if let Some(rest) = line.strip_prefix('>') {
+            line = rest;
+        } else if let Some(prefix) = list_prefix(line) {
+            line = &line[prefix..];
+        } else {
+            return len - line.len();
+        }
+    }
+}
+
 pub(super) fn body(text: &str) -> Vec<Block> {
     let lines: Vec<_> = text.lines().collect();
     let mut options = Options::default();
     options.extension.table = true;
     options.extension.footnotes = true;
     options.extension.strikethrough = true;
+    options.extension.cjk_friendly_emphasis = true;
     options.parse.leave_footnote_definitions = true;
     options.parse.escaped_char_spans = true;
-    let mut markers = BTreeMap::new();
-    // Let CommonMark identify literal contexts before interpreting custom syntax.
     let arena = Arena::new();
     let initial = parse_document(&arena, text, &options);
-    let mut protected = vec![false; lines.len()];
-    let mut code_lines = vec![false; lines.len()];
+    let mut literal = vec![false; lines.len()];
+    let mut html = vec![None; lines.len()];
     for node in initial.descendants() {
         let data = node.data.borrow();
-        if matches!(
-            data.value,
-            NodeValue::CodeBlock(_) | NodeValue::HtmlBlock(_) | NodeValue::Code(_)
-        ) {
-            let p = data.sourcepos;
-            let range = p.start.line.saturating_sub(1)..p.end.line.min(lines.len());
-            protected[range.clone()].fill(true);
-            if !matches!(data.value, NodeValue::HtmlBlock(_)) {
-                code_lines[range].fill(true)
-            }
+        let p = data.sourcepos;
+        let range = p.start.line.saturating_sub(1)..p.end.line.min(lines.len());
+        match &data.value {
+            NodeValue::CodeBlock(_) | NodeValue::Code(_) => literal[range].fill(true),
+            NodeValue::HtmlBlock(h) if h.block_type >= 6 => html[range].fill(Some(p.start.line)),
+            NodeValue::HtmlBlock(_) => literal[range].fill(true),
+            _ => {}
         }
     }
+    let mut markers = BTreeMap::new();
     let mut masked = String::new();
-    let mut opaque_depth = 0;
+    let mut original_lines = Vec::new();
+    let mut opaque_depth: usize = 0;
+    let mut directive_depth: usize = 0;
+    let mut interrupted_html = None;
     for (i, line) in lines.iter().enumerate() {
-        let mark = marker(line);
+        let (prefix, content) = line.split_at(content_start(line));
+        let mark = marker(content);
+        let inside_html = html[i].is_some() && html[i] != interrupted_html;
+        let closes_directive = matches!(mark, Some(Marker::Close)) && directive_depth > 0;
         if opaque_depth > 0 {
-            // A plugin's payload need not be Markdown. Do not let an interior HTML
-            // block consume its closing delimiter or the following document.
-            if !code_lines[i] {
+            if !literal[i] {
                 match mark {
                     Some(Marker::Open(..)) => opaque_depth += 1,
                     Some(Marker::Close) => opaque_depth -= 1,
                     _ => {}
                 }
             }
+            masked.push_str(prefix);
+            // Keep a quoted or indented opaque region in its container.
+            masked.push_str("<!-- office-markdown-marker -->");
             if opaque_depth == 0 {
                 markers.insert(i, Marker::Close);
-                masked.push_str("<!-- office-markdown-marker -->")
+                directive_depth -= 1;
+                interrupted_html = html[i];
             }
-        } else if !protected[i]
+        } else if !literal[i]
+            && (!inside_html || closes_directive)
             && let Some(mark) = mark
         {
-            if let Marker::Open(name, attrs) = &mark
-                && (attrs.is_none() || !matches!(name.as_str(), "callout" | "columns" | "quote"))
-            {
-                opaque_depth = 1
+            if inside_html {
+                // CommonMark HTML types 6 and 7 need a blank line to end.
+                masked.push_str(prefix);
+                masked.push('\n');
+                original_lines.push(i + 1);
+                interrupted_html = html[i];
+            }
+            match &mark {
+                Marker::Open(name, attrs) => {
+                    directive_depth += 1;
+                    if attrs.is_none() || !matches!(name.as_str(), "callout" | "columns" | "quote")
+                    {
+                        opaque_depth = 1;
+                    }
+                }
+                Marker::Close => directive_depth = directive_depth.saturating_sub(1),
+                Marker::Attrs(_) => {}
             }
             markers.insert(i, mark);
+            masked.push_str(prefix);
             masked.push_str("<!-- office-markdown-marker -->");
         } else {
-            masked.push_str(line)
+            masked.push_str(line);
         }
         masked.push('\n');
+        original_lines.push(i + 1);
     }
     let arena = Arena::new();
     let root = parse_document(&arena, &masked, &options);
+    for node in root.descendants() {
+        let pos = &mut node.data.borrow_mut().sourcepos;
+        for line in [&mut pos.start.line, &mut pos.end.line] {
+            if *line > 0 {
+                *line = original_lines
+                    .get(*line - 1)
+                    .copied()
+                    .unwrap_or(lines.len());
+            }
+        }
+    }
+    children(root, &lines, &markers)
+}
+
+fn children(parent: Node<'_>, lines: &[&str], markers: &BTreeMap<usize, Marker>) -> Vec<Block> {
+    let document = matches!(parent.data.borrow().value, NodeValue::Document);
     let mut pieces = Vec::new();
     let mut used = 0;
-    for node in root.children() {
+    for node in parent.children() {
         let p = node.data.borrow().sourcepos;
         let start = p.start.line.saturating_sub(1).min(lines.len());
-        // Comrak may end a list container at the start of its final paragraph.
-        // Its child spans still cover that paragraph in full.
         let end = node
             .descendants()
             .map(|n| n.data.borrow().sourcepos.end.line)
@@ -140,19 +207,24 @@ pub(super) fn body(text: &str) -> Vec<Block> {
             .unwrap_or(p.end.line)
             .min(lines.len())
             .max(start);
-        // Link reference definitions and other invisible source are not AST children.
-        if used < start {
-            add_gap(&mut pieces, &lines, used, start)
+        // Keep invisible document-wide reference definitions in their source position.
+        if document && used < start {
+            add_gap(&mut pieces, lines, used, start)
         }
-        let part = match markers.remove(&start) {
-            Some(m) => Part::Mark(m),
-            None => Part::Block(block(node, &lines)),
+        let mark = matches!(&node.data.borrow().value, NodeValue::HtmlBlock(_))
+            .then(|| markers.get(&start))
+            .flatten();
+        let part = match mark {
+            Some(m) => Part::Mark(m.clone()),
+            None => Part::Block(block(node, lines, markers)),
         };
         pieces.push(Piece { start, end, part });
         used = used.max(end);
     }
-    add_gap(&mut pieces, &lines, used, lines.len());
-    fold(pieces, &lines)
+    if document {
+        add_gap(&mut pieces, lines, used, lines.len())
+    }
+    fold(pieces, lines, parent)
 }
 
 fn add_gap(pieces: &mut Vec<Piece>, lines: &[&str], mut start: usize, mut end: usize) {
@@ -178,7 +250,42 @@ struct Frame {
     blocks: Vec<Block>,
 }
 
-fn fold(pieces: Vec<Piece>, lines: &[&str]) -> Vec<Block> {
+// Store opaque Markdown relative to its container, so rendering adds the
+// quote/list indentation exactly once. All AST positions still refer to the document.
+fn fragment(parent: Node<'_>, lines: &[&str], start: usize, end: usize) -> String {
+    let ancestors: Vec<_> = parent.ancestors().collect();
+    lines[start..end]
+        .iter()
+        .enumerate()
+        .map(|(i, &original)| {
+            let mut line = original;
+            for ancestor in ancestors.iter().rev() {
+                let data = ancestor.data.borrow();
+                match &data.value {
+                    NodeValue::BlockQuote => {
+                        if let Some(rest) = line.trim_start().strip_prefix('>') {
+                            line = rest.strip_prefix(' ').unwrap_or(rest);
+                        }
+                    }
+                    NodeValue::Item(item) => {
+                        let prefix = if start + i + 1 == data.sourcepos.start.line {
+                            list_prefix(line).unwrap_or(0)
+                        } else {
+                            (line.len() - line.trim_start_matches(' ').len())
+                                .min(item.padding + item.marker_offset)
+                        };
+                        line = &line[prefix..];
+                    }
+                    _ => {}
+                }
+            }
+            line
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn fold(pieces: Vec<Piece>, lines: &[&str], parent: Node<'_>) -> Vec<Block> {
     let mut root = Vec::new();
     let mut stack: Vec<Frame> = Vec::new();
     for piece in pieces {
@@ -206,7 +313,7 @@ fn fold(pieces: Vec<Piece>, lines: &[&str]) -> Vec<Block> {
                     b.children = f.blocks;
                     Block::Known(b)
                 } else {
-                    opaque(&f.name, &lines[f.start..piece.end].join("\n"))
+                    opaque(&f.name, &fragment(parent, lines, f.start, piece.end))
                 };
                 stack
                     .last_mut()
@@ -218,14 +325,32 @@ fn fold(pieces: Vec<Piece>, lines: &[&str]) -> Vec<Block> {
                 Some(Block::Known(b)) => b.attrs.extend(attrs),
                 _ => blocks.push(opaque(
                     "markdown.raw",
-                    &lines[piece.start..piece.end].join("\n"),
+                    &fragment(parent, lines, piece.start, piece.end),
                 )),
             },
-            Part::Mark(Marker::Close) => blocks.push(opaque("markdown.raw", lines[piece.start])),
+            Part::Mark(Marker::Close) => blocks.push(opaque(
+                "markdown.raw",
+                &fragment(parent, lines, piece.start, piece.end),
+            )),
         }
     }
     if let Some(unclosed) = stack.first() {
-        root.push(opaque(&unclosed.name, &lines[unclosed.start..].join("\n")))
+        root.push(opaque(
+            &unclosed.name,
+            &fragment(
+                parent,
+                lines,
+                unclosed.start,
+                parent
+                    .data
+                    .borrow()
+                    .sourcepos
+                    .end
+                    .line
+                    .max(unclosed.start)
+                    .min(lines.len()),
+            ),
+        ))
     }
     root
 }
@@ -246,7 +371,7 @@ fn source(node: Node<'_>, lines: &[&str]) -> String {
     body.join("\n")
 }
 
-fn block(node: Node<'_>, lines: &[&str]) -> Block {
+fn block(node: Node<'_>, lines: &[&str], markers: &BTreeMap<usize, Marker>) -> Block {
     let data = node.data.borrow();
     let mut b = match &data.value {
         NodeValue::Heading(h) => {
@@ -262,6 +387,9 @@ fn block(node: Node<'_>, lines: &[&str]) -> Block {
                 && !s.contains('\n')
                 && let Some(mut fields) = attrs::parse(s)
             {
+                if fields.contains_key("sheet") && fields.contains_key("source") {
+                    return opaque("markdown.raw", &raw);
+                }
                 if let Some(sheet) = fields.remove("sheet") {
                     fields.insert("source".into(), sheet);
                 }
@@ -329,52 +457,9 @@ fn block(node: Node<'_>, lines: &[&str]) -> Block {
     ) {
         b.content = inlines(node, lines, &[]);
     } else {
-        b.children = nested_body(node, lines)
-            .unwrap_or_else(|| node.children().map(|n| block(n, lines)).collect());
+        b.children = children(node, lines, markers);
     }
     Block::Known(b)
-}
-
-// Reapply the extension pass inside CommonMark containers. Ordinary nested
-// Markdown keeps the original AST, including document-wide link resolution.
-fn nested_body(node: Node<'_>, lines: &[&str]) -> Option<Vec<Block>> {
-    let raw = source(node, lines);
-    if !raw.contains(":::") && !raw.contains('{') {
-        return None;
-    }
-    let data = node.data.borrow();
-    let mut inner = Vec::new();
-    match &data.value {
-        NodeValue::BlockQuote => {
-            for line in raw.lines() {
-                let quoted = line.trim_start_matches(' ').strip_prefix('>');
-                inner.push(
-                    quoted
-                        .map(|s| s.strip_prefix(' ').unwrap_or(s))
-                        .unwrap_or(line),
-                );
-            }
-        }
-        NodeValue::Item(list) => {
-            let mut lines = raw.lines();
-            let first = lines.next()?.trim_start();
-            let prefix = if list.list_type == ListType::Ordered {
-                first.find(['.', ')'])? + 1
-            } else {
-                1
-            };
-            inner.push(first.get(prefix..)?.trim_start());
-            for line in lines {
-                let spaces = line.len() - line.trim_start_matches(' ').len();
-                inner.push(&line[spaces.min(list.padding + list.marker_offset)..]);
-            }
-        }
-        _ => return None,
-    }
-    inner
-        .iter()
-        .any(|line| marker(line).is_some())
-        .then(|| body(&inner.join("\n")))
 }
 
 fn inlines(parent: Node<'_>, lines: &[&str], marks: &[String]) -> Vec<Inline> {

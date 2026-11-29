@@ -1,6 +1,10 @@
 use crate::Extra;
 use serde_json::{Value, json};
 
+// Pandoc key=value attributes are strings. Store typed model values in one
+// namespaced, quoted JSON object so old key=3 inputs remain strings.
+const TYPED: &str = "x-office:attrs";
+
 /// A quoted value may contain spaces and backslash-escaped quotes.
 pub(super) fn parse(input: &str) -> Option<Extra> {
     let mut result = Extra::new();
@@ -29,6 +33,7 @@ pub(super) fn parse(input: &str) -> Option<Extra> {
         words.push(token)
     }
     let mut classes = Vec::new();
+    let mut typed = Extra::new();
     for word in words {
         if let Some(s) = word.strip_prefix('.').filter(|s| !s.is_empty()) {
             classes.push(s.to_owned());
@@ -39,42 +44,70 @@ pub(super) fn parse(input: &str) -> Option<Extra> {
             if k.is_empty() {
                 return None;
             }
-            result.insert(k.into(), json!(v));
+            if k == TYPED
+                && let Ok(Value::Object(values)) = serde_json::from_str(v)
+            {
+                typed = values;
+            } else {
+                result.insert(k.into(), json!(v));
+            }
         }
     }
     if !classes.is_empty() {
         result.insert("classes".into(), json!(classes));
     }
+    result.extend(typed);
     Some(result)
+}
+
+fn plain(s: &str) -> bool {
+    !s.is_empty()
+        && !s
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\' | '{' | '}'))
+}
+
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 pub(super) fn render(attrs: &Extra, skip: &[&str]) -> String {
     let mut fields = Vec::new();
+    let mut typed = Extra::new();
     for (key, value) in attrs {
         if skip.contains(&key.as_str()) {
             continue;
         }
         match (key.as_str(), value) {
-            ("classes", Value::Array(classes)) => fields.extend(
-                classes
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(|s| format!(".{s}")),
-            ),
-            ("anchor", Value::String(s)) => fields.push(format!("#{s}")),
-            (_, Value::String(s)) => {
-                let value = if s.is_empty()
-                    || s.chars()
-                        .any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'))
-                {
-                    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
-                } else {
-                    s.clone()
-                };
-                fields.push(format!("{key}={value}"));
+            ("classes", Value::Array(classes))
+                if !classes.is_empty() && classes.iter().all(|v| v.as_str().is_some_and(plain)) =>
+            {
+                fields.extend(
+                    classes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| format!(".{s}")),
+                )
             }
-            _ => fields.push(format!("{key}={value}")),
+            ("anchor", Value::String(s)) if plain(s) => fields.push(format!("#{s}")),
+            (k, Value::String(s))
+                if k != TYPED && plain(k) && !k.contains('=') && !s.contains('\n') =>
+            {
+                fields.push(format!(
+                    "{k}={}",
+                    if plain(s) { s.clone() } else { quoted(s) }
+                ));
+            }
+            _ => {
+                typed.insert(key.clone(), value.clone());
+            }
         }
+    }
+    if !typed.is_empty() {
+        fields.push(format!(
+            "{TYPED}={}",
+            quoted(&Value::Object(typed).to_string())
+        ));
     }
     fields.join(" ")
 }

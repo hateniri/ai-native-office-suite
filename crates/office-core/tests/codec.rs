@@ -628,3 +628,131 @@ fn adjacent_nested_lists_remain_separate() {
         );
     }
 }
+
+#[test]
+fn directive_html_ends_at_the_closer() {
+    for html in ["<div>注意</div>", "<section>\n中身\n</section>"] {
+        let doc =
+            round_trip(jmd(&format!("::: callout kind=note\n{html}\n:::\n\n次の段落")).as_bytes());
+        let blocks = doc_blocks(&doc);
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(known(&blocks[0]).kind, BlockKind::Callout);
+        assert!(
+            matches!(&blocks[0].children()[0], Block::Unknown { raw } if raw["markdown"] == html)
+        );
+        assert_eq!(known(&blocks[1]).kind, BlockKind::Paragraph);
+    }
+}
+
+#[test]
+fn nested_extensions_keep_document_wide_link_resolution() {
+    let d = round_trip(jmd("- 外\n  - 内\n    {.x}\n\n> [資料][guide]\n> {.box}\n\n[guide]: https://example.invalid/guide \"資料集\"").as_bytes());
+    let roots = doc_blocks(&d);
+    let inner = &roots[0].children()[0].children()[1].children()[0].children()[0];
+    assert_eq!(known(inner).attrs["classes"], json!(["x"]));
+    let link = known(&roots[1].children()[0]);
+    assert_eq!(link.attrs["classes"], json!(["box"]));
+    assert!(
+        matches!(&link.content[0].kind, InlineKind::Known(InlineValue::Link {href, ..}) if href == "https://example.invalid/guide")
+    );
+    assert_eq!(link.content[0].extra["title"], "資料集");
+}
+
+#[test]
+fn typed_model_attributes_survive_pandoc_string_attributes() {
+    let mut doc = load(jmd("本文\n{countstr=3}").as_bytes()).unwrap();
+    let Document::Doc(d) = &mut doc else { panic!() };
+    let Block::Known(p) = &mut d.blocks[0] else {
+        panic!()
+    };
+    p.attrs.insert("count".into(), json!(3));
+    p.attrs.insert(
+        "x-color".into(),
+        json!({"a":1,"nested":[null, false, "引用 \""]}),
+    );
+    p.attrs.insert("x-office:attrs".into(), json!("独自"));
+    let expected = p.attrs.clone();
+    let after = round_trip(&canonical(&doc));
+    assert_eq!(known(&doc_blocks(&after)[0]).attrs, expected);
+}
+
+#[test]
+fn cjk_bold_punctuation_and_editor_whitespace_remain_text() {
+    let mut doc = load(jmd("**「重要」**です").as_bytes()).unwrap();
+    let bold = office_core::Inline::new(InlineValue::Text {
+        text: "「重要」".into(),
+        marks: vec!["bold".into()],
+    });
+    assert_eq!(known(&doc_blocks(&doc)[0]).content[0], bold);
+    let Document::Doc(d) = &mut doc else { panic!() };
+    let Block::Known(p) = &mut d.blocks[0] else {
+        panic!()
+    };
+    p.content = vec![
+        office_core::Inline::text("    字下げ\n\n二段落\t"),
+        bold,
+        office_core::Inline::text("です  "),
+    ];
+    let expected = p.content.clone();
+    let after = round_trip(&canonical(&doc));
+    assert_eq!(doc_blocks(&after).len(), 1);
+    assert_eq!(known(&doc_blocks(&after)[0]).content, expected);
+}
+
+#[test]
+fn ambiguous_embed_and_unknown_marks_do_not_lose_data() {
+    let raw = "{{embed:sheet=A source=X}}";
+    let mut doc = round_trip(jmd(&format!("{raw}\n\n2026.11.28")).as_bytes());
+    assert!(matches!(&doc_blocks(&doc)[0], Block::Unknown {raw: b} if b["markdown"] == raw));
+    assert!(
+        String::from_utf8(canonical(&doc))
+            .unwrap()
+            .contains("2026.11.28")
+    );
+    let Document::Doc(d) = &mut doc else { panic!() };
+    let Block::Known(p) = &mut d.blocks[1] else {
+        panic!()
+    };
+    p.content = vec![office_core::Inline::new(InlineValue::Text {
+        text: "本文".into(),
+        marks: vec!["plugin.keiri".into()],
+    })];
+    assert!(
+        save(&doc, SaveMode::SingleText)
+            .unwrap_err()
+            .0
+            .contains("plugin.keiri")
+    );
+}
+
+#[test]
+fn nested_markdown_combinations_are_byte_stable() {
+    let contents = [
+        "- 一\n+ 二",
+        "::: callout kind=note\n<div>注</div>\n:::",
+        "本文\n{.内側}",
+        "~~~text\n{.literal}\n:::\n~~~",
+    ];
+    for body in contents {
+        for prefixes in [
+            ("", ""),
+            ("> ", "> "),
+            ("- ", "  "),
+            ("> - ", ">   "),
+            ("- > ", "  > "),
+        ] {
+            let nested = body
+                .lines()
+                .enumerate()
+                .map(|(i, l)| format!("{}{l}", if i == 0 { prefixes.0 } else { prefixes.1 }))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let doc = round_trip(jmd(&format!("{nested}\n\n# 次")).as_bytes());
+            assert_eq!(
+                known(doc_blocks(&doc).last().unwrap()).kind,
+                BlockKind::Heading
+            );
+            assert!(validate(&doc).is_empty());
+        }
+    }
+}
