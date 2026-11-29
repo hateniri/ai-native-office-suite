@@ -150,46 +150,24 @@ fn edit_cells(book: &mut SheetFile, edits: &[FileEdit]) -> Result<bool, SaveErro
             "シート",
         )?;
         let next = edit.value.json()?;
-        let cell = match (sheet, &edit.target) {
-            (Sheet::Table(table), CellTarget::Table { row_id, column_id }) => {
-                let col = unique(table.columns.iter().filter(|c| c.id == *column_id), "列")?;
-                if !col.allows_scalar_edit() {
-                    return Err(SaveError(format!("列「{}」は読み取り専用です。", col.name)));
-                }
-                if !crate::validation::valid_cell(col, &next) {
-                    return Err(SaveError(format!(
-                        "列「{}」の型 {} に合う値を入力してください。",
-                        col.name, col.column_type
-                    )));
-                }
-                let row = unique(table.rows.iter_mut().filter(|r| r.id == *row_id), "行")?;
-                row.cells
-                    .entry(column_id.to_string())
-                    .or_insert(Value::Null)
-            }
-            (Sheet::Layout(layout), CellTarget::Layout { reference }) => {
-                &mut unique(
-                    layout
-                        .cells
-                        .iter_mut()
-                        .filter(|c| &c.reference == reference),
-                    "セル参照",
-                )?
-                .value
+        use crate::operations::{CellWrite, set_layout_cell, set_row_cells};
+        changed |= match (sheet, &edit.target) {
+            (Sheet::Table(t), CellTarget::Table { row_id, column_id }) => set_row_cells(
+                t,
+                *row_id,
+                crate::Extra::from_iter([(column_id.to_string(), next)]),
+                CellWrite::ExistingScalar,
+            ),
+            (Sheet::Layout(s), CellTarget::Layout { reference }) => {
+                set_layout_cell(s, reference, next, CellWrite::ExistingScalar)
             }
             _ => {
                 return Err(SaveError(
                     "対象のシートではこのセルを編集できません。".into(),
                 ));
             }
-        };
-        if cell.is_object() || cell.is_array() {
-            return Err(SaveError("構造化セルは読み取り専用です。".into()));
         }
-        if *cell != next {
-            *cell = next;
-            changed = true;
-        }
+        .map_err(|p| SaveError(p.message))?;
     }
     Ok(changed)
 }

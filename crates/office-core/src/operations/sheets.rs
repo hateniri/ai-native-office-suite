@@ -90,14 +90,14 @@ fn values(table: &TableSheet, input: Map<String, Value>) -> Result<Extra> {
     let mut cells = Extra::new();
     for (name, mut value) in input {
         let col = column(table, &name)?;
+        crate::normalize_value(&mut value, "/cells", &mut false)
+            .map_err(|e| Problem::invalid(&e.location, e.message))?;
         if !col.allows_scalar_edit() || !valid_cell(col, &value) {
             return Err(Problem::invalid(
                 "/cells",
                 format!("列「{name}」に適用できない値または計算列です。"),
             ));
         }
-        crate::normalize_value(&mut value, "/cells", &mut false)
-            .map_err(|e| Problem::invalid(&e.location, e.message))?;
         if cells.insert(col.id.to_string(), value).is_some() {
             return Err(Problem::invalid(
                 "/cells",
@@ -106,6 +106,79 @@ fn values(table: &TableSheet, input: Map<String, Value>) -> Result<Extra> {
         }
     }
     Ok(cells)
+}
+/// The Web text editor restricts writes to existing scalar values. Model
+/// clients can also supply validated rich cells and create layout positions.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CellWrite {
+    ExistingScalar,
+    Model,
+}
+
+pub(crate) fn set_row_cells(
+    table: &mut TableSheet,
+    id: Id,
+    input: Extra,
+    mode: CellWrite,
+) -> Result<bool> {
+    let cells = values(table, input)?;
+    let row = unique(
+        table.rows.iter_mut().filter(|r| r.id == id),
+        "/updates/row_id",
+        &id.to_string(),
+    )?;
+    let mut changed = false;
+    for (key, value) in cells {
+        let previous = row.cells.entry(key).or_insert(Value::Null);
+        changed |= assign(previous, value, mode)?;
+    }
+    Ok(changed)
+}
+
+fn assign(current: &mut Value, next: Value, mode: CellWrite) -> Result<bool> {
+    if mode == CellWrite::ExistingScalar && (current.is_array() || current.is_object()) {
+        return Err(Problem::invalid("/value", "構造化セルは読み取り専用です。"));
+    }
+    if *current == next {
+        return Ok(false);
+    }
+    *current = next;
+    Ok(true)
+}
+
+pub(crate) fn set_layout_cell(
+    sheet: &mut crate::LayoutSheet,
+    reference: &str,
+    mut next: Value,
+    mode: CellWrite,
+) -> Result<bool> {
+    if mode == CellWrite::Model {
+        let (col, row) = cell_address(reference)?;
+        if row > sheet.grid.rows || col > sheet.grid.columns {
+            return Err(Problem::invalid("/ref", "帳票のグリッド範囲外です。"));
+        }
+    }
+    crate::normalize_value(&mut next, "/value", &mut false)
+        .map_err(|e| Problem::invalid(&e.location, e.message))?;
+    let indices = sheet
+        .cells
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.reference.eq_ignore_ascii_case(reference).then_some(i));
+    match unique(indices, "/ref", reference) {
+        Ok(i) => assign(&mut sheet.cells[i].value, next, mode),
+        Err(p) if p.code == "not_found" && mode == CellWrite::Model => {
+            sheet.cells.push(Cell {
+                reference: reference.to_ascii_uppercase(),
+                value: next,
+                style: None,
+                format: None,
+                extra: Extra::new(),
+            });
+            Ok(true)
+        }
+        Err(p) => Err(p),
+    }
 }
 pub(super) fn apply(book: &mut SheetFile, change: Change) -> Result<(Value, Option<Value>)> {
     let name = match &change {
@@ -148,13 +221,7 @@ pub(super) fn apply(book: &mut SheetFile, change: Change) -> Result<(Value, Opti
                 if !seen.insert(update.row_id) {
                     return Err(Problem::invalid("/updates", "同じ行が重複しています。"));
                 }
-                let cells = values(t, update.cells)?;
-                let row = unique(
-                    t.rows.iter_mut().filter(|r| r.id == update.row_id),
-                    "/updates/row_id",
-                    &update.row_id.to_string(),
-                )?;
-                row.cells.extend(cells);
+                set_row_cells(t, update.row_id, update.cells, CellWrite::Model)?;
             }
             done(json!({"updated_count":seen.len()}))
         }
@@ -179,32 +246,10 @@ pub(super) fn apply(book: &mut SheetFile, change: Change) -> Result<(Value, Opti
         (
             Sheet::Layout(s),
             Change::SheetSetCell {
-                reference,
-                mut value,
-                ..
+                reference, value, ..
             },
         ) => {
-            let (col, row) = cell_address(&reference)?;
-            if row > s.grid.rows || col > s.grid.columns {
-                return Err(Problem::invalid("/ref", "帳票のグリッド範囲外です。"));
-            }
-            crate::normalize_value(&mut value, "/value", &mut false)
-                .map_err(|e| Problem::invalid(&e.location, e.message))?;
-            if let Some(cell) = s
-                .cells
-                .iter_mut()
-                .find(|c| c.reference.eq_ignore_ascii_case(&reference))
-            {
-                cell.value = value;
-            } else {
-                s.cells.push(Cell {
-                    reference: reference.to_ascii_uppercase(),
-                    value,
-                    style: None,
-                    format: None,
-                    extra: Extra::new(),
-                });
-            }
+            set_layout_cell(s, &reference, value, CellWrite::Model)?;
             done(json!({}))
         }
         _ => {

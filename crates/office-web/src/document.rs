@@ -3,11 +3,8 @@ use office_core::{Document, FileEdit, Format, content_hash, edit_file, load};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fmt,
-    fs::{self, File, OpenOptions},
-    io::{self, Write},
+    fmt, fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
 use view::Content;
 
@@ -145,51 +142,18 @@ impl Editor {
     }
 
     fn replace(&self, bytes: &[u8], original: &[u8]) -> Result<(), Error> {
-        // Concurrent saves, including other instances of this editor, take the
-        // lock and recheck the path after any earlier writer's atomic rename.
-        let guard = OpenOptions::new().read(true).write(true).open(&self.path)?;
-        guard.lock()?;
-        let permissions = guard.metadata()?.permissions();
-        if permissions.readonly() {
-            return Err(Error::new(403, "この文書は読み取り専用です。"));
+        use office_core::snapshot::{Error as StoreError, Snapshot};
+        let from_store = |e| match e {
+            StoreError::Conflict { .. } => Error::conflict(),
+            StoreError::ReadOnly => Error::new(403, e),
+            _ => Error::new(500, e),
+        };
+        let mut snapshot = Snapshot::open(&self.path, false).map_err(from_store)?;
+        if snapshot.bytes != original {
+            return Err(Error::conflict());
         }
-        let (temp, mut file) = self.temp_file()?;
-        let result = (|| {
-            file.write_all(bytes)?;
-            file.set_permissions(permissions)?;
-            file.sync_all()?;
-            drop(file);
-            if fs::read(&self.path)? != original {
-                return Err(Error::conflict());
-            }
-            fs::rename(&temp, &self.path)?;
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&temp);
-        }
-        result
-    }
-
-    fn temp_file(&self) -> io::Result<(PathBuf, File)> {
-        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        loop {
-            let n = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-            let path = self
-                .path
-                .with_file_name(format!(".office-web-{}-{n}.tmp", std::process::id()));
-            match options.open(&path) {
-                Ok(file) => return Ok((path, file)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
-            }
-        }
+        snapshot
+            .commit(Some(bytes), None, None, None)
+            .map_err(from_store)
     }
 }

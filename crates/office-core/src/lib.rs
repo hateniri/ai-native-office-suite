@@ -6,6 +6,7 @@ mod markdown;
 pub mod model;
 pub mod operations;
 mod package;
+pub mod snapshot;
 mod validation;
 
 pub use edit::{
