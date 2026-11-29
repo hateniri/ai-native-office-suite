@@ -186,10 +186,9 @@ def document_changes(binary, root):
         confirm = {**args, "confirmation_token": preview["confirmation_token"]}
         c.call("doc_delete_block", {**confirm, "block_id": orig[0]["id"]}, "confirmation_mismatch")
         c.call("doc_delete_block", {**confirm, "idempotency_key": "another"}, "confirmation_mismatch")
-        with client(binary, root) as other_session:
-            other_session.call("doc_delete_block", confirm, "confirmation_mismatch")
         assert p.read_bytes() == base
-        deleted = c.call("doc_delete_block", confirm)
+        with client(binary, root) as other_session:
+            deleted = other_session.call("doc_delete_block", confirm)
         check_save(p, deleted, 7)
         assert c.call("doc_get", a)["blocks"] == orig
         assert c.call("doc_delete_block", confirm) == deleted

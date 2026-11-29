@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 pub fn capabilities() -> Value {
     json!({"ok":true,"formats":["jmd","jsheet","jslide"],"tool_version":VERSION,
         "tools":TOOLS.keys().collect::<Vec<_>>(),"transport":"stdio",
-        "limits":{"default_limit":PAGE,"max_limit":MAX_PAGE,"max_batch":ops::MAX_BATCH,"max_doc_bytes":TEXT_LIMIT,"confirmation_seconds":600},
+        "limits":{"default_limit":PAGE,"max_limit":MAX_PAGE,"max_batch":ops::MAX_BATCH,"max_doc_bytes":TEXT_LIMIT,"confirmation_seconds":office_core::snapshot::CONFIRMATION_SECONDS},
         "features":{"workflow":false,"signing":false,"forms":false,"sheet_evaluation":false,"table_row_arithmetic":true}})
 }
 fn page<T>(mut items: Vec<T>, args: &Value, context: &str) -> Result<(Vec<T>, Value)> {

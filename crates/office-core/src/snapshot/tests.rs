@@ -14,18 +14,23 @@ fn workspace() -> (TempDir, PathBuf) {
 // Simulate termination after durable intent, on either side of the atomic rename.
 fn interrupted(path: &Path, published: bool) {
     let s = Snapshot::open(path, true).unwrap();
+    s.issue_confirmation("request", "confirmation", 1000)
+        .unwrap();
     let next = WEEKLY.replace("次週の作業", "来週の作業");
     let record = Pending {
         revision: 2,
         raw: digest(next.as_bytes()),
-        receipt: Some(Receipt {
-            actor: "owner".into(),
-            key: "once".into(),
-            fingerprint: "request".into(),
-            result: json!({"revision":2}),
-        }),
-        audit: Some(json!({"status":"applied","after_revision":2})),
-        trash: Some(json!({"index":1})),
+        record: OperationRecord {
+            receipt: Some(Receipt {
+                actor: "owner".into(),
+                key: "once".into(),
+                fingerprint: "request".into(),
+                result: json!({"revision":2}),
+            }),
+            audit: Some(json!({"status":"applied","after_revision":2})),
+            trash: Some(json!({"index":1})),
+            confirmed_request: Some("request".into()),
+        },
     };
     s.db.as_ref()
         .unwrap()
@@ -37,6 +42,41 @@ fn interrupted(path: &Path, published: bool) {
     if published {
         fs::write(path, next).unwrap();
     }
+}
+
+#[test]
+fn confirmation_survives_restart_and_expires_at_ten_minutes() {
+    let (_dir, path) = workspace();
+    let now = 1000;
+    let expires = now + 600_000;
+    let s = Snapshot::open(&path, true).unwrap();
+    assert_eq!(
+        s.issue_confirmation("actor/tool/args", "first", now)
+            .unwrap(),
+        ("first".into(), expires)
+    );
+    drop(s);
+    let s = Snapshot::open(&path, true).unwrap();
+    assert_eq!(
+        s.issue_confirmation("actor/tool/args", "unused", now + 500)
+            .unwrap(),
+        ("first".into(), expires)
+    );
+    assert!(
+        s.matches_confirmation("actor/tool/args", "first", expires - 1)
+            .unwrap()
+    );
+    assert!(!s.matches_confirmation("other", "first", now).unwrap());
+    assert!(
+        !s.matches_confirmation("actor/tool/args", "first", expires)
+            .unwrap()
+    );
+    assert_eq!(
+        s.issue_confirmation("actor/tool/args", "next", expires)
+            .unwrap()
+            .0,
+        "next"
+    );
 }
 
 fn counts(s: &Snapshot) -> (usize, usize, usize) {
@@ -54,6 +94,10 @@ fn interrupted_before_publication_discards_intent() {
     assert_eq!(s.revision, 1);
     assert_eq!(s.bytes, WEEKLY.as_bytes());
     assert_eq!(s.replay("owner", "once").unwrap(), None);
+    assert!(
+        s.matches_confirmation("request", "confirmation", 2000)
+            .unwrap()
+    );
     assert_eq!(counts(&s), (0, 0, 0));
 }
 
@@ -69,6 +113,10 @@ fn interrupted_after_publication_finishes_audit_and_receipt_once() {
             Some(("request".into(), json!({"revision":2})))
         );
         assert_eq!(counts(&s), (0, 1, 1));
+        assert!(
+            !s.matches_confirmation("request", "confirmation", 2000)
+                .unwrap()
+        );
     }
 }
 

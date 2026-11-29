@@ -153,7 +153,7 @@ impl Editor {
             return Err(Error::conflict());
         }
         snapshot
-            .commit(Some(bytes), None, None, None)
+            .commit(Some(bytes), Default::default())
             .map_err(from_store)
     }
 }

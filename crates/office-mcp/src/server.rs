@@ -1,49 +1,15 @@
 use crate::{read, registry::TOOLS, workspace::Workspace};
 use office_core::{
     operations::{self, Problem},
-    snapshot::{self, Receipt, Snapshot, digest},
+    snapshot::{self, OperationRecord, Receipt, Snapshot, digest},
 };
 use serde_json::{Map, Value, json};
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::Mutex,
-    time::{Duration, Instant, SystemTime},
-};
+use std::{path::Path, time::SystemTime};
 use uuid::Uuid;
 
-struct Challenge {
-    binding: String,
-    expires: Instant,
-}
-#[derive(Default)]
-struct Confirmations(HashMap<String, Challenge>);
-impl Confirmations {
-    fn issue(&mut self, binding: &str, now: Instant) -> String {
-        self.0.retain(|_, c| c.expires > now);
-        if let Some((k, _)) = self.0.iter().find(|(_, c)| c.binding == binding) {
-            return k.clone();
-        }
-        let token = Uuid::new_v4().to_string();
-        self.0.insert(
-            token.clone(),
-            Challenge {
-                binding: binding.into(),
-                expires: now + Duration::from_secs(600),
-            },
-        );
-        token
-    }
-    fn matches(&self, token: &str, binding: &str, now: Instant) -> bool {
-        self.0
-            .get(token)
-            .is_some_and(|c| c.expires > now && c.binding == binding)
-    }
-}
 pub struct Server {
     workspace: Workspace,
     actor: String,
-    tokens: Mutex<Confirmations>,
 }
 fn failure(code: &str, message: impl ToString, details: Value) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message.to_string(),
@@ -129,7 +95,6 @@ impl Server {
         Ok(Self {
             workspace,
             actor: actor()?,
-            tokens: Mutex::default(),
         })
     }
     pub fn call(&self, name: &str, args: Value) -> Value {
@@ -239,14 +204,13 @@ impl Server {
             return Ok(first);
         }
         let token = args["confirmation_token"].as_str();
+        let now = chrono::DateTime::<chrono::Utc>::from(SystemTime::now()).timestamp_millis();
         // The request fingerprint binds the caller, tool, document selector,
         // base revision, optional replay key, and all operation arguments.
         if let Some(token) = token
-            && !self
-                .tokens
-                .lock()
-                .unwrap()
-                .matches(token, &req.fingerprint, Instant::now())
+            && !s
+                .matches_confirmation(&req.fingerprint, token, now)
+                .map_err(store_error)?
         {
             return Err(failure(
                 "confirmation_mismatch",
@@ -270,11 +234,9 @@ impl Server {
             .map_err(|e| problem(Problem::invalid("/arguments", e)))?;
         let prepared = operations::prepare(&s.bytes, &s.document, change).map_err(problem)?;
         if destructive && token.is_none() {
-            let token = self
-                .tokens
-                .lock()
-                .unwrap()
-                .issue(&req.fingerprint, Instant::now());
+            let (token, expires) = s
+                .issue_confirmation(&req.fingerprint, &Uuid::new_v4().to_string(), now)
+                .map_err(store_error)?;
             let count = args["row_ids"].as_array().map_or(1, Vec::len);
             let summary = format!(
                 "{} の対象 {count} 件を削除し、復旧用の保管領域に残します。",
@@ -286,7 +248,7 @@ impl Server {
                 json!({"current_revision":s.revision}),
             );
             v.as_object_mut().unwrap().extend(json!({"status":"confirmation_required","document_id":s.document.id(),
-                "revision":s.revision,"content_hash":s.content_hash,"confirmation_token":token,"expires_in":600,
+                "revision":s.revision,"content_hash":s.content_hash,"confirmation_token":token,"expires_in":(expires - now + 999) / 1000,
                 "summary":summary,"diff":prepared.removed}).as_object().unwrap().clone());
             return Err(v);
         }
@@ -306,26 +268,16 @@ impl Server {
             fingerprint: req.fingerprint.clone(),
             result: result.clone(),
         });
-        s.commit(changed, Some(audit), receipt, prepared.removed)
-            .map_err(store_error)?;
-        if let Some(t) = token {
-            self.tokens.lock().unwrap().0.remove(t);
-        }
+        s.commit(
+            changed,
+            OperationRecord {
+                audit: Some(audit),
+                receipt,
+                trash: prepared.removed,
+                confirmed_request: token.map(|_| req.fingerprint.clone()),
+            },
+        )
+        .map_err(store_error)?;
         Ok(result)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn confirmation_is_bound_and_expires_at_ten_minutes() {
-        let mut c = Confirmations::default();
-        let now = Instant::now();
-        let token = c.issue("actor/tool/args", now);
-        assert_eq!(c.issue("actor/tool/args", now), token);
-        assert!(c.matches(&token, "actor/tool/args", now + Duration::from_secs(599)));
-        assert!(!c.matches(&token, "other", now));
-        assert!(!c.matches(&token, "actor/tool/args", now + Duration::from_secs(600)));
     }
 }

@@ -14,6 +14,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub const STATE_FILE: &str = ".office-state.sqlite3";
+pub const CONFIRMATION_SECONDS: i64 = 600;
 #[derive(Debug)]
 pub enum Error {
     Conflict { current_revision: u64 },
@@ -64,13 +65,19 @@ pub struct Receipt {
     pub fingerprint: String,
     pub result: Value,
 }
+#[derive(Default, Serialize, Deserialize)]
+pub struct OperationRecord {
+    pub audit: Option<Value>,
+    pub receipt: Option<Receipt>,
+    pub trash: Option<Value>,
+    pub confirmed_request: Option<String>,
+}
 #[derive(Serialize, Deserialize)]
 struct Pending {
     revision: u64,
     raw: String,
-    audit: Option<Value>,
-    receipt: Option<Receipt>,
-    trash: Option<Value>,
+    #[serde(flatten)]
+    record: OperationRecord,
 }
 
 #[cfg(unix)]
@@ -121,6 +128,7 @@ fn database(parent: &Path, track: bool) -> Result<Option<Connection>> {
         CREATE TABLE IF NOT EXISTS snapshots (file TEXT PRIMARY KEY, rev INTEGER NOT NULL, raw TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS pending (file TEXT PRIMARY KEY, entry TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS receipts (file TEXT, actor TEXT, key TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(file,actor,key));
+        CREATE TABLE IF NOT EXISTS confirmations (file TEXT NOT NULL, binding TEXT NOT NULL, token TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL, PRIMARY KEY(file,binding));
         CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, file TEXT NOT NULL, entry TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS trash (seq INTEGER PRIMARY KEY, file TEXT NOT NULL, revision INTEGER NOT NULL, removed TEXT NOT NULL);")?;
     Ok(Some(db))
@@ -131,22 +139,28 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
         "INSERT OR REPLACE INTO snapshots VALUES (?1,?2,?3)",
         params![key, p.revision, p.raw],
     )?;
-    if let Some(a) = &p.audit {
+    if let Some(a) = &p.record.audit {
         tx.execute(
             "INSERT INTO audit(file,entry) VALUES (?1,?2)",
             params![key, a.to_string()],
         )?;
     }
-    if let Some(r) = &p.receipt {
+    if let Some(r) = &p.record.receipt {
         tx.execute(
             "INSERT INTO receipts VALUES (?1,?2,?3,?4,?5)",
             params![key, r.actor, r.key, r.fingerprint, r.result.to_string()],
         )?;
     }
-    if let Some(t) = &p.trash {
+    if let Some(t) = &p.record.trash {
         tx.execute(
             "INSERT INTO trash(file,revision,removed) VALUES (?1,?2,?3)",
             params![key, p.revision, t.to_string()],
+        )?;
+    }
+    if let Some(binding) = &p.record.confirmed_request {
+        tx.execute(
+            "DELETE FROM confirmations WHERE file=?1 AND binding=?2",
+            params![key, binding],
         )?;
     }
     tx.execute("DELETE FROM pending WHERE file=?1", [key])?;
@@ -270,20 +284,41 @@ impl Snapshot {
         }
         Ok(())
     }
-    pub fn commit(
-        &mut self,
-        next: Option<&[u8]>,
-        audit: Option<Value>,
-        receipt: Option<Receipt>,
-        trash: Option<Value>,
-    ) -> Result<()> {
+    pub fn issue_confirmation(
+        &self,
+        binding: &str,
+        new_token: &str,
+        now_ms: i64,
+    ) -> Result<(String, i64)> {
+        let db = self.db.as_ref().ok_or(Error::ReadOnly)?;
+        db.execute("DELETE FROM confirmations WHERE expires<=?1", [now_ms])?;
+        db.execute(
+            "INSERT INTO confirmations VALUES (?1,?2,?3,?4) ON CONFLICT(file,binding) DO NOTHING",
+            params![
+                self.key,
+                binding,
+                new_token,
+                now_ms + CONFIRMATION_SECONDS * 1000
+            ],
+        )?;
+        Ok(db.query_row(
+            "SELECT token,expires FROM confirmations WHERE file=?1 AND binding=?2",
+            params![self.key, binding],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    }
+    pub fn matches_confirmation(&self, binding: &str, token: &str, now_ms: i64) -> Result<bool> {
+        let db = self.db.as_ref().ok_or(Error::ReadOnly)?;
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM confirmations WHERE file=?1 AND binding=?2 AND token=?3 AND expires>?4)",
+            params![self.key, binding, token, now_ms], |row| row.get(0))?)
+    }
+    pub fn commit(&mut self, next: Option<&[u8]>, operation: OperationRecord) -> Result<()> {
         let next = next.filter(|b| *b != self.bytes);
         let record = Pending {
             revision: self.revision + u64::from(next.is_some()),
             raw: next.map(digest).unwrap_or_else(|| self.raw_hash.clone()),
-            audit,
-            receipt,
-            trash,
+            record: operation,
         };
         if fs::read(&self.path)? != self.bytes {
             return Err(Error::Conflict {

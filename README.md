@@ -50,7 +50,7 @@ cargo build --locked -p office-mcp
 | 表と帳票セルを読む | `sheet_list_sheets` でシート名・IDを取得します。`sheet_get_table` は保存値と列式を返し、`"values":"computed"` で同じ行の列名を使った四則演算を計算できます。`filter` は例として `{"品目":"交通費"}`、`sort` は `[{"column":"単価","direction":"asc"}]`。`sheet_get_range` は `"range":"A1:A3"` 内の定義済みセルと書式を返します。 |
 | 表と帳票セルを編集する | `sheet_append_rows` の `rows` は列名または列 ID と値の組。`sheet_update_rows` は `updates` に `{"row_id":"取得したID","cells":{"数量":4}}` を並べます。`sheet_set_cell` はレイアウトシートの `ref` と `value` を受け取ります。一括操作の上限は1,000件です。 |
 | スライドを読む・文書内を検索する | `slides_get` はレイアウト、ブロック、発表者ノートを返します。`search_in_document` は3形式で一致したブロック、行・列、セル、スライドの位置を返します。一覧は既定50件、最大200件で、続きは `next_cursor` を同じ条件の `cursor` に渡します。 |
-| ブロックや表の行を削除する | `doc_delete_block` と `sheet_delete_rows` は最初に `confirmation_required`、`summary`、`diff`、`confirmation_token` を返します。クライアントで差分を人に提示し、確認後10分の有効期間内に同じ接続で、元の引数にトークンを追加して再送します。 |
+| ブロックや表の行を削除する | `doc_delete_block` と `sheet_delete_rows` は最初に `confirmation_required`、`summary`、`diff`、`confirmation_token` を返します。差分を人に提示し、確認を得たら元の引数にトークンを追加して再送します。有効期間は発行から10分で、同じ OS 利用者は再接続後も確認できます。 |
 
 文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
 
