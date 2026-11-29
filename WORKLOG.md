@@ -417,7 +417,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 公開範囲 | 実接続の `tools/list` と `office_get_capabilities.tools` がレジストリの公開名と一致。既存22＋承認6＝28件（読13、変更15）、`workflow=true`、`signing=false`、公開署名ツール0件。 |
 | レジストリ | `office-mcp --print-registry` と `docs/schemas/mcp-tools.json` は全66,886バイト一致。SHA-256 は `6b1ac9901c600b818a430b48bd06a3245dccf17bd2d5eca5c36df3355c68390e`。 |
 | 原本・決定台帳 | `a93d3fc` と比較して `tests/fixtures/` と `docs/DECISIONS.md` の Git 差分0。下表の `office-inspect` は固定値と3件とも一致。 |
-| GitHub | 検証済み `d93f063` の `git push origin main` は `Could not resolve host: github.com` で終了128。`git ls-remote origin refs/heads/main` も同じ結果。 |
+| GitHub | 検証済み `d93f063` と、検証記録を含む `ce90a7f` の双方で `git push origin main` が `Could not resolve host: github.com` で終了128。`git ls-remote origin refs/heads/main` も同じ結果。 |
 
 | 固定原稿 | バイト数 | office-inspect の content_hash（SHA-256） |
 |---|---:|---|
@@ -430,4 +430,4 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 - **D-011**　帳票生成の再送キー必須化は追記案のまま。確定には Shota の確認が必要。
 - **次バッチのグラフとサービス**　`finalize`、`signing`、`approval_to_signing` は3件とも実 stdio で `unsupported`。Python の LangGraph サービス、全体期限の定期走査、手順期限の催促通知は後続で扱う。今回の全体期限は開始・状態照会・本人の承認待ち一覧・変更操作の際に評価する。
 - **接続者の本人確認**　単独実行は OS 利用者、複数人の stdio 接続はサーバー運用者が発行した個別トークンを使う。資格情報にはワークスペース単位の文書権限を設定する。組織向け OIDC と文書単位の権限連携は後続で扱う。
-- **push の回収**　この環境からは GitHub の名前解決に失敗した。GitHub CLI も API に接続できず、GitHub コネクタでこのリポジトリの照会は HTTP 404。ローカルの追跡参照は `5c35aaa`。リモートの実先端・今回の Actions の結果は未確認で、検証記録を含むローカル `main` が送信対象。
+- **push の回収（15:46 UTC 再確認）**　この環境からは GitHub の名前解決に失敗した。同じ push のネットワーク権限拡張も、実行環境の承認設定 `sandbox_approval=false` により自動拒否された。GitHub CLI は API に接続できず、GitHub コネクタでの照会は HTTP 404。ローカルの追跡参照は `5c35aaa`。リモートの実先端・今回の Actions の結果は未確認で、検証記録を含むローカル `main` が送信対象。
