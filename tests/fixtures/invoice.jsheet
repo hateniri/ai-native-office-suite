@@ -1,0 +1,128 @@
+{
+  "format": "jsheet",
+  "format_version": "1.0",
+  "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Y7",
+  "meta": {
+    "title": "十一月分 点検業務請求書",
+    "description": "明細の数量・単価と印刷用の請求書をまとめた帳票。",
+    "language": "ja-JP",
+    "created_at": "2026-11-23T09:00:00+09:00",
+    "updated_at": "2026-11-27T16:30:00+09:00"
+  },
+  "sheets": [
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X401",
+      "kind": "table",
+      "name": "明細",
+      "columns": [
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40A",
+          "name": "品目",
+          "type": "text"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40B",
+          "name": "数量",
+          "type": "number"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40C",
+          "name": "単価",
+          "type": "currency",
+          "currency": "JPY"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40D",
+          "name": "税率区分",
+          "type": "enum",
+          "values": [
+            "10%",
+            "8%（軽減）",
+            "対象外"
+          ]
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40E",
+          "name": "金額",
+          "type": "currency",
+          "currency": "JPY",
+          "formula": "= 数量 * 単価"
+        }
+      ],
+      "rows": [
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40M",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "現場点検",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 3,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 120000,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "10%",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40N",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "交通費",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 1,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 18400,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "10%",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X402",
+      "kind": "layout",
+      "name": "請求書",
+      "grid": {
+        "columns": 12,
+        "rows": 40,
+        "page": {
+          "size": "A4",
+          "orientation": "portrait"
+        }
+      },
+      "cells": [
+        {
+          "ref": "A1",
+          "value": "御請求書",
+          "style": "title"
+        },
+        {
+          "ref": "A3",
+          "value": "= SUM(明細.金額)",
+          "format": "#,##0 円"
+        }
+      ],
+      "merges": [
+        {
+          "range": "A1:L1"
+        }
+      ],
+      "borders": [
+        {
+          "range": "A3:L20",
+          "preset": "outer-thick-inner-thin"
+        }
+      ],
+      "print": {
+        "fit_to_page": true,
+        "repeat_rows": [
+          1,
+          2
+        ]
+      }
+    }
+  ],
+  "named_ranges": [
+    {
+      "name": "請求合計",
+      "target": {
+        "sheet": "請求書",
+        "range": "A3"
+      }
+    }
+  ]
+}

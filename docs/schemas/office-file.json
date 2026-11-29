@@ -1,0 +1,849 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/office-file.json",
+  "title": "JSheet / JSlide 1.0",
+  "type": "object",
+  "required": [
+    "format",
+    "format_version",
+    "id",
+    "meta"
+  ],
+  "properties": {
+    "format": {
+      "enum": [
+        "jsheet",
+        "jslide"
+      ]
+    },
+    "format_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "meta": {
+      "$ref": "#/$defs/meta"
+    }
+  },
+  "additionalProperties": true,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "format": {
+            "const": "jsheet"
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "sheets"
+        ],
+        "properties": {
+          "sheets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/sheet"
+            },
+            "minItems": 1
+          },
+          "named_ranges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/namedRange"
+            }
+          },
+          "themes": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "format": {
+            "const": "jslide"
+          }
+        },
+        "required": [
+          "format"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "size",
+          "slides"
+        ],
+        "properties": {
+          "size": {
+            "type": "object",
+            "required": [
+              "width",
+              "height"
+            ],
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "additionalProperties": true
+          },
+          "theme": {
+            "type": "string"
+          },
+          "layouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/layout"
+            }
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/slide"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "title",
+        "language",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "language": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": {
+          "type": "string"
+        },
+        "ai_notes": {
+          "type": "string"
+        },
+        "created_by": {
+          "type": "string"
+        },
+        "updated_by": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "source": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "column": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        },
+        "formula": {
+          "type": "string"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "row": {
+      "type": "object",
+      "required": [
+        "id",
+        "cells"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "cells": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "grid": {
+      "type": "object",
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "properties": {
+        "columns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "cell": {
+      "type": "object",
+      "required": [
+        "ref",
+        "value"
+      ],
+      "properties": {
+        "ref": {
+          "type": "string"
+        },
+        "value": {},
+        "style": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "rangeStyle": {
+      "type": "object",
+      "required": [
+        "range"
+      ],
+      "properties": {
+        "range": {
+          "type": "string"
+        },
+        "preset": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "sheet": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "table"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "columns",
+              "rows"
+            ],
+            "properties": {
+              "columns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/column"
+                }
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/row"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "layout"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "grid",
+              "cells"
+            ],
+            "properties": {
+              "grid": {
+                "$ref": "#/$defs/grid"
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/cell"
+                }
+              },
+              "merges": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/rangeStyle"
+                }
+              },
+              "borders": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/rangeStyle"
+                }
+              },
+              "print": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "namedRange": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "object",
+          "required": [
+            "sheet",
+            "range"
+          ],
+          "properties": {
+            "sheet": {
+              "type": "string"
+            },
+            "range": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        },
+        "value": {}
+      },
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "required": [
+            "value"
+          ]
+        }
+      ]
+    },
+    "inline": {
+      "type": "object",
+      "required": [
+        "t"
+      ],
+      "properties": {
+        "t": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "text"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "text"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "marks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "ruby"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "base",
+              "ruby"
+            ],
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "ruby": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "link"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "href",
+              "content"
+            ],
+            "properties": {
+              "href": {
+                "type": "string"
+              },
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/inline"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "image"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "src",
+              "alt"
+            ],
+            "properties": {
+              "src": {
+                "type": "string"
+              },
+              "alt": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "ref"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "target",
+              "kind"
+            ],
+            "properties": {
+              "target": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "field"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "t": {
+                "const": "footnote"
+              }
+            },
+            "required": [
+              "t"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "block": {
+      "type": "object",
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "heading",
+                  "paragraph",
+                  "list",
+                  "list_item",
+                  "quote",
+                  "table",
+                  "table_row",
+                  "table_cell",
+                  "image",
+                  "code",
+                  "divider",
+                  "callout",
+                  "columns",
+                  "embed",
+                  "footnote"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "attrs": {
+                "type": "object"
+              },
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/inline"
+                }
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "heading"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "attrs"
+            ],
+            "properties": {
+              "attrs": {
+                "type": "object",
+                "required": [
+                  "level"
+                ],
+                "properties": {
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      ]
+    },
+    "layout": {
+      "type": "object",
+      "required": [
+        "name",
+        "placeholders"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "placeholders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "box"
+            ],
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "box": {
+                "type": "object",
+                "required": [
+                  "x",
+                  "y",
+                  "w",
+                  "h"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number"
+                  },
+                  "h": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "slide": {
+      "type": "object",
+      "required": [
+        "id",
+        "layout",
+        "blocks",
+        "notes"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "items"
+            ],
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/block"
+                }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "notes_blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

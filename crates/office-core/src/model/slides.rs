@@ -46,10 +46,10 @@ pub struct Placeholder {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Bounds {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
+    pub x: serde_json::Number,
+    pub y: serde_json::Number,
+    pub w: serde_json::Number,
+    pub h: serde_json::Number,
     #[serde(flatten)]
     pub extra: Extra,
 }

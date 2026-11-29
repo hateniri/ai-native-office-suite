@@ -1,0 +1,89 @@
+{
+  "format": "jslide",
+  "format_version": "1.0",
+  "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Y8",
+  "meta": {
+    "title": "点検アプリ導入提案",
+    "description": "現場での試行と段階導入の進め方。",
+    "language": "ja-JP",
+    "created_at": "2026-11-23T09:00:00+09:00",
+    "updated_at": "2026-11-27T16:30:00+09:00"
+  },
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "theme": "business-default",
+  "layouts": [
+    {
+      "name": "提案本文",
+      "placeholders": [
+        {
+          "role": "body",
+          "box": {
+            "x": 80,
+            "y": 220,
+            "w": 1760,
+            "h": 760
+          }
+        }
+      ]
+    }
+  ],
+  "slides": [
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X40Y",
+      "layout": "提案本文",
+      "title": "現場で試す",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X40Z",
+              "type": "paragraph",
+              "attrs": {
+                "style": "body"
+              },
+              "content": [
+                {
+                  "t": "text",
+                  "text": "初週は二つの現場で試します。",
+                  "marks": [
+                    "bold"
+                  ]
+                },
+                {
+                  "t": "ruby",
+                  "base": "点検",
+                  "ruby": "てんけん"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "現場責任者から入力方法の感想を聞く。",
+      "notes_blocks": [
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X410",
+          "type": "paragraph",
+          "content": [
+            {
+              "t": "text",
+              "text": "終了時に改善案を募る。"
+            }
+          ]
+        }
+      ],
+      "hidden": false
+    },
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X411",
+      "layout": "section",
+      "title": "次の判断",
+      "blocks": [],
+      "notes": ""
+    }
+  ]
+}

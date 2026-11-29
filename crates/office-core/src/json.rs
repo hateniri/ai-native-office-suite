@@ -1,0 +1,69 @@
+use crate::{Document, Format, LoadError, Version};
+use serde_json::{Value, value::RawValue};
+use std::{collections::BTreeMap, sync::LazyLock};
+
+static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/schemas/office-file.json"))
+            .expect("bundled schema is JSON");
+    jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .should_validate_formats(true)
+        .build(&schema)
+        .expect("bundled schema is valid")
+});
+
+/// Locate the value at a JSON pointer in the original input (also handles repeated keys
+/// in different objects). For a missing member, report its containing object.
+pub(crate) fn error(text: &str, path: &str, message: impl std::fmt::Display) -> LoadError {
+    let mut raw = text.trim_start();
+    for segment in path.split('/').skip(1) {
+        let key = segment.replace("~1", "/").replace("~0", "~");
+        let next = match raw.as_bytes().first() {
+            Some(b'{') => serde_json::from_str::<BTreeMap<String, &RawValue>>(raw)
+                .ok()
+                .and_then(|m| m.get(&key).copied()),
+            Some(b'[') => serde_json::from_str::<Vec<&RawValue>>(raw)
+                .ok()
+                .and_then(|a| a.get(key.parse::<usize>().ok()?).copied()),
+            _ => None,
+        };
+        match next {
+            Some(next) => raw = next.get(),
+            None => break,
+        }
+    }
+    LoadError::at(
+        text,
+        raw.as_ptr() as usize - text.as_ptr() as usize,
+        path,
+        message,
+    )
+}
+
+pub(crate) fn parse(text: &str) -> Result<Value, LoadError> {
+    serde_json::from_str(text).map_err(|e| LoadError::new(e.line(), e.column(), "/", e))
+}
+
+pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
+    let format: Format =
+        serde_json::from_value(value["format"].clone()).map_err(|e| error(text, "/format", e))?;
+    if format == Format::Jmd {
+        return Err(error(
+            text,
+            "/format",
+            "jmd requires YAML front matter and a Markdown body",
+        ));
+    }
+    serde_json::from_value::<Version>(value["format_version"].clone())
+        .map_err(|e| error(text, "/format_version", e))?;
+    if let Err(e) = SCHEMA.validate(&value) {
+        return Err(error(text, &e.instance_path.to_string(), e));
+    }
+    match format {
+        Format::Jsheet => serde_json::from_value(value).map(Document::Sheet),
+        Format::Jslide => serde_json::from_value(value).map(Document::Slides),
+        Format::Jmd => unreachable!(),
+    }
+    .map_err(|e| error(text, "", e))
+}
