@@ -1,0 +1,331 @@
+use crate::{read, registry::TOOLS, workspace::Workspace};
+use office_core::{
+    operations::{self, Problem},
+    snapshot::{self, Receipt, Snapshot, digest},
+};
+use serde_json::{Map, Value, json};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::Mutex,
+    time::{Duration, Instant, SystemTime},
+};
+use uuid::Uuid;
+
+struct Challenge {
+    binding: String,
+    expires: Instant,
+}
+#[derive(Default)]
+struct Confirmations(HashMap<String, Challenge>);
+impl Confirmations {
+    fn issue(&mut self, binding: &str, now: Instant) -> String {
+        self.0.retain(|_, c| c.expires > now);
+        if let Some((k, _)) = self.0.iter().find(|(_, c)| c.binding == binding) {
+            return k.clone();
+        }
+        let token = Uuid::new_v4().to_string();
+        self.0.insert(
+            token.clone(),
+            Challenge {
+                binding: binding.into(),
+                expires: now + Duration::from_secs(600),
+            },
+        );
+        token
+    }
+    fn matches(&self, token: &str, binding: &str, now: Instant) -> bool {
+        self.0
+            .get(token)
+            .is_some_and(|c| c.expires > now && c.binding == binding)
+    }
+}
+pub struct Server {
+    workspace: Workspace,
+    actor: String,
+    tokens: Mutex<Confirmations>,
+}
+fn failure(code: &str, message: impl ToString, details: Value) -> Value {
+    json!({"ok":false,"error":{"code":code,"message":message.to_string(),
+        "retryable":matches!(code,"revision_conflict"|"confirmation_required"),"details":details}})
+}
+fn problem(p: Problem) -> Value {
+    failure(
+        p.code,
+        &p.message,
+        json!({"issues":[{"location":p.location,"reason":p.message}]}),
+    )
+}
+fn store_error(e: snapshot::Error) -> Value {
+    match e {
+        snapshot::Error::ReadOnly => failure("permission_denied", e, json!({})),
+        snapshot::Error::Conflict { current_revision } => failure(
+            "revision_conflict",
+            e,
+            json!({"current_revision":current_revision,"summary":"保存直前にファイルが更新されました。"}),
+        ),
+        snapshot::Error::Invalid(e) => failure(
+            "validation_failed",
+            &e,
+            json!({"issues":[{
+                "location":e.location,"line":e.line,"column":e.column,"reason":e.message
+            }]}),
+        ),
+        snapshot::Error::Other(message) => problem(Problem::invalid("/path", message)),
+    }
+}
+fn success(s: &Snapshot, extra: Value) -> Value {
+    let mut result = json!({"ok":true,"document_id":s.document.id(),"revision":s.revision,"content_hash":s.content_hash});
+    if let Some(v) = extra.as_object() {
+        result.as_object_mut().unwrap().extend(v.clone());
+    }
+    result
+}
+fn actor() -> std::io::Result<String> {
+    #[cfg(unix)]
+    {
+        Ok(format!("uid:{}", rustix::process::geteuid().as_raw()))
+    }
+    #[cfg(not(unix))]
+    {
+        let result = std::process::Command::new("whoami").output()?;
+        if !result.status.success() {
+            return Err(std::io::Error::other("OS 利用者を特定できません。"));
+        }
+        Ok(String::from_utf8_lossy(&result.stdout).trim().into())
+    }
+}
+struct Request<'a> {
+    actor: &'a str,
+    name: &'a str,
+    args: &'a Value,
+    fingerprint: String,
+}
+impl Request<'_> {
+    fn audit(&self, s: &Snapshot, status: &str, after: u64, hash: &str, confirmed: bool) -> Value {
+        let fields = self.args.as_object().map_or(0, Map::len);
+        let count = ["rows", "updates", "row_ids"]
+            .iter()
+            .find_map(|k| self.args[k].as_array().map(Vec::len));
+        let time: chrono::DateTime<chrono::Utc> = SystemTime::now().into();
+        json!({"timestamp":time.to_rfc3339(),"actor":{"kind":"human","id":self.actor},"tool":self.name,
+            "document_id":s.document.id(),"status":status,"before_revision":s.revision,"after_revision":after,
+            "before_content_hash":s.content_hash,"after_content_hash":hash,"arguments":{"field_count":fields,"count":count,"sha256":self.fingerprint},
+            "confirmed":confirmed,"confirmed_by":confirmed.then_some(self.actor)})
+    }
+}
+
+impl Server {
+    pub fn new(path: &Path) -> std::io::Result<Self> {
+        let workspace = Workspace::new(path)?;
+        // Establish snapshot one for existing documents before serving calls.
+        // Read-only directories remain available for queries.
+        for file in workspace
+            .files(&workspace.root)
+            .map_err(|p| std::io::Error::other(p.message))?
+        {
+            let _ = Snapshot::open(&file, true);
+        }
+        Ok(Self {
+            workspace,
+            actor: actor()?,
+            tokens: Mutex::default(),
+        })
+    }
+    pub fn call(&self, name: &str, args: Value) -> Value {
+        let Some(entry) = TOOLS.get(name) else {
+            return problem(Problem::unsupported("未対応ツールです。"));
+        };
+        if let Err(e) = entry.validator.validate(&args) {
+            let result = problem(Problem::invalid(
+                &format!("/{}", e.instance_path.as_str().trim_start_matches('/')),
+                e.to_string(),
+            ));
+            // A routed write with an identifiable document is auditable even if
+            // schema validation fails. Only digests and counts are stored.
+            if entry.access != "read"
+                && let Ok(path) = self.workspace.identify(&args)
+                && let Ok(s) = Snapshot::open(&path, true)
+            {
+                let req = Request {
+                    actor: &self.actor,
+                    name,
+                    args: &args,
+                    fingerprint: digest(args.to_string().as_bytes()),
+                };
+                if let Err(e) =
+                    s.audit(&req.audit(&s, "validation_failed", s.revision, &s.content_hash, false))
+                {
+                    return store_error(e);
+                }
+            }
+            return result;
+        }
+        if name == "office_get_capabilities" {
+            return read::capabilities();
+        }
+        if name == "file_list" {
+            return read::files(&self.workspace, &args).unwrap_or_else(problem);
+        }
+        let path = match self.workspace.identify(&args) {
+            Ok(p) => p,
+            Err(e) => return problem(e),
+        };
+        let snapshot = if entry.access == "read" {
+            Snapshot::observe(&path)
+        } else {
+            Snapshot::open(&path, true)
+        };
+        let mut s = match snapshot {
+            Ok(s) => s,
+            Err(e) => return store_error(e),
+        };
+        if let Some(id) = args["document_id"].as_str()
+            && !s.document.id().to_string().eq_ignore_ascii_case(id)
+        {
+            return problem(Problem::missing("/document_id", id));
+        }
+        if entry.access == "read" {
+            return read::document(name, &s, &args)
+                .map(|v| success(&s, v))
+                .unwrap_or_else(problem);
+        }
+        let mut fields = args.as_object().unwrap().clone();
+        fields.remove("confirmation_token");
+        let fingerprint = digest(
+            json!([self.actor, name, s.document.id(), fields])
+                .to_string()
+                .as_bytes(),
+        );
+        let req = Request {
+            actor: &self.actor,
+            name,
+            args: &args,
+            fingerprint,
+        };
+        let result = self.mutate(&mut s, &req, fields, entry.access == "confirm");
+        match result {
+            Ok(v) => v,
+            Err(v) => {
+                let status = v["error"]["code"].as_str().unwrap_or("validation_failed");
+                if let Err(e) = s.audit(&req.audit(&s, status, s.revision, &s.content_hash, false))
+                {
+                    return store_error(e);
+                }
+                v
+            }
+        }
+    }
+    fn mutate(
+        &self,
+        s: &mut Snapshot,
+        req: &Request<'_>,
+        mut fields: Map<String, Value>,
+        destructive: bool,
+    ) -> Result<Value, Value> {
+        let args = req.args;
+        let key = args["idempotency_key"].as_str();
+        if let Some(key) = key
+            && let Some((fp, first)) = s.replay(&self.actor, key).map_err(store_error)?
+        {
+            if fp != req.fingerprint {
+                return Err(problem(Problem::invalid(
+                    "/idempotency_key",
+                    "このキーは別の引数ですでに使われています。",
+                )));
+            }
+            s.audit(&req.audit(s, "replayed", s.revision, &s.content_hash, false))
+                .map_err(store_error)?;
+            return Ok(first);
+        }
+        let token = args["confirmation_token"].as_str();
+        // The request fingerprint binds the caller, tool, document selector,
+        // base revision, optional replay key, and all operation arguments.
+        if let Some(token) = token
+            && !self
+                .tokens
+                .lock()
+                .unwrap()
+                .matches(token, &req.fingerprint, Instant::now())
+        {
+            return Err(failure(
+                "confirmation_mismatch",
+                "確認トークンが期限切れか引数が一致しません。",
+                json!({}),
+            ));
+        }
+        if args["base_revision"].as_u64() != Some(s.revision) {
+            return Err(failure(
+                "revision_conflict",
+                "文書を再取得してから変更してください。",
+                json!({
+                "current_revision":s.revision,"current_content_hash":s.content_hash,"summary":"保存済みスナップショットが更新されています。"}),
+            ));
+        }
+        for k in ["base_revision", "idempotency_key", "document_id", "path"] {
+            fields.remove(k);
+        }
+        fields.insert("operation".into(), json!(req.name));
+        let change = serde_json::from_slice(&serde_json::to_vec(&fields).unwrap())
+            .map_err(|e| problem(Problem::invalid("/arguments", e)))?;
+        let prepared = operations::prepare(&s.bytes, &s.document, change).map_err(problem)?;
+        if destructive && token.is_none() {
+            let token = self
+                .tokens
+                .lock()
+                .unwrap()
+                .issue(&req.fingerprint, Instant::now());
+            let count = args["row_ids"].as_array().map_or(1, Vec::len);
+            let summary = format!(
+                "{} の対象 {count} 件を削除し、復旧用の保管領域に残します。",
+                s.document.meta().title
+            );
+            let mut v = failure(
+                "confirmation_required",
+                &summary,
+                json!({"current_revision":s.revision}),
+            );
+            v.as_object_mut().unwrap().extend(json!({"status":"confirmation_required","document_id":s.document.id(),
+                "revision":s.revision,"content_hash":s.content_hash,"confirmation_token":token,"expires_in":600,
+                "summary":summary,"diff":prepared.removed}).as_object().unwrap().clone());
+            return Err(v);
+        }
+        let changed = prepared.bytes.as_deref().filter(|b| *b != s.bytes);
+        let rev = s.revision + u64::from(changed.is_some());
+        // Checked core writes produce precisely the bytes used by content_hash.
+        let hash = changed
+            .map(|b| format!("sha256:{}", digest(b)))
+            .unwrap_or_else(|| s.content_hash.clone());
+        let mut result = success(s, prepared.result);
+        result["revision"] = json!(rev);
+        result["content_hash"] = json!(hash);
+        let audit = req.audit(s, "applied", rev, &hash, token.is_some());
+        let receipt = key.map(|k| Receipt {
+            actor: self.actor.clone(),
+            key: k.into(),
+            fingerprint: req.fingerprint.clone(),
+            result: result.clone(),
+        });
+        s.commit(changed, Some(audit), receipt, prepared.removed)
+            .map_err(store_error)?;
+        if let Some(t) = token {
+            self.tokens.lock().unwrap().0.remove(t);
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn confirmation_is_bound_and_expires_at_ten_minutes() {
+        let mut c = Confirmations::default();
+        let now = Instant::now();
+        let token = c.issue("actor/tool/args", now);
+        assert_eq!(c.issue("actor/tool/args", now), token);
+        assert!(c.matches(&token, "actor/tool/args", now + Duration::from_secs(599)));
+        assert!(!c.matches(&token, "other", now));
+        assert!(!c.matches(&token, "actor/tool/args", now + Duration::from_secs(600)));
+    }
+}

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/office-core", "crates/office-inspect", "crates/office-web", "crates/office-pdf"]
+members = ["crates/office-core", "crates/office-inspect", "crates/office-web", "crates/office-pdf", "crates/office-mcp"]
 resolver = "2"
 
 [workspace.package]

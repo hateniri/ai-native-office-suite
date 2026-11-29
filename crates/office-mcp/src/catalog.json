@@ -1,0 +1,674 @@
+[
+  {
+    "name": "office_get_capabilities",
+    "description": "サーバーの対応形式・版・上限を返す",
+    "access": "read",
+    "available": true,
+    "inputs": {}
+  },
+  {
+    "name": "office_apply_operations",
+    "description": "変更系ツールを原子的に一括適用する",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "confirmation_token?": "string",
+      "idempotency_key?": "string",
+      "operations": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  {
+    "name": "file_list",
+    "description": "ワークスペース内の一覧",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "inputs": {
+      "path?": "string"
+    }
+  },
+  {
+    "name": "file_read_meta",
+    "description": "メタデータのみ取得",
+    "access": "read",
+    "available": true,
+    "document": true,
+    "inputs": {}
+  },
+  {
+    "name": "file_create",
+    "description": "空文書またはテンプレートから作成",
+    "access": "write",
+    "inputs": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "doc",
+          "sheet",
+          "slides"
+        ]
+      },
+      "title": "string",
+      "template_id?": "string"
+    }
+  },
+  {
+    "name": "file_duplicate",
+    "description": "文書を複製する",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "new_title?": "string"
+    }
+  },
+  {
+    "name": "file_delete",
+    "description": "文書をゴミ箱へ移動する",
+    "access": "confirm",
+    "inputs": {
+      "document_id": "string",
+      "confirmation_token?": "string"
+    }
+  },
+  {
+    "name": "file_rename",
+    "description": "題名を変更する",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "new_title": "string"
+    }
+  },
+  {
+    "name": "import_file",
+    "description": "既存Officeファイル等を取り込む",
+    "access": "write",
+    "inputs": {
+      "source": "string",
+      "target_kind": "string"
+    }
+  },
+  {
+    "name": "doc_get_outline",
+    "description": "見出し木構造を取得",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {}
+  },
+  {
+    "name": "doc_get",
+    "description": "ブロックまたは本文を取得",
+    "access": "read",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "range?": "object",
+      "format?": {
+        "type": "string",
+        "enum": [
+          "blocks",
+          "text"
+        ]
+      }
+    }
+  },
+  {
+    "name": "doc_insert_block",
+    "description": "ブロックを挿入",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "position": "object",
+      "block": "object"
+    }
+  },
+  {
+    "name": "doc_update_block",
+    "description": "ブロックを書き換える",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "block_id": "string",
+      "block": "object"
+    }
+  },
+  {
+    "name": "doc_replace_text",
+    "description": "文字列置換",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "find": {
+        "type": "string",
+        "minLength": 1
+      },
+      "replace": "string",
+      "scope?": "object"
+    }
+  },
+  {
+    "name": "doc_move_block",
+    "description": "ブロックを並べ替える",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "block_id": "string",
+      "new_position": "object"
+    }
+  },
+  {
+    "name": "doc_delete_block",
+    "description": "ブロックを削除する",
+    "access": "confirm",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "block_id": "string"
+    }
+  },
+  {
+    "name": "doc_update_meta",
+    "description": "メタデータを更新",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "meta": "object"
+    }
+  },
+  {
+    "name": "doc_set_theme",
+    "description": "テーマと書字方向を変更",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "theme?": "string"
+    }
+  },
+  {
+    "name": "sheet_list_sheets",
+    "description": "シート一覧",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {}
+  },
+  {
+    "name": "sheet_get_table",
+    "description": "tableシートを取得",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "filter?": "object",
+      "sort?": "array",
+      "values?": {
+        "type": "string",
+        "enum": [
+          "stored",
+          "computed"
+        ]
+      }
+    }
+  },
+  {
+    "name": "sheet_get_range",
+    "description": "layoutシートの範囲を取得",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "range": "string"
+    }
+  },
+  {
+    "name": "sheet_add_sheet",
+    "description": "シートを追加",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "kind": "string",
+      "name": "string",
+      "columns?": "array"
+    }
+  },
+  {
+    "name": "sheet_append_rows",
+    "description": "行を追加",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "rows": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "minItems": 1,
+        "maxItems": 1000
+      }
+    }
+  },
+  {
+    "name": "sheet_update_rows",
+    "description": "行を更新",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "updates": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        },
+        "minItems": 1,
+        "maxItems": 1000
+      }
+    }
+  },
+  {
+    "name": "sheet_delete_rows",
+    "description": "行を削除",
+    "access": "confirm",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "row_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1,
+        "maxItems": 1000
+      }
+    }
+  },
+  {
+    "name": "sheet_add_column",
+    "description": "列を追加",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "column": "object"
+    }
+  },
+  {
+    "name": "sheet_rename_column",
+    "description": "列名を変更し参照式を連動書き換え",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "column_id": "string",
+      "new_name": "string"
+    }
+  },
+  {
+    "name": "sheet_delete_column",
+    "description": "列を削除",
+    "access": "confirm",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "confirmation_token?": "string",
+      "sheet": "string",
+      "column_id": "string"
+    }
+  },
+  {
+    "name": "sheet_set_formula",
+    "description": "式を設定",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "target": "object",
+      "formula": "string"
+    }
+  },
+  {
+    "name": "sheet_evaluate",
+    "description": "計算結果を取得（変更なし）",
+    "access": "read",
+    "inputs": {
+      "document_id": "string",
+      "targets": "array"
+    }
+  },
+  {
+    "name": "sheet_set_cell",
+    "description": "layoutシートのセルを設定",
+    "access": "write",
+    "available": true,
+    "document": true,
+    "inputs": {
+      "sheet": "string",
+      "ref": "string",
+      "value": {}
+    }
+  },
+  {
+    "name": "sheet_merge_cells",
+    "description": "セルを結合",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "range": "string"
+    }
+  },
+  {
+    "name": "sheet_unmerge_cells",
+    "description": "セル結合を解除",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "range": "string"
+    }
+  },
+  {
+    "name": "sheet_apply_border",
+    "description": "罫線プリセットを適用",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "sheet": "string",
+      "range": "string",
+      "preset": "string"
+    }
+  },
+  {
+    "name": "sheet_set_named_range",
+    "description": "名前付き範囲・値を定義",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "name": "string",
+      "target?": "object",
+      "value?": "object"
+    }
+  },
+  {
+    "name": "slides_get",
+    "description": "スライドを取得",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {
+      "slide_ids?": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "slides_add_slide",
+    "description": "スライドを追加",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "layout": "string",
+      "position?": "integer",
+      "title?": "string"
+    }
+  },
+  {
+    "name": "slides_update_slide",
+    "description": "スライド内容を更新",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "slide_id": "string",
+      "blocks?": "array",
+      "title?": "string"
+    }
+  },
+  {
+    "name": "slides_set_notes",
+    "description": "発表者ノートを更新",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "slide_id": "string",
+      "notes": "string"
+    }
+  },
+  {
+    "name": "slides_move_slide",
+    "description": "スライドを並べ替える",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "slide_id": "string",
+      "new_index": "integer"
+    }
+  },
+  {
+    "name": "slides_delete_slide",
+    "description": "スライドを削除",
+    "access": "confirm",
+    "inputs": {
+      "document_id": "string",
+      "base_revision": "integer",
+      "confirmation_token?": "string",
+      "slide_id": "string"
+    }
+  },
+  {
+    "name": "generate_from_template",
+    "description": "テンプレートへデータを差し込み新規文書を生成",
+    "access": "write",
+    "inputs": {
+      "template_id": "string",
+      "data": "object",
+      "title": "string"
+    }
+  },
+  {
+    "name": "validate_form",
+    "description": "帳票の必須項目を検証（変更なし）",
+    "access": "read",
+    "inputs": {
+      "document_id": "string",
+      "rule_set": "string"
+    }
+  },
+  {
+    "name": "export_file",
+    "description": "各種形式へ書き出す",
+    "access": "read",
+    "inputs": {
+      "document_id": "string",
+      "format": {
+        "type": "string",
+        "enum": [
+          "pdf",
+          "csv",
+          "md",
+          "png",
+          "docx",
+          "xlsx",
+          "pptx"
+        ]
+      }
+    }
+  },
+  {
+    "name": "pdf_finalize",
+    "description": "確定PDFを生成する",
+    "access": "confirm",
+    "inputs": {
+      "document_id": "string",
+      "confirmation_token?": "string"
+    }
+  },
+  {
+    "name": "pdf_verify",
+    "description": "確定PDFの改ざん検出を行う",
+    "access": "read",
+    "inputs": {
+      "finalized_id": "string"
+    }
+  },
+  {
+    "name": "workflow_start",
+    "description": "承認・確定・署名ワークフローを開始",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "workflow": "string",
+      "params?": "object"
+    }
+  },
+  {
+    "name": "workflow_get_status",
+    "description": "ワークフローの状態と履歴",
+    "access": "read",
+    "inputs": {
+      "workflow_id": "string"
+    }
+  },
+  {
+    "name": "workflow_list_pending",
+    "description": "承認待ち一覧",
+    "access": "read",
+    "inputs": {
+      "actor?": "string"
+    }
+  },
+  {
+    "name": "workflow_approve",
+    "description": "承認する",
+    "access": "write",
+    "inputs": {
+      "workflow_id": "string",
+      "comment?": "string"
+    }
+  },
+  {
+    "name": "workflow_reject",
+    "description": "差し戻す",
+    "access": "write",
+    "inputs": {
+      "workflow_id": "string",
+      "reason": "string"
+    }
+  },
+  {
+    "name": "workflow_cancel",
+    "description": "ワークフローを取り消す",
+    "access": "confirm",
+    "inputs": {
+      "workflow_id": "string",
+      "confirmation_token?": "string"
+    }
+  },
+  {
+    "name": "signing_prepare",
+    "description": "署名フローを準備する",
+    "access": "write",
+    "inputs": {
+      "document_id": "string",
+      "signers": "array"
+    }
+  },
+  {
+    "name": "signing_request",
+    "description": "署名依頼を送信する",
+    "access": "confirm",
+    "inputs": {
+      "signing_id": "string",
+      "confirmation_token?": "string"
+    }
+  },
+  {
+    "name": "signing_get_status",
+    "description": "署名の進捗を取得",
+    "access": "read",
+    "inputs": {
+      "signing_id": "string"
+    }
+  },
+  {
+    "name": "signing_cancel",
+    "description": "署名依頼を取り消す",
+    "access": "confirm",
+    "inputs": {
+      "signing_id": "string",
+      "reason": "string",
+      "confirmation_token?": "string"
+    }
+  },
+  {
+    "name": "signing_verify",
+    "description": "署名とタイムスタンプを検証する",
+    "access": "read",
+    "inputs": {
+      "signing_id?": "string",
+      "finalized_id?": "string"
+    }
+  },
+  {
+    "name": "search_documents",
+    "description": "ワークスペース横断検索",
+    "access": "read",
+    "inputs": {
+      "query": "string",
+      "scope?": "object",
+      "limit?": "integer"
+    }
+  },
+  {
+    "name": "search_in_document",
+    "description": "文書内検索",
+    "access": "read",
+    "available": true,
+    "paged": true,
+    "document": true,
+    "inputs": {
+      "query": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+]
