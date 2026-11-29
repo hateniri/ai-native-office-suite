@@ -6,6 +6,56 @@
 
 ライセンス: Apache License 2.0
 
+## MCP クライアントから使う
+
+`office-mcp` は指定したディレクトリをワークスペースとして開き、標準入出力で MCP クライアントと通信します。Rust の公式 SDK `rmcp 3.12.0` を使っています。最初にサンプルの作業用コピーと実行ファイルを用意します。
+
+```sh
+mkdir -p /tmp/office-mcp-demo
+cp tests/fixtures/weekly-report.jmd tests/fixtures/invoice.jsheet tests/fixtures/proposal.jslide /tmp/office-mcp-demo/
+cargo build --locked -p office-mcp
+```
+
+クライアントの stdio サーバー設定に次のコマンドと引数を登録します。`command` はビルドした実行ファイルの絶対パスに置き換えてください。
+
+```json
+{
+  "mcpServers": {
+    "office": {
+      "command": "/absolute/path/to/ai-native-office-suite/target/debug/office-mcp",
+      "args": ["--workspace", "/tmp/office-mcp-demo"]
+    }
+  }
+}
+```
+
+接続すると `tools/list` に読み取り10件と変更10件が出ます。`office_get_capabilities` は対応機能と上限、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
+
+```json
+{"name":"file_read_meta","arguments":{"path":"weekly-report.jmd"}}
+```
+
+`revision` は最初の保存状態で1です。変更するときは読み取った値を `base_revision` に渡します。この例は未編集のサンプルで見出し1件を置換します。
+
+```json
+{"name":"doc_replace_text","arguments":{"path":"weekly-report.jmd","find":"次週の作業","replace":"来週の作業","base_revision":1,"idempotency_key":"weekly-heading-1"}}
+```
+
+成功すると `replaced_count`、新しい `revision`、`office-inspect` で照合できる `content_hash` が返ります。`revision_conflict` のときは文書を読み直します。応答を受け取れず再送するときは、同じ引数と `idempotency_key` で初回の結果を取得できます。
+
+| 作業 | 使い方 |
+|---|---|
+| 文書の構造を読む | `doc_get_outline` で見出し ID を得て、`doc_get` に `"range":{"heading_id":"取得したID"}` を渡します。`format` は `blocks` または `text`。単一の `block_id` や、同じ親の `start_block_id` と `end_block_id` でも取得できます。全文取得の上限は64 KiBです。 |
+| ブロックとメタデータを編集する | `doc_insert_block` の `position`、`doc_move_block` の `new_position` に `{"after_block_id":"取得したID"}` などを指定します。`doc_update_block` は指定 ID の内容を差し替え、`doc_update_meta` は指定項目を更新します。 |
+| 表と帳票セルを読む | `sheet_list_sheets` でシート名・IDを取得します。`sheet_get_table` は保存値と列式を返し、`"values":"computed"` で同じ行の列名を使った四則演算を計算できます。`filter` は例として `{"品目":"交通費"}`、`sort` は `[{"column":"単価","direction":"asc"}]`。`sheet_get_range` は `"range":"A1:A3"` 内の定義済みセルと書式を返します。 |
+| 表と帳票セルを編集する | `sheet_append_rows` の `rows` は列名または列 ID と値の組。`sheet_update_rows` は `updates` に `{"row_id":"取得したID","cells":{"数量":4}}` を並べます。`sheet_set_cell` はレイアウトシートの `ref` と `value` を受け取ります。一括操作の上限は1,000件です。 |
+| スライドを読む・文書内を検索する | `slides_get` はレイアウト、ブロック、発表者ノートを返します。`search_in_document` は3形式で一致したブロック、行・列、セル、スライドの位置を返します。一覧は既定50件、最大200件で、続きは `next_cursor` を同じ条件の `cursor` に渡します。 |
+| ブロックや表の行を削除する | `doc_delete_block` と `sheet_delete_rows` は最初に `confirmation_required`、`summary`、`diff`、`confirmation_token` を返します。クライアントで差分を人に提示し、確認後10分の有効期間内に同じ接続で、元の引数にトークンを追加して再送します。 |
+
+文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
+
+全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する20件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+
 ## 通常の PDF に書き出す
 
 `office-pdf <入力ファイル> <出力.pdf>` は文書を読み取り、検索・コピーできる日本語テキストを持つ配布・印刷用の PDF を作ります。単体テキストと、同じ拡張子の ZIP パッケージを開けます。成功すると出力先とページ数を表示します。入力の拡張子と形式を照合し、指定した PDF は全ページの生成が完了した時点で置き換えます。

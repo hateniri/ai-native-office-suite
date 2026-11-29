@@ -16,7 +16,6 @@ pub struct BlockRange {
 pub struct Position {
     pub before_block_id: Option<Id>,
     pub after_block_id: Option<Id>,
-    #[serde(alias = "parent_id")]
     pub parent_block_id: Option<Id>,
     pub index: Option<usize>,
 }

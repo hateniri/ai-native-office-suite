@@ -380,7 +380,48 @@
             "type": "string"
           },
           "range": {
-            "type": "object"
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "heading_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "heading_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "end_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "start_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [],
@@ -418,6 +459,28 @@
             "type": "integer"
           },
           "block": {
+            "description": "別紙1のブロック。挿入時に省略した ID はコアが発行します。",
+            "properties": {
+              "attrs": {
+                "type": "object"
+              },
+              "children": {
+                "type": "array"
+              },
+              "content": {
+                "type": "array"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
             "type": "object"
           },
           "document_id": {
@@ -434,7 +497,48 @@
             "type": "string"
           },
           "position": {
-            "type": "object"
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "before_block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "after_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "after_block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "index": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "parent_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [
@@ -476,6 +580,28 @@
             "type": "integer"
           },
           "block": {
+            "description": "別紙1のブロック。挿入時に省略した ID はコアが発行します。",
+            "properties": {
+              "attrs": {
+                "type": "object"
+              },
+              "children": {
+                "type": "array"
+              },
+              "content": {
+                "type": "array"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
             "type": "object"
           },
           "block_id": {
@@ -554,7 +680,48 @@
             "type": "string"
           },
           "scope": {
-            "type": "object"
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "heading_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "heading_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "end_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "start_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           }
         },
         "required": [
@@ -608,7 +775,48 @@
             "type": "string"
           },
           "new_position": {
-            "type": "object"
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "before_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "before_block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "after_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "after_block_id"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "index": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "parent_block_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            ]
           },
           "path": {
             "minLength": 1,
@@ -864,6 +1072,25 @@
             "type": "string"
           },
           "sort": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "column": {
+                  "type": "string"
+                },
+                "direction": {
+                  "default": "asc",
+                  "enum": [
+                    "asc",
+                    "desc"
+                  ]
+                }
+              },
+              "required": [
+                "column"
+              ],
+              "type": "object"
+            },
             "type": "array"
           },
           "values": {
@@ -1087,6 +1314,19 @@
           },
           "updates": {
             "items": {
+              "additionalProperties": false,
+              "properties": {
+                "cells": {
+                  "type": "object"
+                },
+                "row_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "row_id",
+                "cells"
+              ],
               "type": "object"
             },
             "maxItems": 1000,

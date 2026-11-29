@@ -111,7 +111,7 @@
     "available": true,
     "document": true,
     "inputs": {
-      "range?": "object",
+      "range?": "block_range",
       "format?": {
         "type": "string",
         "enum": [
@@ -128,8 +128,8 @@
     "available": true,
     "document": true,
     "inputs": {
-      "position": "object",
-      "block": "object"
+      "position": "block_position",
+      "block": "block"
     }
   },
   {
@@ -140,7 +140,7 @@
     "document": true,
     "inputs": {
       "block_id": "string",
-      "block": "object"
+      "block": "block"
     }
   },
   {
@@ -155,7 +155,7 @@
         "minLength": 1
       },
       "replace": "string",
-      "scope?": "object"
+      "scope?": "block_range"
     }
   },
   {
@@ -166,7 +166,7 @@
     "document": true,
     "inputs": {
       "block_id": "string",
-      "new_position": "object"
+      "new_position": "block_position"
     }
   },
   {
@@ -218,7 +218,15 @@
     "inputs": {
       "sheet": "string",
       "filter?": "object",
-      "sort?": "array",
+      "sort?": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {"column": {"type": "string"}, "direction": {"enum": ["asc", "desc"], "default": "asc"}},
+          "required": ["column"],
+          "additionalProperties": false
+        }
+      },
       "values?": {
         "type": "string",
         "enum": [
@@ -281,7 +289,10 @@
       "updates": {
         "type": "array",
         "items": {
-          "type": "object"
+          "type": "object",
+          "properties": {"row_id": {"type": "string"}, "cells": {"type": "object"}},
+          "required": ["row_id", "cells"],
+          "additionalProperties": false
         },
         "minItems": 1,
         "maxItems": 1000

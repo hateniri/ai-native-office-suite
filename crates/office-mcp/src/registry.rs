@@ -41,6 +41,28 @@ pub static TOOLS: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
         .collect()
 });
 
+fn input_schema(definition: &Value) -> Value {
+    let id = json!({"type":"string","minLength":1});
+    match definition.as_str() {
+        Some("block_range") => json!({"oneOf":[
+            {"type":"object","properties":{"block_id":id},"required":["block_id"],"additionalProperties":false},
+            {"type":"object","properties":{"heading_id":id},"required":["heading_id"],"additionalProperties":false},
+            {"type":"object","properties":{"start_block_id":id,"end_block_id":id},"additionalProperties":false}
+        ]}),
+        Some("block_position") => json!({"oneOf":[
+            {"type":"object","properties":{"before_block_id":id},"required":["before_block_id"],"additionalProperties":false},
+            {"type":"object","properties":{"after_block_id":id},"required":["after_block_id"],"additionalProperties":false},
+            {"type":"object","properties":{"parent_block_id":id,"index":{"type":"integer","minimum":0}},"additionalProperties":false}
+        ]}),
+        Some("block") => json!({"type":"object","required":["type"],"properties":{
+            "id":id, "type":{"type":"string"}, "attrs":{"type":"object"},
+            "content":{"type":"array"}, "children":{"type":"array"}},
+            "description":"別紙1のブロック。挿入時に省略した ID はコアが発行します。"}),
+        Some(ty) => json!({"type":ty}),
+        None => definition.clone(),
+    }
+}
+
 /// The same definition table drives discovery, argument validation and the
 /// published JSON catalog. Planned tools appear only in the latter.
 pub fn catalog() -> Value {
@@ -54,14 +76,7 @@ pub fn catalog() -> Value {
         let mut required = vec![];
         for (name, ty) in def["inputs"].as_object().unwrap() {
             let key = name.trim_end_matches('?');
-            properties.insert(
-                key.into(),
-                if ty.is_string() {
-                    json!({"type":ty})
-                } else {
-                    ty.clone()
-                },
-            );
+            properties.insert(key.into(), input_schema(ty));
             if key == name {
                 required.push(key);
             }
