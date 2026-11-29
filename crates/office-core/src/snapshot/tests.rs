@@ -18,6 +18,7 @@ fn interrupted(path: &Path, published: bool) {
         .unwrap();
     let next = WEEKLY.replace("次週の作業", "来週の作業");
     let record = Pending {
+        creation: None,
         revision: 2,
         raw: digest(next.as_bytes()),
         record: OperationRecord {
@@ -133,4 +134,66 @@ fn changing_document_identity_at_a_path_invalidates_the_original_revision() {
     let s = Snapshot::open(&path, true).unwrap();
     assert_eq!(s.revision, 2);
     assert_eq!(s.document.id(), replacement);
+}
+
+#[test]
+fn interrupted_generation_reconciles_the_new_file_and_the_template_receipt() {
+    for published in [false, true] {
+        let (_dir, path) = workspace();
+        let s = Snapshot::open(&path, true).unwrap();
+        let id = crate::Id::generate().unwrap();
+        let filename = format!("{id}.jmd");
+        let target = path.with_file_name(&filename);
+        let bytes = WEEKLY.replace(&s.document.id().to_string(), &id.to_string());
+        let pending = Pending {
+            creation: Some(Creation {
+                filename: filename.clone(),
+                template_key: s.key.clone(),
+            }),
+            revision: 1,
+            raw: digest(bytes.as_bytes()),
+            record: OperationRecord {
+                audit: Some(json!({"document_id":id})),
+                receipt: Some(Receipt {
+                    actor: "owner".into(),
+                    key: "generate".into(),
+                    fingerprint: "request".into(),
+                    result: json!({"document_id":id}),
+                }),
+                ..Default::default()
+            },
+        };
+        s.db.as_ref()
+            .unwrap()
+            .execute(
+                "INSERT INTO pending VALUES(?1,?2)",
+                params![
+                    digest(filename.as_bytes()),
+                    serde_json::to_string(&pending).unwrap()
+                ],
+            )
+            .unwrap();
+        if published {
+            fs::write(&target, &bytes).unwrap();
+        }
+        drop(s);
+        for _ in 0..2 {
+            let s = Snapshot::open(&path, true).unwrap();
+            assert_eq!(s.revision, 1);
+            assert_eq!(s.bytes, WEEKLY.as_bytes());
+            assert_eq!(
+                s.replay("owner", "generate").unwrap(),
+                published.then(|| ("request".into(), json!({"document_id":id})))
+            );
+            assert_eq!(counts(&s), (0, usize::from(published), 0));
+        }
+        if published {
+            let generated = Snapshot::open(&target, true).unwrap();
+            assert_eq!(generated.document.id(), id);
+            assert_eq!(generated.revision, 1);
+            assert!(generated.replay("owner", "generate").unwrap().is_none());
+        } else {
+            assert!(!target.exists());
+        }
+    }
 }

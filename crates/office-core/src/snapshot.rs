@@ -73,7 +73,14 @@ pub struct OperationRecord {
     pub confirmed_request: Option<String>,
 }
 #[derive(Serialize, Deserialize)]
+struct Creation {
+    filename: String,
+    template_key: String,
+}
+#[derive(Serialize, Deserialize)]
 struct Pending {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    creation: Option<Creation>,
     revision: u64,
     raw: String,
     #[serde(flatten)]
@@ -148,7 +155,13 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
     if let Some(r) = &p.record.receipt {
         tx.execute(
             "INSERT INTO receipts VALUES (?1,?2,?3,?4,?5)",
-            params![key, r.actor, r.key, r.fingerprint, r.result.to_string()],
+            params![
+                p.creation.as_ref().map_or(key, |c| &c.template_key),
+                r.actor,
+                r.key,
+                r.fingerprint,
+                r.result.to_string()
+            ],
         )?;
     }
     if let Some(t) = &p.record.trash {
@@ -165,6 +178,40 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
     }
     tx.execute("DELETE FROM pending WHERE file=?1", [key])?;
     tx.commit()?;
+    Ok(())
+}
+// Opening the template after an interrupted creation must restore its receipt
+// even when the new document has never been opened.
+fn recover_creations(db: &mut Connection, parent: &Path) -> Result<()> {
+    let entries = db
+        .prepare("SELECT file,entry FROM pending")?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (key, entry) in entries {
+        let p: Pending = serde_json::from_str(&entry)?;
+        let Some(c) = &p.creation else { continue };
+        let name = Path::new(&c.filename);
+        if name.file_name() != Some(name.as_os_str())
+            || digest(name.as_os_str().as_encoded_bytes()) != key
+        {
+            return Err(Error::Other(
+                "生成の保存記録に不正なファイル名があります。".into(),
+            ));
+        }
+        let path = parent.join(name);
+        let published = match path.symlink_metadata() {
+            Ok(meta) => meta.is_file() && digest(&fs::read(path)?) == p.raw,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
+        if published {
+            finalize(db, &key, &p)?;
+        } else {
+            db.execute("DELETE FROM pending WHERE file=?1", [key])?;
+        }
+    }
     Ok(())
 }
 pub struct Snapshot {
@@ -222,6 +269,7 @@ impl Snapshot {
         let mut db = database(parent, track)?;
         let mut revision = 1;
         if let Some(db) = &mut db {
+            recover_creations(db, parent)?;
             let pending: Option<String> = db
                 .query_row("SELECT entry FROM pending WHERE file=?1", [&key], |r| {
                     r.get(0)
@@ -316,44 +364,87 @@ impl Snapshot {
     pub fn commit(&mut self, next: Option<&[u8]>, operation: OperationRecord) -> Result<()> {
         let next = next.filter(|b| *b != self.bytes);
         let record = Pending {
+            creation: None,
             revision: self.revision + u64::from(next.is_some()),
             raw: next.map(digest).unwrap_or_else(|| self.raw_hash.clone()),
             record: operation,
         };
-        if fs::read(&self.path)? != self.bytes {
-            return Err(Error::Conflict {
-                current_revision: self.revision + 1,
-            });
+        self.publish(self.path.clone(), next, record)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Publish a new sibling with no overwrite. The receipt belongs to the
+    /// template, while the new file starts its own revision and audit history.
+    pub fn create_sibling(
+        &mut self,
+        id: crate::Id,
+        format: Format,
+        bytes: &[u8],
+        operation: OperationRecord,
+    ) -> Result<()> {
+        let filename = format!("{id}.{}", format.name());
+        let path = self.path.with_file_name(&filename);
+        let record = Pending {
+            creation: Some(Creation {
+                filename,
+                template_key: self.key.clone(),
+            }),
+            revision: 1,
+            raw: digest(bytes),
+            record: operation,
+        };
+        if self.db.is_none() {
+            return Err(Error::ReadOnly);
         }
-        if let Some(bytes) = next {
-            let permissions = fs::metadata(&self.path)?.permissions();
-            if permissions.readonly() {
-                return Err(Error::ReadOnly);
+        self.publish(path, Some(bytes), record)
+    }
+
+    fn publish(&mut self, target: PathBuf, next: Option<&[u8]>, record: Pending) -> Result<()> {
+        let check_source = || -> Result<()> {
+            if fs::read(&self.path)? != self.bytes {
+                return Err(Error::Conflict {
+                    current_revision: self.revision + 1,
+                });
             }
-            let mut temp = NamedTempFile::new_in(self.path.parent().unwrap())?;
+            Ok(())
+        };
+        check_source()?;
+        let key = digest(target.file_name().unwrap().as_encoded_bytes());
+        if let Some(bytes) = next {
+            let creating = record.creation.is_some();
+            if creating && target.try_exists()? {
+                return Err(Error::Other("同じ ID の生成先が既に存在します。".into()));
+            }
+            let mut temp = NamedTempFile::new_in(target.parent().unwrap())?;
+            if !creating {
+                let permissions = fs::metadata(&target)?.permissions();
+                if permissions.readonly() {
+                    return Err(Error::ReadOnly);
+                }
+                temp.as_file().set_permissions(permissions)?;
+            }
             temp.write_all(bytes)?;
-            temp.as_file().set_permissions(permissions)?;
             temp.as_file().sync_all()?;
             if let Some(db) = &self.db {
                 db.execute(
                     "INSERT INTO pending VALUES(?1,?2)",
-                    params![self.key, serde_json::to_string(&record)?],
+                    params![key, serde_json::to_string(&record)?],
                 )?;
             }
-            // Cooperating writers take the same stable lock. Also check editors
-            // outside the suite immediately before replacing the source.
-            let publish = || -> Result<()> {
-                if fs::read(&self.path)? != self.bytes {
-                    return Err(Error::Conflict {
-                        current_revision: self.revision + 1,
-                    });
-                }
-                temp.persist(&self.path).map_err(|e| e.error)?;
-                Ok(())
-            };
-            if let Err(e) = publish() {
+            let result = check_source().and_then(|()| {
+                let published = if creating {
+                    temp.persist_noclobber(&target)
+                } else {
+                    temp.persist(&target)
+                };
+                published.map(|_| ()).map_err(|e| e.error.into())
+            });
+            if let Err(e) = result {
                 if let Some(db) = &self.db {
-                    db.execute("DELETE FROM pending WHERE file=?1", [&self.key])?;
+                    db.execute("DELETE FROM pending WHERE file=?1", [&key])?;
                 }
                 return Err(e);
             }
@@ -361,7 +452,7 @@ impl Snapshot {
             self._lock.sync_all()?;
         }
         if let Some(db) = &mut self.db {
-            finalize(db, &self.key, &record)?;
+            finalize(db, &key, &record)?;
         }
         Ok(())
     }
