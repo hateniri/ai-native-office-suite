@@ -35,7 +35,7 @@ pub fn open(ws: &Workspace, write: bool, create: bool) -> Result<Option<Connecti
     } else {
         OpenFlags::SQLITE_OPEN_READ_ONLY
     };
-    let db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)
+    let mut db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)
         .map_err(db_error)?;
     db.busy_timeout(std::time::Duration::from_secs(30))
         .map_err(db_error)?;
@@ -44,7 +44,10 @@ pub fn open(ws: &Workspace, write: bool, create: bool) -> Result<Option<Connecti
             .map_err(db_error)?;
     }
     if create {
-        db.execute_batch("CREATE TABLE IF NOT EXISTS signing_envelopes(
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS signing_envelopes(
            id TEXT PRIMARY KEY,workflow_id TEXT UNIQUE NOT NULL,finalized_id TEXT NOT NULL,state TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS signing_participants(signing_id TEXT NOT NULL,actor TEXT NOT NULL,PRIMARY KEY(signing_id,actor));
            CREATE TABLE IF NOT EXISTS signing_audit(seq INTEGER PRIMARY KEY,at TEXT NOT NULL,actor TEXT NOT NULL,tool TEXT NOT NULL,resource TEXT NOT NULL,status TEXT NOT NULL,entry TEXT NOT NULL);
@@ -53,7 +56,16 @@ pub fn open(ws: &Workspace, write: bool, create: bool) -> Result<Option<Connecti
            CREATE TABLE IF NOT EXISTS signing_signatures(id TEXT PRIMARY KEY,signing_id TEXT NOT NULL,actor TEXT NOT NULL,UNIQUE(signing_id,actor));
            CREATE TABLE IF NOT EXISTS signing_seals(signing_id TEXT PRIMARY KEY,finalized_id TEXT NOT NULL,final_hash TEXT NOT NULL,
                chain_hash TEXT NOT NULL,event_count INTEGER NOT NULL,json_report BLOB NOT NULL,pdf_report BLOB NOT NULL,json_hash TEXT NOT NULL,pdf_hash TEXT NOT NULL);").map_err(db_error)?;
-        snapshot::initialize_request_storage(&db).map_err(store_error)?;
+        snapshot::initialize_request_storage(&tx).map_err(store_error)?;
+        tx.commit().map_err(db_error)?;
+    } else {
+        // An interrupted first prepare can leave only the private, empty file.
+        // Existing approval graphs must remain usable while initialization is pending.
+        let ready:bool=db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='signing_envelopes')",
+            [],|r|r.get(0)).map_err(db_error)?;
+        if !ready {
+            return Ok(None);
+        }
     }
     Ok(Some(db))
 }

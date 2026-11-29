@@ -259,3 +259,8 @@ fn signing_rolls_back_evidence_when_the_completion_seal_cannot_commit() {
 fn verification_is_read_only_and_locates_invalid_signer_metadata() {
     scenario("signing/checkpoint");
 }
+
+#[test]
+fn interrupted_signing_store_creation_preserves_existing_workflows() {
+    scenario("signing/initialize");
+}

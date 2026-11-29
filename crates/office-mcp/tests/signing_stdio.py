@@ -122,6 +122,7 @@ def source(h):
     for plan in ({"level_default": "L2"}, {"level_default": "L3"}, {"signers": [{"actor": A, "level": "L2"}]}):
         v = h.call(OWNER, "signing_prepare", {**request_for(pdf), **plan}, "unsupported")
         assert v["error"]["details"]["supported_levels"] == ["L1"]
+    h.call(A, "signing_prepare", request_for(pdf), "permission_denied")
     h.call(OWNER, "signing_prepare", request_for(pdf, (A, A)), "validation_failed")
     h.call(OWNER, "signing_prepare", {**request_for(pdf), "base_revision": 2}, "revision_conflict")
     doc = h.root / pdf["path"]
@@ -312,6 +313,26 @@ def commit(h):
         assert db.execute("SELECT count(*) FROM signing_signatures").fetchone()==(0,)
         db.execute("DROP TRIGGER halt")
     assert decide(h,e,A,idempotency_key="resume")["status"]=="completed" and verify(h,e)["valid"]
+
+
+def initialize(h):
+    approval = h.start([{"assignees": [A]}])
+    pdf = finalized(h)
+    # Reproduce a stop after exclusive file creation but before SQLite committed its schema.
+    vault = h.root / VAULT
+    vault.touch(mode=0o600)
+    before = vault.stat().st_mtime_ns
+    assert h.status(approval)["status"] == "waiting"
+    assert [p["workflow_id"] for p in h.pending(A)] == [approval["workflow_id"]]
+    h.call(OWNER, "signing_verify", {"signing_id": approval["workflow_id"]}, "not_found")
+    assert vault.read_bytes() == b"" and vault.stat().st_mtime_ns == before
+    req = request_for(pdf, idempotency_key="first-prepare")
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        first = h.session(OWNER)
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda c: c.call("signing_prepare", req), [first, other]))
+    assert results[0] == results[1] and kinds(h, results[0]) == ["created"]
+    assert h.vote(A, approval)["status"] == "completed"
 
 
 if __name__ == "__main__":
