@@ -834,6 +834,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 製品 | `cargo test --locked --workspace` は164件成功・失敗0・無視0。`cargo fmt --check` は出力0 B。`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0。`cargo build --locked --workspace` も成功。 |
 | 固定3ハッシュ | 正規バイト列の Python SHA-256、`office-inspect`、実 `file_read_meta` が週報 `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110`、請求書 `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`、提案書 `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` で一致。 |
 | MCP・隔離 | `tools/list` 34件、定義の実装済み集合と一致。`--print-registry` は定義 JSON 全76,591 Bと一致（SHA-256 `ff49f5d00dfc75310f1335a8998d622e6963e4ec0272e39bb086c38a95381211`）。製品クレート・Cargo ワークスペースとロック・固定入力・スキーマ・決定台帳・共同編集試作の起点からの差分0件。 |
+| GitHub | 2026-11-29 22:51 UTC、実装・試験・結果文書の `6b39d45` に対する `git push origin main` は終了0（`7f99513..6b39d45 main -> main`）。`git ls-remote origin refs/heads/main` でリモートが `6b39d457c3f7ace86e75084379baada8a8c79c45` と一致することも確認した。 |
 
 ### 第18バッチの要確認
 
