@@ -295,6 +295,37 @@ fn layout_formula_dependency_and_lower_actor_causal_overwrite() {
 }
 
 #[test]
+fn a_quote_in_a_column_name_cannot_hide_a_concurrent_formula_dependency() {
+    let initial = book(INVOICE);
+    let t = table(&initial);
+    let (id, amount) = (block_id(25, 6), t.columns[4].id);
+    let mut p = peers(INVOICE);
+    let frames = [
+        p[0].add_column(col(id, "内\"税"), None).unwrap(),
+        p[0].set(t.rows[0].id, id, json!(3)).unwrap(),
+    ];
+    exchange(&mut p, &frames);
+    let f = p[1].set_formula(amount, "=内\"税 + 数量").unwrap();
+    let del = p[2].delete_column(id).unwrap();
+    exchange(&mut p, &[f, del]);
+    let saved = book(&agree(&p));
+    assert_eq!(results(&saved)[0], 6);
+    let f = p[0]
+        .set_formula(amount, r#"= IF(数量=3, "品目", "別")"#)
+        .unwrap();
+    exchange(&mut p, &[f]);
+    let del = p[2].delete_column(t.columns[0].id).unwrap();
+    exchange(&mut p, &[del]);
+    let saved = book(&agree(&p));
+    let t = table(&saved);
+    let c = t.columns.iter().find(|c| c.id == amount).unwrap();
+    assert_eq!(
+        Evaluator::new(&saved).table_cell(t, &t.rows[0], c).unwrap(),
+        "品目"
+    );
+}
+
+#[test]
 fn concurrent_same_name_columns_block_saving_until_one_is_removed() {
     let mut p = peers(INVOICE);
     let a = block_id(1, 3);

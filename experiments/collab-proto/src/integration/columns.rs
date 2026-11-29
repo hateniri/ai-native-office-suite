@@ -29,12 +29,19 @@ fn has_id(value: &Value, id: &str) -> bool {
     }
 }
 
-// Match complete names between the product formula grammar's delimiters. A JSON
-// string literal is data, so a quoted column name in e.g. CONCAT is not a use.
+// A call such as IF(数量=1,"品目","別") has only one column dependency.
+// The product evaluator also accepts exact names containing punctuation. If a
+// quote is part of an identifier, retain possible references conservatively.
 fn references(formula: &str, table: &TableSheet, col: &Column, local: bool, by_name: bool) -> bool {
     let mut source = String::new();
     let mut quoted = false;
     let mut escaped = false;
+    let mut quoted_identifier = table
+        .columns
+        .iter()
+        .map(|c| c.name.as_str())
+        .chain([col.name.as_str(), table.name.as_str()])
+        .any(|name| name.contains('"') && formula.contains(name));
     for ch in formula.chars() {
         if quoted {
             if escaped {
@@ -45,12 +52,21 @@ fn references(formula: &str, table: &TableSheet, col: &Column, local: bool, by_n
                 quoted = false;
             }
         } else if ch == '"' {
+            if source
+                .trim_end()
+                .chars()
+                .next_back()
+                .is_some_and(|prev| !"+-*/(,=".contains(prev))
+            {
+                quoted_identifier = true;
+            }
             quoted = true;
             source.push('"');
         } else {
             source.push(ch);
         }
     }
+    let source = if quoted_identifier { formula } else { &source };
     let delimiter = |c: char| "+-*/(),=:\"".contains(c);
     let token = |name: &str| {
         source.match_indices(name).any(|(i, _)| {

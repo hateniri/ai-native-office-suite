@@ -160,6 +160,18 @@ fn editing_next_to_ruby_refs_links_and_notes_never_rewrites_their_targets() {
     };
     assert_eq!(atoms(&d.blocks[0]), atoms(&orig.blocks[0]));
     assert_eq!(d.blocks[1], orig.blocks[1]);
+
+    let src = jmd("**元**{東京|とうきょう}");
+    let id = parsed(&src).blocks[0].id().unwrap();
+    let mut p = peers(&src);
+    for op in [splice(id, 0, 1, ""), splice(id, 0, 0, "新")] {
+        let frame = p[0].edit(&op).unwrap();
+        exchange(&mut p, &[frame]);
+    }
+    assert_eq!(
+        text_runs(&parsed(&agreed(&p)).blocks[0]),
+        [("新".into(), vec!["bold".into()])]
+    );
 }
 
 #[test]

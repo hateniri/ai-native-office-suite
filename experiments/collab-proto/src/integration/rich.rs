@@ -228,7 +228,11 @@ pub(super) fn splice(
                     .iter()
                     .find(|s| s.start == at && s.end > at && s.raw.is_some())
             })
-            .or_else(|| spans.iter().find(|s| native == 0 && s.raw.is_some()))
+            .or_else(|| {
+                spans
+                    .iter()
+                    .find(|s| s.start == at && s.end == at && s.raw.is_some())
+            })
     }
     .ok_or_else(|| invalid("position requires an adjacent editable text run"))?;
     let mut edits = Vec::new();
