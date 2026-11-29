@@ -437,3 +437,58 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 日時（UTC） | 作業 | 検証 |
 |---|---|---|
 | 2026-11-29 16:08 | 第9バッチの独立判定は OK。監督側で判定コミット `b48354e` まで push を回収。第10バッチ指示書 `042dcae` を起点に作業を開始し、D-012・D-013 の決定本文を指示書から転記。 | 開始時の main と origin/main が一致し、作業ツリーはクリーン。直前は129件成功。 |
+| 2026-11-29 16:22 | PDF/A-2b の生成、共通の承認手順を使う finalize、実 stdio の試験・操作例をコミット（`6977a8b`・`04fa295`・`7855d2c`）。 | 初版は140件成功。確定 ID と元の版・ハッシュを読み戻し、未承認時の PDF は0件。 |
+| 2026-11-29 16:27 | 実際の変換中に外部編集・全体期限超過を起こして保存直前の照合を追加。独立チェッカーの指摘を受け、自動手順の開始・完了を記録し、状態照会から PDF コピーの復元を外した（`2eac578`）。 | finalize の実 stdio 11件成功。出力コピーが破損・消失した場合も照会は同じ状態と履歴を返した。 |
+| 2026-11-29 16:32 | チェッカーが重複スライド ID、変換環境の故障、原稿作者のメタデータを独自に確認。コアの構造検査、再試行できる変換エラーの記録、原稿作者・日時の PDF への引き継ぎを修正。 | 作成者を持つ週報の PDF 再読試験が成功。 |
+| 2026-11-29 16:35 | 修正版 `4478d47` を実 stdio で起動し、別々の利用者で週報を順次承認。 | 原稿版1と確定 PDF の ID・SHA-256 を状態・履歴・監査・正本で照合。5手順の開始・完了が各1回、履歴23件。 |
+| 2026-11-29 16:42 | `git archive 4478d47` を新規ディレクトリに展開し、空のビルド先で受け入れ検証。生成バイナリの依存ファイルがその展開元を参照することも確認。 | 全143件成功（前回129件）、fmt 差分0、Clippy 警告0。固定3ハッシュとレジストリ全バイトが一致。 |
+| 2026-11-29 16:45 | 独立チェッカーが初版の5指摘を再検証し、`4478d47` を **OK** と判定。判定記録を `a926b51` でコミット。 | 独立環境でも全143件成功。処理中の強制終了から復旧した後の承認・確定・PDF は各1件。 |
+| 2026-11-29 16:46 | 判定記録を含む main を `git push origin main` で送信したが、GitHub の名前解決で失敗（終了128）。 | `git ls-remote` も終了128。ネットワーク権限の拡張は自動拒否。ローカルの追跡参照は指示書 `042dcae`。 |
+
+### 第10バッチのツール別実測
+
+| 対象 | 実測した操作と結果 |
+|---|---|
+| `workflow_start` | `workflow="finalize"` は開始時に文書を検証し、最初の人の `waiting` で応答した。空の承認列は `validation_failed`。同じキーで同時に2回開始しても同じ ID と応答を返した（b・f）。 |
+| `workflow_list_pending` | 順次2名の週報で、Alice・Bob の件数は開始時が1・0。Alice の判断後は0・1、確定 PDF は0件。 |
+| `workflow_approve` と内部の `pdf_finalize` | 最終票をまず永続化し、独立したトランザクションで原稿を開き直した。承認後に版1から版2へ編集して再開すると `verify_hash` で `revision_conflict`、旧版の PDF は0件。新しい版への再承認で `approved_hash=sha256:76196873cb2b893613d2c0ebc6e26341a3ba33c38f591dd7c8c1bc9d7904351e`。変換中の外部編集や期限超過も PDF を公開せずに終了（a・c）。 |
+| `workflow_reject` と再提出 | 並列3名の過半数承認は1票で待機、別の承認者の差し戻しで `rejected`、PDF は0件。請求書の修正依頼は開始者の `waiting`。同じ ID と `workflow="finalize"` で再提出し、再審査後に確定した。 |
+| 本人確認 | 指名外の人・指名外の管理者・`agent:desk`・`service:workflow` は承認と差し戻しの双方で `permission_denied`。別人の `actor` を引数で指定すると `validation_failed`（e）。 |
+| `workflow_get_status` と復旧 | 承認待ちのプロセスを強制終了し、再起動後に状態と履歴が一致。確定イベント書き込みに失敗すると PDF 正本と成功監査は0件。再起動で保存済みの最終票から再開した。正本のコミット後・コピーの公開完了記録前にプロセスを終了した実測でも、同じ確定 ID・バイト・履歴に復旧。最終承認の同時再送でも確定は1件（d・f）。 |
+| `workflow_cancel` | 開始者が600秒の確認トークンで取り消し、`cancelled`。取り消した依頼の PDF は0件。 |
+
+**確定原稿と PDF の照合**　コミット `4478d47` の実 stdio で、週報の依頼 `01M8M2JMT2JRTB7Q7GNZR68BNS` に Alice、Bob の順で承認した。原稿は版1・1,072バイトのまま。生成した1ページ・252,693バイトの PDF の確定 ID は `01M8M2JTFNF6VMW1MVHSFW3DRG`。ファイルから求めた SHA-256 は `6177271f208697bd388b14b00f4ac8fae5d52e301a01df65bc1e678b7dfc7905` で、`result.pdf_hash`、監査、SQLite の正本バイト列と一致した。原稿の `approved_hash` は下表の週報と一致。状態は承認待ち・途中・完了すべてで `workflow-state.json` に適合し、SQLite の `integrity_check` は `ok` だった。
+
+**手順と監査**　連番1〜23の履歴に `validate → 承認成立 → verify_hash → pdf_finalize → notify → completed` が順に現れた。承認を含む5手順の開始・完了は各1件。確定の監査は実行者 `service:workflow`、最終承認者 `user:bob`、確認手段 `workflow_approval`、再送キー `01M8M2JMT2JRTB7Q7GNZR68BNS:pdf_finalize`。通知は依頼の開始者宛てのイベントとして記録した。
+
+**検証と復旧**　不備のある請求書テンプレートでは8件の指摘が返り、生成済み請求書は修正依頼と再提出を経て確定した。重複スライド ID は承認前に位置付きで拒否し、正規化警告のある原稿の作成者は PDF の `dc:creator` に残った。2ページの提案書でも確定・復旧を確認。変換時に ICC プロファイルが読めないと、`pdf_generation_failed` が状態・履歴・監査に残り、環境修復後に元の再送キーで判断1件・確定1件となった。
+
+### 第10バッチの受け入れ検証
+
+| 項目 | 実測 |
+|---|---|
+| 公開範囲 | ツールの新規公開は0件。実接続の `tools/list`、capabilities、レジストリは28件（読み取り13、変更15）で一致。`workflow=true`、`signing=false`。PDF 確定はグラフの内部 action。 |
+| 実 stdio (a)〜(f) | 確定 ID・PDF 全バイトの照合、承認不足で PDF 0件、最終承認後の版変更で旧版0件、プロセス再起動後の復旧、エージェント・サービスの承認拒否、同じキーでの同時開始と最終票再送で確定1件を確認。 |
+| 回帰試験の追加 | 実 stdio に13件、PDF 出力に1件を追加。確定処理の途中停止・再起動、原稿構造の検査と PDF の作成者情報、変換環境を直してからの同じ承認による再開も対象とした。 |
+| `cargo test --locked --workspace` | 143件成功、失敗0、無視0。office-core 77、office-inspect 2、office-mcp 41（単体2・実 stdio 39）、office-pdf 12、office-web 11。 |
+| 書式・静的検査・ビルド | `cargo fmt --check` は差分0バイト。`cargo clippy --locked --workspace --all-targets -- -D warnings` は警告0。`cargo build --locked --workspace` も成功。 |
+| レジストリ | 上記ビルドの `office-mcp --print-registry` と `docs/schemas/mcp-tools.json` は `cmp` 成功。67,053バイト、SHA-256 `9ad212eae57d7e112744b1a0a26766d045aad32072ad87f8acdc6a5b3f964e6d`。 |
+| 決定台帳 | 指示書の D-012 本文114文字、D-013 本文238文字を文字列として照合し、表題・日付・決定者とともに完全一致。D-012 より前の台帳全体は起点 `042dcae` とバイト一致。 |
+| 原本 | `042dcae` と比較して `tests/fixtures/` の差分0。`office-inspect` の3件の content_hash は従来値と一致。 |
+| 独立判定 | **OK**（実装 `4478d47`、判定 `a926b51`）。独立した2巡7判断の試験でも履歴48件と監査が対応し、原稿の未知メタデータを保持。確定 PDF の埋め込みフォント4種、Unicode 写像4件、2,576バイトの ICC を実ファイルで確認。[第10バッチ独立レビュー](docs/REVIEW_BATCH10.md) |
+| push | `git push origin main` は `Could not resolve host: github.com` で終了128。GitHub Actions の照会も API 接続失敗。 |
+
+| 固定原稿 | 入力バイト | content_hash（SHA-256） |
+|---|---:|---|
+| `weekly-report.jmd` | 1,072 | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| `invoice.jsheet` | 3,026 | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| `proposal.jslide` | 2,043 | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
+
+### 第10バッチの要確認
+
+- **D-011**　帳票生成の再送キー必須化は追記案のまま、Shota の確定待ち。
+- **次の段階**　`signing` と `approval_to_signing` の2グラフは実 stdio で `unsupported`。Python の LangGraph サービスと定期ジョブは次バッチ以降。今回の finalize は人間の承認を1人以上必要とし、各手順の承認者・順序・quorum の判定を approval と共有する。
+- **N2**　並列の `any`・`majority` でも、成立前の差し戻し1票で依頼を終了する現行動作を引き継いだ。別紙3 第4.3節に差し戻しの必要票数が明記されていないため、拒否を1票で確定するか quorum で集約するかは次回の仕様改訂で決める。
+- **N3**　finalize の承認時・承認後の `verify_hash` とも、原稿の消失・破損を検知すると `failed`。承認後の消失を実測し、原稿を戻しても再開せず PDF は0件だった。別紙3 第3章で `failed` は復旧不能な失敗を示すが、一時的な改名・保存中の破損は利用者が直せる。修正待ちと終端を分ける基準は次バッチ以降で検討する。
+- **PDF/A の検証範囲**　Ghostscript の PDF/A-2b 出力、非適合時の中止設定、出力 PDF の XMP 宣言・ICC・フォント埋め込み・ToUnicode・日本語テキストの読み戻しを確認した。この環境では veraPDF による規格全項目の独立検査は実施していない。[Ghostscript の PDF/A 出力仕様](https://ghostscript.readthedocs.io/en/latest/VectorDevices.html#creating-a-pdf-a-document)
+- **GitHub 反映待ち**　16:46 UTC 時点で、実装・独立判定を含む `main` の送信とリモート先端照会が DNS で失敗した。ネットワーク権限を拡張しての push は環境の承認設定 `sandbox_approval=false` で自動拒否。GitHub CLI も API に接続できず、リモート先端と今回の CI は確認待ち。ローカルの `origin/main` が最後に記録した送信は `042dcae`。
