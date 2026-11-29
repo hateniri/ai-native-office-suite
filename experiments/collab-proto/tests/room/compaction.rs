@@ -47,6 +47,8 @@ fn missing_or_lagging_member_blocks_compaction_until_its_offline_edits_arrive() 
             .is_err()
     );
     assert_eq!(p[0].cursor().unwrap(), current);
+    // The nonempty sentinel above is not a generation file.
+    let path = dir.path().join("synchronized-epoch");
     room.compact(&mut p, &path).unwrap();
     assert!(p[1].receive(&old_packet).is_err());
     let (_, restored) = Room::restore_group(&path).unwrap();
@@ -177,7 +179,7 @@ fn mixed_text_and_moves_follow_an_uncompressed_control_for_sixteen_histories() {
             settle(&mut original);
         }
         let (_, mut control) = copies(&room, &mut original, dir.path());
-        room.compact(&mut original, &dir.path().join("epoch"))
+        room.compact(&mut original, &dir.path().join(format!("epoch-{case}")))
             .unwrap();
         for wave in 0..3 {
             for (peer, compressed) in control.iter_mut().zip(&mut original) {

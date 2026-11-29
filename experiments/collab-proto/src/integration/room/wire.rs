@@ -4,6 +4,10 @@ use std::fs;
 
 const MAGIC: &[u8] = b"office-room/1\n";
 
+pub(super) fn kind(bytes: &[u8]) -> Option<u8> {
+    bytes.strip_prefix(MAGIC)?.first().copied()
+}
+
 // Keep the Yrs v1 update binary. Only the short header is JSON. The checksum
 // catches torn files or damaged packets; it is not a credential.
 pub(super) fn pack<T: Serialize>(kind: u8, header: &T, native: &[u8]) -> io::Result<Vec<u8>> {
@@ -55,6 +59,8 @@ struct Checkpoint {
 pub(super) struct Group {
     pub room: Room,
     pub delivered: BTreeMap<u8, BTreeSet<Revival>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub chains: BTreeMap<u8, Vec<String>>,
 }
 
 impl Peer {
@@ -137,8 +143,11 @@ impl Room {
     }
 
     pub fn resume(&self, device: Device, path: &Path) -> io::Result<Peer> {
-        let bytes = fs::read(path)?;
-        let (meta, native) = unpack::<Checkpoint>(b'P', &bytes)?;
+        self.resume_bytes(device, &fs::read(path)?)
+    }
+
+    pub(super) fn resume_bytes(&self, device: Device, bytes: &[u8]) -> io::Result<Peer> {
+        let (meta, native) = unpack::<Checkpoint>(b'P', bytes)?;
         self.verify(meta.context)?;
         if meta.context.writer.device != device {
             return Err(invalid(
@@ -162,20 +171,30 @@ impl Room {
     /// replacement. Current same-epoch device checkpoints can then catch up.
     pub fn restore_group(path: &Path) -> io::Result<(Self, Vec<Peer>)> {
         let bytes = fs::read(path)?;
+        Self::decode_group(super::retention::current(&bytes)?)
+    }
+
+    pub(super) fn decode_group(bytes: &[u8]) -> io::Result<(Self, Vec<Peer>)> {
         let (
             Group {
                 room,
                 mut delivered,
+                chains,
             },
             native,
-        ) = unpack(b'G', &bytes)?;
+        ) = unpack(b'G', bytes)?;
         room.validate()?;
-        if !delivered.keys().eq(room.active.iter()) {
+        if !delivered.keys().eq(room.active.iter())
+            || chains
+                .iter()
+                .any(|(s, v)| !room.active.contains(s) || v.is_empty())
+        {
             return Err(invalid("incomplete room checkpoint"));
         }
         let mut peers = Vec::new();
         for &slot in &room.active {
             let mut peer = Peer::join(&room, slot, native)?;
+            peer.chains.clone_from(&chains);
             peer.restore_inbox(delivered.remove(&slot).unwrap())?;
             peers.push(peer);
         }

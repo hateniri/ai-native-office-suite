@@ -66,8 +66,21 @@ impl Peer {
     /// Even for an empty diff a common head must match: Yrs vectors alone
     /// cannot distinguish two offline writers using the same client and clock.
     pub fn delta_for(&self, remote: &[u8]) -> io::Result<Vec<u8>> {
+        self.delta_from(remote, None)
+    }
+
+    pub(super) fn delta_from(
+        &self,
+        remote: &[u8],
+        expected: Option<Context>,
+    ) -> io::Result<Vec<u8>> {
         let (cursor, vector) = unpack::<Cursor>(b'V', remote)?;
         self.room.verify(cursor.context)?;
+        if expected.is_some_and(|ctx| ctx != cursor.context) {
+            return Err(invalid(
+                "cursor writer differs from the enrolled transport endpoint",
+            ));
+        }
         let mut proofs = BTreeMap::new();
         for (&id, chain) in &self.chains {
             let start = if let Some(tip) = cursor.tips.get(&id) {
@@ -102,8 +115,21 @@ impl Peer {
     /// third device. A delta for a newer base can be requested again at the
     /// receiver's current cursor.
     pub fn receive(&mut self, packet: &[u8]) -> io::Result<Vec<Notice>> {
+        self.receive_from(packet, None)
+    }
+
+    pub(super) fn receive_from(
+        &mut self,
+        packet: &[u8],
+        expected: Option<Context>,
+    ) -> io::Result<Vec<Notice>> {
         let (delta, native) = unpack::<Delta>(b'U', packet)?;
         self.room.verify(delta.context)?;
+        if expected.is_some_and(|ctx| ctx != delta.context) {
+            return Err(invalid(
+                "delta writer differs from the enrolled transport endpoint",
+            ));
+        }
         let required = StateVector::decode_v1(&delta.required_vector).map_err(io::Error::other)?;
         let current = StateVector::decode_v1(&self.doc.replica().store.state_vector())
             .map_err(io::Error::other)?;

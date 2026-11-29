@@ -263,8 +263,29 @@ impl Room {
         let group = Group {
             room: next.clone(),
             delivered,
+            chains: BTreeMap::new(),
         };
-        super::super::replace_file(path, &pack(b'G', &group, &native)?, || {
+        let current = pack(b'G', &group, &native)?;
+        let _lock = super::retention::lock(path)?;
+        let previous = super::retention::previous_at(path, self, assignment.is_some())?;
+        let bytes = if assignment.is_none() {
+            let old_group = Group {
+                room: self.clone(),
+                delivered: peers
+                    .iter()
+                    .map(|p| (p.writer.slot, p.delivered.clone()))
+                    .collect(),
+                chains: peers[0].chains.clone(),
+            };
+            let raw = peers[0].doc.replica_mut().save();
+            let archive = pack(b'G', &old_group, &raw)?;
+            super::retention::bundle(&current, &archive, &canonical)?
+        } else if let Some((archive, canonical)) = previous {
+            super::retention::bundle(&current, &archive, &canonical)?
+        } else {
+            current
+        };
+        super::super::replace_file(path, &bytes, || {
             *self = next;
             *peers = replacements;
         })

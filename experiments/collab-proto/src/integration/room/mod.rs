@@ -1,9 +1,14 @@
 //! A closed, centrally enrolled group of independent, offline-capable editors.
 //! Only fenced packets cross this boundary; the underlying Yrs sessions stay private.
 mod barrier;
+pub mod delivery;
+pub mod injection;
+mod retention;
 mod sync;
 mod wire;
 pub use barrier::{Activity, Metrics};
+pub use retention::lock as lock_checkpoint;
+pub use retention::{GenerationSizes, RecoveredGeneration};
 
 use super::{JmdSession, MAX_EDITORS, Revival, SheetTrial, invalid};
 use crate::{Attribute, Change, Id, Op, Replica, Store, YrsStore};
@@ -130,7 +135,7 @@ impl Room {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Context {
     room: Id,
     epoch: Id,
