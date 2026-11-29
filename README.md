@@ -54,7 +54,30 @@ cargo build --locked -p office-mcp
 
 文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
 
-全60件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する34件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+コア全60件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開するコア34件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+
+### 読み取り専用プラグインを追加する
+
+ワークスペース直下の `.office-plugins/` に、プラグイン1件につき UTF-8 の JSON ファイルを1個置きます。上で作ったワークスペースに見本をインストールするには、リポジトリ直下で次を実行し、MCP クライアントでサーバーを再起動してください。
+
+```sh
+mkdir -p /tmp/office-mcp-demo/.office-plugins
+cp examples/plugins/document-stats.json /tmp/office-mcp-demo/.office-plugins/
+```
+
+`tools/list` に `plugin.document_stats.count_blocks` が加わり、合計35件になります。`office_get_capabilities` の `tools` にはコア34件、`plugins` にはインストールした各プラグインの `plugin_id`、`version`、ツール名の一覧が出ます。次の `tools/call` は週報の子孫を含むブロック数 `block_count: 26` と、読み取った文書の ID・版・ハッシュを返します。
+
+```json
+{"name":"plugin.document_stats.count_blocks","arguments":{"path":"weekly-report.jmd"}}
+```
+
+自分の名前で追加するには、見本を別の `.json` ファイルにコピーし、`plugin_id` を例えば `team_stats` に、`tools[0].name` を `plugin.team_stats.count_blocks` に変更します。`version` は版を表す文字列、`description` はクライアントで利用者に見せる説明です。名前の各部分には半角英数字・ハイフン・アンダースコアを使います。コアの予約接頭辞（`office_`、`doc_`、`sheet_`、`slides_`、`file_`、`workflow_`、`signing_`、`search_`）は使用できません。変更後に再起動し、新しい完全修飾名で同じ呼び出しを試せます。[見本の全項目](examples/plugins/document-stats.json)
+
+`implementation` にはサーバーに同梱された処理を指定します。現在の `document_block_count` は `.jmd` を対象とし、`read_only` は `true`、`destructive` は `false` です。`inputSchema` と `outputSchema` は必須で、ルートを `type: object` とした Draft 2020-12 のインライン定義を使います。スキーマの参照は使えません。文書は `path` か `document_id` で指定でき、併記時は ID が優先されます。マニフェスト1件の上限は256 KiBです。
+
+起動時に不正な定義が見つかると、そのプラグイン全体を公開から外し、標準エラーに `plugin_rejected` の JSON を1行出します。`manifest`、`plugin_id`、`tool`、`reason`、`message` で該当箇所を特定できます。JSON を読めない場合はファイル名から確認してください。修正は次回起動時に反映されます。
+
+呼び出しには接続者の文書閲覧権限が必要です。成功と失敗はワークスペース直下の `.office-state.sqlite3` の `audit` テーブルに残り、`entry` 内の `actor`、`plugin_actor`、`tool`、`ok`、`status` で追跡できます。監査を書き込めないときは呼び出しが失敗し、標準エラーに `plugin_audit_unavailable` と記録されます。
 
 ## 文書の承認を依頼する
 

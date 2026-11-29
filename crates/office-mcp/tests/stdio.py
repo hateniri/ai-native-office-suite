@@ -30,13 +30,13 @@ GOLDEN = {
 
 
 class Client:
-    def __init__(self, binary, root, *, umask=-1, token=None):
+    def __init__(self, binary, root, *, umask=-1, token=None, stderr=None):
         env = os.environ.copy()
         env.pop("OFFICE_MCP_TOKEN", None)
         if token is not None:
             env["OFFICE_MCP_TOKEN"] = token
         self.p = subprocess.Popen([binary, "--workspace", root], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, encoding="utf-8", umask=umask, env=env)
+                                  stdout=subprocess.PIPE, stderr=stderr, encoding="utf-8", umask=umask, env=env)
         self.interrupted = False
         self.i = 0
         hello = self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
@@ -80,8 +80,8 @@ class Client:
 
 
 @contextlib.contextmanager
-def client(binary, root, *, umask=-1, token=None):
-    c = Client(binary, root, umask=umask, token=token)
+def client(binary, root, *, umask=-1, token=None, stderr=None):
+    c = Client(binary, root, umask=umask, token=token, stderr=stderr)
     try:
         yield c
     finally:

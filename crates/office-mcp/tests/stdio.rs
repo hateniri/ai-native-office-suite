@@ -2,6 +2,7 @@ use std::{path::Path, process::Command};
 
 fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
+        Some(("plugin", case)) => ("plugin_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
         Some(("finalize", case)) => ("finalize_stdio.py", case),
@@ -263,4 +264,44 @@ fn verification_is_read_only_and_locates_invalid_signer_metadata() {
 #[test]
 fn interrupted_signing_store_creation_preserves_existing_workflows() {
     scenario("signing/initialize");
+}
+
+#[test]
+fn plugin_discovery_and_document_block_count() {
+    scenario("plugin/discovery");
+}
+
+#[test]
+fn plugin_rejects_reserved_names_and_core_collisions() {
+    scenario("plugin/namespaces");
+}
+
+#[test]
+fn plugin_isolates_invalid_manifests_and_reports_schema_failures() {
+    scenario("plugin/invalid");
+}
+
+#[test]
+fn plugin_with_duplicate_names_or_ids_has_no_partial_registration() {
+    scenario("plugin/duplicates");
+}
+
+#[test]
+fn plugin_empty_registry_preserves_batch11_responses() {
+    scenario("plugin/empty");
+}
+
+#[test]
+fn plugin_restart_loads_a_stable_workspace_registry() {
+    scenario("plugin/restart");
+}
+
+#[test]
+fn plugin_enforces_actor_access_and_persists_each_execution_outcome() {
+    scenario("plugin/auditing");
+}
+
+#[test]
+fn plugin_audits_output_and_storage_failures_without_terminating_stdio() {
+    scenario("plugin/failures");
 }
