@@ -2126,7 +2126,8 @@
           "data",
           "template_id",
           "title",
-          "base_revision"
+          "base_revision",
+          "idempotency_key"
         ],
         "type": "object"
       },

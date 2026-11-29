@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,7 @@ def letters_and_failures(binary, root):
     shutil.copy2(FIXTURES / "forms" / LETTER, root / LETTER)
     before = {p.name: p.read_bytes() for p in root.iterdir()}
     with client(binary, root) as c:
-        letter = {"template_id": LETTER, "base_revision": 1, "title": "送付状",
+        letter = {"template_id": LETTER, "base_revision": 1, "title": "送付状", "idempotency_key": "letter-once",
                   "data": {"fields": {"件名": "文具のご請求", "宛名": "*青葉*", "金額": 413}}}
         for fields in [{"件名": "題"}, {"件名": ["誤型"]}]:
             v = c.call("generate_from_template", {**letter, "data": {"fields": fields}}, "validation_failed")
@@ -175,8 +176,95 @@ def rounding_templates(binary, root):
             assert [v["value"] for v in cells["cells"] if v["ref"] in ("B9", "B11")] == expected
 
 
+def document_modes(binary, root):
+    template = root / TEMPLATE
+    for mask, mode in [(0o022, 0o644), (0o077, 0o664), (0o022, 0o600), (0o022, 0o444)]:
+        template.chmod(mode)
+        with client(binary, root, umask=mask) as c:
+            args = {**generate_args(TEMPLATE), "idempotency_key": f"mode-{mode:o}"}
+            new = c.call("generate_from_template", args)
+            path = root / new["path"]
+            assert stat.S_IMODE(path.stat().st_mode) == mode
+            edit = {"path": path.name, "sheet": "請求書", "ref": "A1", "value": "訂正請求書", "base_revision": 1}
+            if mode == 0o444:
+                c.call("sheet_set_cell", edit, "permission_denied")
+            else:
+                assert c.call("sheet_set_cell", edit)["revision"] == 2
+            assert stat.S_IMODE(path.stat().st_mode) == stat.S_IMODE(template.stat().st_mode) == mode
+            print(f"umask {mask:03o}, template {mode:04o}, generated and after update {path.stat().st_mode & 0o777:04o}")
+
+
+def rich_invoice_template(template):
+    book = json.loads(template.read_bytes())
+    def field(name):
+        return {"t": "field", "name": name}
+    def paragraph(suffix, name):
+        return {"type": "paragraph", "id": "01J9Z3K7Q8M2N4P6R8T0V2X5" + suffix, "content": [field(name)]}
+    values = {
+        "B2": [{"type": "quote", "id": "01J9Z3K7Q8M2N4P6R8T0V2X5A0", "children": [paragraph("A1", "発行者名")]}],
+        "B3": [{"t": "link", "href": "#issuer", "content": [field("登録番号")]}],
+        "B4": [field("受領者名")],
+        "B5": [paragraph("A2", "取引年月日")],
+        "B6": [field("端数処理")],
+    }
+    for cell in book["sheets"][1]["cells"]:
+        if cell["ref"] in values:
+            cell["value"] = values[cell["ref"]]
+    template.write_text(json.dumps(book, ensure_ascii=False), encoding="utf-8")
+
+
+def rich_invoice(binary, root):
+    template = root / TEMPLATE
+    rich_invoice_template(template)
+    before = template.read_bytes()
+    with client(binary, root) as c:
+        empty = c.call("validate_form", {"path": TEMPLATE, **RULE})
+        locations = {i["code"]: i["location"] for i in empty["issues"]}
+        for code, cell in [("issuer", "B2"), ("registration_number", "B3"), ("recipient", "B4"),
+                           ("transaction_date", "B5"), ("rounding", "B6")]:
+            assert locations[code + ".missing"].endswith("/cells/" + cell), locations
+            assert code + ".invalid" not in locations
+        new = c.call("generate_from_template", generate_args(TEMPLATE))
+        generated = root / new["path"]
+        generated_bytes = generated.read_bytes()
+        doc = {"document_id": new["document_id"]}
+        result = c.call("validate_form", {**doc, **RULE})
+        assert result["issues"] == [] and result["total"] == 413, result
+        assert [g["tax"] for g in result["totals"]] == [19, 14]
+        raw = c.call("sheet_get_range", {**doc, "sheet": "請求書", "range": "B2:B2"})["cells"][0]["value"]
+        assert raw[0]["children"][0]["content"] == [{"t": "text", "text": FIELDS["発行者名"]}]
+        assert template.read_bytes() == before and generated.read_bytes() == generated_bytes
+        print("rich invoice", new["document_id"], "missing text fields before 5, issues after", len(result["issues"]),
+              "taxes", [g["tax"] for g in result["totals"]], "total", result["total"])
+
+
+def required_generation_key(binary, root):
+    args = generate_args(TEMPLATE)
+    missing = {k: v for k, v in args.items() if k != "idempotency_key"}
+    with client(binary, root) as c:
+        tools = c.request("tools/list", {})["tools"]
+        assert [t["name"] for t in tools if "idempotency_key" in t["inputSchema"]["required"]] == ["generate_from_template"]
+        tool = next(t for t in tools if t["name"] == "generate_from_template")
+        assert tool["annotations"]["idempotentHint"] is True
+        for request in (missing, missing, {**args, "idempotency_key": ""}, {**args, "idempotency_key": None}):
+            error = c.call("generate_from_template", request, "validation_failed")["error"]
+            assert "idempotency_key" in json.dumps(error)
+            assert set(p.name for p in root.glob("*.jsheet")) == {TEMPLATE}
+        first = c.call("generate_from_template", args)
+    with client(binary, root) as c:
+        assert c.call("generate_from_template", args) == first
+        assert len(list(root.glob("*.jsheet"))) == 2
+        c.call("generate_from_template", {**args, "title": "別の題名"}, "validation_failed")
+        second = c.call("generate_from_template", {**args, "idempotency_key": "second-invoice"})
+        assert first["document_id"] != second["document_id"]
+        assert {p.name for p in root.glob("*.jsheet")} == {TEMPLATE, first["path"], second["path"]}
+        print("generated documents: missing key 0, original and replay 1, different key 2",
+              first["document_id"], second["document_id"])
+
+
 if __name__ == "__main__":
-    cases = {f.__name__: f for f in (worksheet, letters_and_failures, existing_invoices, concurrent_creation, rounding_templates)}
+    cases = {f.__name__: f for f in (worksheet, letters_and_failures, existing_invoices, concurrent_creation,
+                                     rounding_templates, document_modes, rich_invoice, required_generation_key)}
     with tempfile.TemporaryDirectory(prefix="office-forms-") as tmp:
         root = Path(tmp)
         shutil.copy2(FIXTURES / "forms" / TEMPLATE, root / TEMPLATE)

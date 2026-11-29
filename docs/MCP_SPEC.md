@@ -46,7 +46,7 @@
   - 一致: 適用し、新しい `revision` と `content_hash` を返す
   - 不一致: `revision_conflict` エラー。現在の `revision` と、競合箇所の要約を返す。AIは読み直してから再試行する
 - 人間の編集中にAIが変更する場合も同じ規則。人間側UIも内部で同じリビジョン管理を使う
-- `idempotency_key`（任意、文字列）: 同じキーでの再送は初回の結果を返し、二重適用しない。ネットワーク再送やAIのリトライ対策
+- `idempotency_key` は文字列で、同じキー・同じ引数での再送には初回の結果を返す。`generate_from_template` では必須、その他の変更系では任意。生成時はテンプレートの版が進まないため、キーで二重発行を防ぐ（D-011 追記案）。
 
 ## 4. 共通の入出力
 
@@ -180,7 +180,7 @@ AIが一連の操作を1回の呼び出しで原子的に適用するための�
 ### 6.5 帳票・生成
 | ツール | 種別 | 必須入力 | 主な返却 | 説明 |
 |---|---|---|---|---|
-| generate_from_template | 書 | template_id, data（差込データ）, title | document_id, revision | テンプレート（.jmd / .jsheet）へデータを差し込んで新規文書を生成。帳票作成の主経路 |
+| generate_from_template | 書 | template_id, data（差込データ）, title, idempotency_key | document_id, revision | テンプレート（.jmd / .jsheet）へデータを差し込んで新規文書を生成。キーが欠けた要求は validation_failed。同じキーでの再送には同じ文書 ID を返す。 |
 | validate_form | 読 | document_id, rule_set（例: invoice-jp） | issues（不足項目、形式不正の一覧） | インボイス等の必須項目検証。文書は変更しない |
 
 ### 6.6 エクスポート・確定PDF

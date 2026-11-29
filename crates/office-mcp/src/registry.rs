@@ -91,6 +91,9 @@ pub fn catalog() -> Value {
                 "idempotency_key".into(),
                 json!({"type":"string","minLength":1,"maxLength":256}),
             );
+            if def["requires_idempotency_key"] == true {
+                required.push("idempotency_key");
+            }
             if destructive {
                 properties.insert(
                     "confirmation_token".into(),

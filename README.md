@@ -64,7 +64,7 @@ cargo build --locked -p office-mcp
 cp tests/fixtures/forms/invoice-template.jsheet tests/fixtures/forms/letter-template.jmd /tmp/office-mcp-demo/
 ```
 
-`file_read_meta` でテンプレートの `revision` を読み、`generate_from_template` の `base_revision` に渡します。`template_id` は文書 ID または相対パスです。次は未編集のテンプレートに4行を差し込む `tools/call` の例です。
+`file_read_meta` でテンプレートの `revision` を読み、`generate_from_template` の `base_revision` に渡します。`template_id` は文書 ID または相対パスです。**生成には `idempotency_key`（1〜256文字）が必須です。** 1回の発行につき1つのキーを決め、再送には同じキーと引数を使います。次は未編集のテンプレートに4行を差し込む `tools/call` の例です。
 
 ```json
 {
@@ -95,13 +95,14 @@ cp tests/fixtures/forms/invoice-template.jsheet tests/fixtures/forms/letter-temp
 }
 ```
 
-生成物はテンプレートと同じディレクトリの `<新しい文書ID>.jsheet` または `.jmd` です。応答には新しい `document_id`、`path`、`revision`（1）、`content_hash` が含まれます。同じ引数・再送キーで再接続後も初回の結果を取得できます。
+生成物はテンプレートと同じディレクトリの `<新しい文書ID>.jsheet` または `.jmd` です。応答には新しい `document_id`、`path`、`revision`（1）、`content_hash` が含まれます。再接続後も同じ再送キーと引数で初回の結果を取得できます。キーの省略・空文字は `validation_failed` で、新規文書は0件です。別の帳票を発行するときは新しいキーを使います。
 
 **テンプレートの作り方**
 
 - .jmd は本文に `{{field:宛名}}` のような差込欄を置きます。送付状の例では `data.fields` に `{"件名":"文具のご請求","宛名":"みどり商店","金額":413}` を渡します。
 - .jsheet は layout セルに同じ差込欄を置きます。欄がセル全体を占める場合は元の JSON 型を使い、文章の途中では文字列にします。差込値には文字列・数値・真偽値を指定できます。式から差込値を使うときは、そのセルを参照します。
-- `data.tables` は表名またはシート ID をキーとし、`replace` は明細全体を差し替え、`append` は既存行に追記します。各行には入力可能な全列を列名または列 ID で指定し、空欄には `null` を渡します。計算列の保存値はコアが `null` にします。差込値の欠落や型違いは、位置付きの `validation_failed` で返ります。
+- `data.tables` は表名またはシート ID をキーとし、`replace` は明細全体を差し替え、`append` は既存行に追記します。各行には入力可能な全列を列名または列 ID で指定し、空欄には `null` を渡します。計算列の保存値はコアが `null` にします。必須の差込値が欠けた場合や、表の行で列の型と入力値が違う場合は、位置付きの `validation_failed` が返ります。
+- layout の `data.fields` は文字列・数値・真偽値を受け付け、日付や登録番号などの帳票上の書式は生成後の `validate_form` が検査します。例えば取引年月日を数値 `20261129` で渡すと生成は成功し、検証で `transaction_date.invalid` が返ります。
 
 **生成した請求書を検証する**
 

@@ -309,6 +309,12 @@ impl Server {
         Ok(result)
     }
     fn generate(&self, s: &mut Snapshot, req: &Request<'_>) -> Result<Value, Value> {
+        let key = req.args["idempotency_key"].as_str().ok_or_else(|| {
+            problem(Problem::invalid(
+                "/idempotency_key",
+                "生成には再送キーが必要です。",
+            ))
+        })?;
         let generated = office_core::forms::generate_from_template(
             &s.bytes,
             &s.document,
@@ -330,19 +336,19 @@ impl Server {
         audit["document_id"] = json!(generated.id);
         audit["before_revision"] = json!(0);
         audit["before_content_hash"] = Value::Null;
-        let receipt = req.args["idempotency_key"].as_str().map(|key| Receipt {
+        let receipt = Receipt {
             actor: self.actor.clone(),
             key: key.into(),
             fingerprint: req.fingerprint.clone(),
             result: result.clone(),
-        });
+        };
         s.create_sibling(
             generated.id,
             generated.format,
             &generated.bytes,
             OperationRecord {
                 audit: Some(audit),
-                receipt,
+                receipt: Some(receipt),
                 ..Default::default()
             },
         )

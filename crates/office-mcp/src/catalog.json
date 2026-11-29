@@ -510,6 +510,7 @@
     "description": "テンプレートへデータを差し込み新規文書を生成",
     "access": "write",
     "available": true,
+    "requires_idempotency_key": true,
     "inputs": {
       "template_id": {"type":"string","minLength":1,"description":"テンプレートの文書 ID またはワークスペース内の相対パス"},
       "data": {

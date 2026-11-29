@@ -27,9 +27,9 @@ GOLDEN = {
 
 
 class Client:
-    def __init__(self, binary, root):
+    def __init__(self, binary, root, *, umask=-1):
         self.p = subprocess.Popen([binary, "--workspace", root], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, encoding="utf-8")
+                                  stdout=subprocess.PIPE, encoding="utf-8", umask=umask)
         self.i = 0
         hello = self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                              "clientInfo": {"name": "office-integration", "version": "1"}})
@@ -63,8 +63,8 @@ class Client:
 
 
 @contextlib.contextmanager
-def client(binary, root):
-    c = Client(binary, root)
+def client(binary, root, *, umask=-1):
+    c = Client(binary, root, umask=umask)
     try:
         yield c
     finally:

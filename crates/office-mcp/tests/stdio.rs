@@ -77,3 +77,19 @@ fn simultaneous_generation_replays_one_document() {
 fn one_template_renders_all_three_declared_rounding_methods() {
     scenario("forms/rounding_templates");
 }
+
+#[cfg(unix)]
+#[test]
+fn generated_and_updated_documents_inherit_template_permissions() {
+    scenario("forms/document_modes");
+}
+
+#[test]
+fn generate_and_validate_rich_invoice_fields() {
+    scenario("forms/rich_invoice");
+}
+
+#[test]
+fn a_generation_key_is_required_for_idempotent_retries() {
+    scenario("forms/required_generation_key");
+}
