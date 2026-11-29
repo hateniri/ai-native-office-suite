@@ -91,3 +91,30 @@ fn guards_reject_unsupported_edits_as_a_batch() {
         .is_none()
     );
 }
+
+#[test]
+fn empty_headings_and_list_items_can_be_filled_without_changing_their_ids() {
+    let (front, _) = std::str::from_utf8(REPORT)
+        .unwrap()
+        .split_once("\n---\n")
+        .unwrap();
+    let original = doc(format!("{front}\n---\n\n#\n\n-\n\n{{{{ref:figure:図}}}}\n").as_bytes());
+    let item = &original.blocks[1].children()[0];
+    let bytes = edit_jmd_text(
+        &original,
+        &[
+            text(&original.blocks[0], &[0], "表題"),
+            text(item, &[0], "項目"),
+            text(&original.blocks[2], &[1], "を参照"),
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    let reread = doc(&bytes);
+    assert_eq!(reread.blocks[0].id(), original.blocks[0].id());
+    assert_eq!(reread.blocks[1].children()[0].id(), item.id());
+    let output = std::str::from_utf8(&bytes).unwrap();
+    for expected in ["# 表題", "- 項目", "{{ref:figure:図}}を参照"] {
+        assert!(output.contains(expected));
+    }
+}

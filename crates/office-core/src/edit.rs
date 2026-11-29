@@ -2,7 +2,7 @@
 //! and opaque source stay with the original model rather than coming from a UI.
 use crate::{
     Block, BlockKind, CURRENT_VERSION, DocFile, Document, Id, Inline, InlineKind, InlineValue,
-    SaveError, SaveMode, load, save,
+    KnownBlock, SaveError, SaveMode, load, save,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -20,7 +20,8 @@ pub enum TextPart {
 #[serde(deny_unknown_fields)]
 pub struct TextEdit {
     pub block_id: Id,
-    /// Index in the block's content, followed by indices into nested link labels.
+    /// Content index followed by indices into nested link labels. A single
+    /// terminal index appends plain text without replacing protected elements.
     pub inline_path: Vec<usize>,
     #[serde(default)]
     pub part: TextPart,
@@ -84,34 +85,65 @@ fn apply(
         }
         let Block::Known(block) = block else { continue };
         if let Some(edits) = pending.remove(&block.id) {
-            if !matches!(block.kind, BlockKind::Heading | BlockKind::Paragraph) {
-                return Err(SaveError(format!(
-                    "このブロックは読み取り専用です ({})",
-                    block.id
-                )));
-            }
-            for edit in edits {
-                let text = text_slot(&mut block.content, &edit.inline_path, edit.part).ok_or_else(
-                    || {
-                        SaveError(format!(
-                            "このインライン要素は指定の方法で編集できません ({})",
-                            block.id
-                        ))
-                    },
-                )?;
-                let replacement = crate::normalize_string(&edit.text);
-                if replacement.chars().any(crate::forbidden) {
-                    return Err(SaveError("本文に使用できない制御文字があります".into()));
+            match block.kind {
+                BlockKind::Heading | BlockKind::Paragraph => {
+                    *changed |= edit_content(&mut block.content, &edits)?;
                 }
-                if *text != replacement {
-                    *text = replacement;
-                    *changed = true;
+                BlockKind::ListItem if block.children.is_empty() => {
+                    let mut content = Vec::new();
+                    if edit_content(&mut content, &edits)? {
+                        let mut paragraph = KnownBlock::new(
+                            Id::generate().map_err(|e| SaveError(e.to_string()))?,
+                            BlockKind::Paragraph,
+                        );
+                        paragraph.content = content;
+                        block.children.push(Block::Known(paragraph));
+                        *changed = true;
+                    }
+                }
+                _ => {
+                    return Err(SaveError(format!(
+                        "このブロックは読み取り専用です ({})",
+                        block.id
+                    )));
                 }
             }
         }
         apply(&mut block.children, pending, changed)?;
     }
     Ok(())
+}
+
+fn edit_content(content: &mut Vec<Inline>, edits: &[&TextEdit]) -> Result<bool, SaveError> {
+    let original_len = content.len();
+    let mut changed = false;
+    for edit in edits {
+        let replacement = crate::normalize_string(&edit.text);
+        if replacement.chars().any(crate::forbidden) {
+            return Err(SaveError("本文に使用できない制御文字があります".into()));
+        }
+        // A terminal text slot lets an editor fill an empty heading or add
+        // text beside a protected reference without replacing that reference.
+        if edit.part == TextPart::Text && edit.inline_path == [original_len] {
+            if !replacement.is_empty() {
+                content.push(Inline::text(replacement));
+                changed = true;
+            }
+            continue;
+        }
+        let text = text_slot(&mut content[..original_len], &edit.inline_path, edit.part)
+            .ok_or_else(|| {
+                SaveError(format!(
+                    "このインライン要素は指定の方法で編集できません ({})",
+                    edit.block_id
+                ))
+            })?;
+        if *text != replacement {
+            *text = replacement;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 fn text_slot<'a>(
