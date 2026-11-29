@@ -795,7 +795,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 固定3形式 | `office-inspect` と実 stdio MCP の `file_read_meta` が従来値と一致。週報 `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110`、請求書 `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`、提案書 `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b`。 |
 | MCP と隔離 | 実 stdio で公開34ツール。`office-mcp --print-registry` は定義 JSON 全76,591 Bと一致（SHA-256 `ff49f5d00dfc75310f1335a8998d622e6963e4ec0272e39bb086c38a95381211`）。製品コード・マニフェスト・Cargo.lock・フィクスチャ・決定台帳の起点からの差分0。試作は配送資格情報の生成に既存の `getrandom 0.4.3` を直接参照。試作ロックの196パッケージ構成は同一で、レジストリ由来の194アーカイブを SHA-256 で再照合した。 |
 | 試作 | 新規15件（配送6、MCP 相当の注入6、保持3）。release 全件・`--no-fail-fast` で yrs 限定72件中69成功・3失敗、既定79件中76成功・3失敗、各無視0。両構成とも失敗は同じ実 TCP の3件（ソケット作成時 `EPERM`）。3件だけを除いた再実行はそれぞれ終了0。試作 fmt 出力0 B、yrs 限定全ターゲットの Clippy `-D warnings` は警告0・終了0。 |
-| GitHub | 21:15 UTC、`84d88aa` で `git push origin main` を試行。`github.com` の名前解決エラーで終了128。 |
+| GitHub | 21:15 UTC の試験コミット `84d88aa` と21:20 UTC の結果文書 `f717194` で `git push origin main` を試行。いずれも `github.com` の名前解決エラーで終了128。 |
 
 ### 第17バッチの要確認
 
