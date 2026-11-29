@@ -863,9 +863,14 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | (f) 取り消し・権限 | 承認待ち、確定待ち、部分署名後の各段で開始者による二段階の取り消しに成功。管理者を含む開始者以外の取り消しと、指名外・エージェント・サービスによる判断を拒否。署名ツールからの直接取り消しも同じ親に理由つきで反映した。 |
 | (g) 再起動・再送 | 確定済み・署名準備前の `result` は承認ハッシュと確定 ID。stdio プロセスを強制終了し、再起動後に3成果目を取得。部分署名と完了後も再起動し、同一キーを再送。2接続の同時合意を含め、PDF 1件、エンベロープ1件、署名2件、完了レポート一式1件、署名証跡13イベントのまま。 |
 | (h) 前提違反・障害 | 原稿 ID や未確定の親 ID での署名、外部からの確定 ID の指定、署名者の重複を拒否。L2・L3 は `unsupported` と対応水準 `["L1"]`。実在しない署名ページは署名準備で構造化エラー・エンベロープ0件。ICC プロファイル欠落では確定段の `pdf_generation_failed` と承認ハッシュを保持し、復旧後は同じ承認から1回だけ確定。最終署名時に親の保存を失敗させる試験では、署名・レポート・証跡もロールバックし、再送1回で完了した。 |
-| 製品 | `cargo test --locked --workspace` は175件成功（既存164件、新規11件）、失敗0・無視0。実 stdio は70件。`cargo fmt --check` は出力0 B。`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0。 |
+| 製品 | `cargo test --locked --workspace` は175件成功（既存164件、新規11件）、失敗0・無視0。実 stdio は70件。`cargo build --locked --workspace` も成功。`cargo fmt --check` は出力0 B。`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0。 |
 | 固定3形式 | `office-inspect` で週報 `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110`、請求書 `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`、提案書 `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b`。3件とも従来値と一致。`git diff --exit-code 40d0d99 -- tests/fixtures` は差分0。 |
 | MCP | 実 `tools/list` は公開34件。`office_get_capabilities` は複合を含む4グラフと L1 のみを提示。`office-mcp --print-registry` と `docs/schemas/mcp-tools.json` は88,499 B全バイト一致（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。 |
+| 既存サービスとの互換性 | 第18バッチの仮想環境と今回の製品バイナリで `python -B -m unittest discover -v -s tests` を実行。サンドボックス内ではローカルソケット作成の拒否（`EPERM`）で HTTP 試験1件がエラー。ループバックが許可された環境で全24件を再実行し、157.274秒、失敗0・エラー0。 |
+
+### 第19バッチの GitHub 反映
+
+2026-11-29 23:49 UTC、実装・試験・仕様・受け入れ記録のコミット `aa14124bbdf92826294798c16fdecd63c3a9bfb7` に対する `git push origin main` は終了0（`40d0d99..aa14124 main -> main`）。直後の `git ls-remote origin refs/heads/main` でも同じコミットを確認した。
 
 ### 第19バッチの要確認
 
