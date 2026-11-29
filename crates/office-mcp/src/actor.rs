@@ -20,11 +20,20 @@ pub struct Actor {
     pub admin: bool,
     #[serde(default)]
     pub document_access: DocumentAccess,
+    #[serde(skip)]
+    local_os_user: bool,
 }
 
 pub use office_core::auth::{actor_kind as kind, human_id};
 
 impl Actor {
+    pub fn auth_method(&self) -> &'static str {
+        if self.local_os_user {
+            "local_os_user"
+        } else {
+            "session_credential"
+        }
+    }
     pub fn connect(root: &Path) -> io::Result<Self> {
         let path = root.join(".office-actors.json");
         let token = std::env::var_os("OFFICE_MCP_TOKEN");
@@ -50,6 +59,7 @@ impl Actor {
                     id,
                     admin: false,
                     document_access: DocumentAccess::Edit,
+                    local_os_user: true,
                 });
             }
             Ok(meta) if meta.is_file() => {}

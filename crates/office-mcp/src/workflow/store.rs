@@ -49,11 +49,16 @@ pub enum Lookup<'a> {
     Id(Id),
     Assignee(&'a str),
     FinalizationsToResume,
+    Finalized(Id),
 }
 pub fn locations(ws: &Workspace, lookup: Lookup<'_>) -> Result<Vec<Location>> {
     let (table, query, arg) = match lookup {
         Lookup::Id(id) => ("workflow_checkpoints",
             "SELECT id,source FROM workflow_checkpoints WHERE id=?1", Some(id.to_string())),
+        Lookup::Finalized(id) => ("finalized_pdfs",
+            "SELECT w.id,w.source FROM finalized_pdfs p JOIN workflow_checkpoints w ON w.id=p.workflow_id
+             WHERE p.finalized_id=?1 AND json_extract(w.state,'$.graph_id')='finalize'
+             AND json_extract(w.state,'$.status')='completed'", Some(id.to_string())),
         Lookup::Assignee(who) => ("workflow_checkpoints",
             "SELECT id,source FROM workflow_checkpoints WHERE json_extract(state,'$.status')='waiting'
              AND EXISTS (SELECT 1 FROM json_each(state,'$.pending.assignees') WHERE value=?1) ORDER BY id",

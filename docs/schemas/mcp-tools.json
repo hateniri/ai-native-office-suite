@@ -2275,7 +2275,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "approval または finalize を開始、または修正後に同じ依頼を再提出",
+      "description": "approval・finalize・signing を開始、または修正後に承認を再提出",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -2305,79 +2305,189 @@
             "type": "string"
           },
           "params": {
-            "additionalProperties": false,
-            "properties": {
-              "deadline": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "rule_set": {
-                "enum": [
-                  "invoice-jp"
-                ]
-              },
-              "steps": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "assignees": {
-                      "items": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "maxItems": 1000,
-                      "minItems": 1,
-                      "type": "array",
-                      "uniqueItems": true
-                    },
-                    "deadline": {
-                      "format": "date-time",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "kind": {
-                      "type": "string"
-                    },
-                    "mode": {
-                      "enum": [
-                        "sequential",
-                        "parallel"
-                      ]
-                    },
-                    "quorum": {
-                      "enum": [
-                        "all",
-                        "any",
-                        "majority"
-                      ]
-                    },
-                    "step_id": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string"
-                    }
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "deadline": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
-                  "required": [
-                    "assignees"
-                  ],
-                  "type": "object"
+                  "rule_set": {
+                    "enum": [
+                      "invoice-jp"
+                    ]
+                  },
+                  "steps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "assignees": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "maxItems": 1000,
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "deadline": {
+                          "format": "date-time",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "enum": [
+                            "sequential",
+                            "parallel"
+                          ]
+                        },
+                        "quorum": {
+                          "enum": [
+                            "all",
+                            "any",
+                            "majority"
+                          ]
+                        },
+                        "step_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "assignees"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
                 },
-                "maxItems": 100,
-                "minItems": 1,
-                "type": "array"
+                "required": [
+                  "steps"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "expires_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "fields": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "page": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "rect": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 4,
+                          "minItems": 4,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "page",
+                        "rect"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "type": "array"
+                  },
+                  "finalized_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "level_default": {
+                    "enum": [
+                      "L1",
+                      "L2",
+                      "L3"
+                    ]
+                  },
+                  "message": {
+                    "maxLength": 4096,
+                    "type": "string"
+                  },
+                  "mode": {
+                    "enum": [
+                      "sequential",
+                      "parallel"
+                    ]
+                  },
+                  "signers": {
+                    "items": {
+                      "additionalProperties": false,
+                      "anyOf": [
+                        {
+                          "required": [
+                            "actor"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "email"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "actor": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "email": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "level": {
+                          "enum": [
+                            "L1",
+                            "L2",
+                            "L3"
+                          ]
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "order": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "signers"
+                ],
+                "type": "object"
               }
-            },
-            "required": [
-              "steps"
-            ],
-            "type": "object"
+            ]
           },
           "path": {
             "minLength": 1,
@@ -2591,57 +2701,188 @@
     {
       "annotations": {
         "destructiveHint": false,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "署名フローを準備する",
+      "description": "確定 PDF の ID、署名者、順番を固定して L1 依頼を準備する",
       "inputSchema": {
         "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "document_id"
+            ]
+          },
+          {
+            "required": [
+              "finalized_id"
+            ]
+          }
+        ],
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "document_id": {
+            "minLength": 1,
             "type": "string"
           },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "page": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "rect": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "page",
+                "rect"
+              ],
+              "type": "object"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "finalized_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "level_default": {
+            "enum": [
+              "L1",
+              "L2",
+              "L3"
+            ]
+          },
+          "message": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "sequential",
+              "parallel"
+            ]
+          },
           "signers": {
+            "items": {
+              "additionalProperties": false,
+              "anyOf": [
+                {
+                  "required": [
+                    "actor"
+                  ]
+                },
+                {
+                  "required": [
+                    "email"
+                  ]
+                }
+              ],
+              "properties": {
+                "actor": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "email": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "level": {
+                  "enum": [
+                    "L1",
+                    "L2",
+                    "L3"
+                  ]
+                },
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "order": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 100,
+            "minItems": 1,
             "type": "array"
           }
         },
         "required": [
-          "document_id",
-          "signers"
+          "signers",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "signing_prepare",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "署名依頼を送信する",
+      "description": "確認後に次の署名者へアプリ内通知を送信する",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "confirmation_token": {
+            "minLength": 1,
             "type": "string"
           },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "resend": {
+            "type": "boolean"
+          },
           "signing_id": {
+            "minLength": 1,
             "type": "string"
           }
         },
         "required": [
-          "signing_id"
+          "signing_id",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "signing_request",
       "x_destructive": true,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
@@ -2650,11 +2891,18 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "署名の進捗を取得",
+      "description": "署名者の進捗、証跡、確定 PDF・証跡レポートを読む",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "include_pdf": {
+            "type": "boolean"
+          },
+          "include_reports": {
+            "type": "boolean"
+          },
           "signing_id": {
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -2665,38 +2913,51 @@
       },
       "name": "signing_get_status",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "署名依頼を取り消す",
+      "description": "依頼者が確認後に取り消し、成立済みの判断を保存する",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
           "confirmation_token": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string"
           },
           "reason": {
+            "pattern": "\\S",
             "type": "string"
           },
           "signing_id": {
+            "minLength": 1,
             "type": "string"
           }
         },
         "required": [
           "reason",
-          "signing_id"
+          "signing_id",
+          "base_revision"
         ],
         "type": "object"
       },
       "name": "signing_cancel",
       "x_destructive": true,
-      "x_implemented": false
+      "x_implemented": true
     },
     {
       "annotations": {
@@ -2705,14 +2966,28 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "署名とタイムスタンプを検証する",
+      "description": "現在の PDF と L1 合意の証跡ハッシュ連鎖を検証する",
       "inputSchema": {
         "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "signing_id"
+            ]
+          },
+          {
+            "required": [
+              "finalized_id"
+            ]
+          }
+        ],
         "properties": {
           "finalized_id": {
+            "minLength": 1,
             "type": "string"
           },
           "signing_id": {
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -2721,7 +2996,69 @@
       },
       "name": "signing_verify",
       "x_destructive": false,
-      "x_implemented": false
+      "x_implemented": true
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "指名された本人が PDF の表示、L1 への合意、または辞退を記録する",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "base_revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "consent_version": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "document_hash_seen": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "response": {
+            "enum": [
+              "viewed",
+              "agree",
+              "decline"
+            ]
+          },
+          "signing_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "stamp_ref": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "response",
+          "signing_id",
+          "base_revision"
+        ],
+        "type": "object"
+      },
+      "name": "signing_sign",
+      "x_destructive": false,
+      "x_implemented": true
     },
     {
       "annotations": {

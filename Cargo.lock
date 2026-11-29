@@ -888,6 +888,7 @@ dependencies = [
 name = "office-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "chrono",
  "jsonschema",
  "num-bigint",
@@ -898,6 +899,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "serde_path_to_error",
  "tempfile",
  "tokio",
  "uuid",

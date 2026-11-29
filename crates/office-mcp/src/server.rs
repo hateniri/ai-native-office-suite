@@ -151,6 +151,19 @@ impl Server {
                 &format!("/{}", e.instance_path.as_str().trim_start_matches('/')),
                 e.to_string(),
             ));
+            if (name.starts_with("signing_")
+                || (name == "workflow_start" && args["workflow"] == "signing"))
+                && entry.access != "read"
+            {
+                return crate::signing::audit_error(
+                    &self.workspace,
+                    &self.actor,
+                    name,
+                    &args,
+                    "validation_failed",
+                )
+                .map_or_else(|e| e, |()| result);
+            }
             // A routed write with an identifiable document is auditable even if
             // schema validation fails. Only digests and counts are stored.
             if name.starts_with("workflow_") && entry.access != "read" {
@@ -175,6 +188,26 @@ impl Server {
             let mut v = read::capabilities();
             v["actor"] = json!({"id":self.actor.id,"kind":crate::actor::kind(&self.actor.id)});
             return v;
+        }
+        if name.starts_with("signing_")
+            || (name == "workflow_start" && args["workflow"] == "signing")
+        {
+            let reply = if name == "workflow_start" {
+                crate::signing::prepare(&self.workspace, &self.actor, name, &args)
+            } else {
+                crate::signing::call(&self.workspace, &self.actor, name, &args)
+            };
+            return match reply {
+                Err(e) if entry.access != "read" => crate::signing::audit_error(
+                    &self.workspace,
+                    &self.actor,
+                    name,
+                    &args,
+                    e["error"]["code"].as_str().unwrap_or("validation_failed"),
+                )
+                .map_or_else(|err| err, |()| e),
+                other => other.unwrap_or_else(|e| e),
+            };
         }
         if name.starts_with("workflow_") {
             return match workflow::call(&self.workspace, &self.actor, name, &args) {

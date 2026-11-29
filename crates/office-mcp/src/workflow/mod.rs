@@ -1,7 +1,7 @@
 //! Local approval and finalization graphs. Checkpoints and their event stream are independent of document contents.
 mod finalize;
 mod state;
-mod store;
+pub(crate) mod store;
 #[cfg(test)]
 mod tests;
 
@@ -113,7 +113,7 @@ fn list(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
             "承認待ち一覧は接続した本人のものを取得してください。",
         ));
     }
-    let mut items = Vec::new();
+    let mut items = crate::signing::pending(ws, actor)?;
     for loc in store::locations(ws, store::Lookup::Assignee(&actor.id))? {
         let state = status(&loc, actor, false)?;
         if state["status"] == "waiting"
@@ -132,15 +132,24 @@ fn list(ws: &Workspace, actor: &Actor, args: &Value) -> Result<Value> {
     Ok(json!({"ok":true,"pending":pending,"next_cursor":cursor}))
 }
 
-struct Request<'a> {
+pub(crate) struct Request<'a> {
     name: &'a str,
     actor: &'a Actor,
     args: &'a Value,
     file: String,
-    fingerprint: String,
+    pub(crate) fingerprint: String,
 }
 impl<'a> Request<'a> {
     fn new(name: &'a str, actor: &'a Actor, args: &'a Value, source: &Path, resource: Id) -> Self {
+        Self::bound(name, actor, args, store::file_key(source), resource)
+    }
+    pub(crate) fn bound(
+        name: &'a str,
+        actor: &'a Actor,
+        args: &'a Value,
+        file: String,
+        resource: Id,
+    ) -> Self {
         let mut fields = args.clone();
         fields.as_object_mut().unwrap().remove("confirmation_token");
         let fingerprint = digest(
@@ -152,11 +161,11 @@ impl<'a> Request<'a> {
             name,
             actor,
             args,
-            file: store::file_key(source),
+            file,
             fingerprint,
         }
     }
-    fn replay(&self, db: &Connection) -> Result<Option<Value>> {
+    pub(crate) fn replay(&self, db: &Connection) -> Result<Option<Value>> {
         let Some(k) = self.args["idempotency_key"].as_str() else {
             return Ok(None);
         };
@@ -173,7 +182,7 @@ impl<'a> Request<'a> {
         }
         Ok(Some(v))
     }
-    fn receipt(&self, db: &Connection, v: &Value) -> Result<()> {
+    pub(crate) fn receipt(&self, db: &Connection, v: &Value) -> Result<()> {
         if let Some(k) = self.args["idempotency_key"].as_str() {
             snapshot::save_receipt(
                 db,
@@ -549,6 +558,9 @@ pub fn call(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Result<V
         return list(ws, actor, args);
     }
     if name == "workflow_get_status" {
+        if let Some(state) = crate::signing::workflow_status(ws, actor, args)? {
+            return Ok(state);
+        }
         let loc = store::locate(ws, identifier(&args["workflow_id"])?)?;
         return status(&loc, actor, true);
     }

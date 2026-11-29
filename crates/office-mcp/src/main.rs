@@ -2,6 +2,7 @@ mod actor;
 mod read;
 mod registry;
 mod server;
+mod signing;
 mod workflow;
 mod workspace;
 

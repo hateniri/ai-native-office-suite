@@ -67,6 +67,17 @@ fn input_schema(definition: &Value) -> Value {
 /// published JSON catalog. Planned tools appear only in the latter.
 pub fn catalog() -> Value {
     let definitions: Vec<Value> = serde_json::from_str(include_str!("catalog.json")).unwrap();
+    let prepare = definitions
+        .iter()
+        .find(|d| d["name"] == "signing_prepare")
+        .unwrap();
+    let mut plan = Map::new();
+    for (name, ty) in prepare["inputs"].as_object().unwrap() {
+        if name != "document_id?" {
+            plan.insert(name.trim_end_matches('?').into(), input_schema(ty));
+        }
+    }
+    let signing_plan = json!({"type":"object","required":["signers"],"additionalProperties":false,"properties":plan});
     let mut tools = Vec::new();
     for def in definitions {
         let available = def["available"] == true;
@@ -77,6 +88,9 @@ pub fn catalog() -> Value {
         for (name, ty) in def["inputs"].as_object().unwrap() {
             let key = name.trim_end_matches('?');
             properties.insert(key.into(), input_schema(ty));
+            if def["name"] == "workflow_start" && key == "params" {
+                properties.insert(key.into(), json!({"oneOf":[ty,signing_plan]}));
+            }
             if key == name {
                 required.push(key);
             }
@@ -117,6 +131,13 @@ pub fn catalog() -> Value {
         let mut schema = json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
         if scoped {
             schema["anyOf"] = json!([{"required":["document_id"]},{"required":["path"]}]);
+        } else if let Some(selectors) = def["selectors"].as_array() {
+            schema["oneOf"] = json!(
+                selectors
+                    .iter()
+                    .map(|s| json!({"required":[s]}))
+                    .collect::<Vec<_>>()
+            );
         }
         tools.push(json!({"name":def["name"],"description":def["description"],"inputSchema":schema,
             "annotations":{"readOnlyHint":read,"destructiveHint":destructive,"idempotentHint":def["idempotent"].as_bool().unwrap_or(true),"openWorldHint":false},
