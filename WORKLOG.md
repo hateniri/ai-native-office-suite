@@ -754,3 +754,4 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 - **継続事項**　D-015 は yrs 採用の追記案のまま。D-011・D-014 の確定、TSA と L2 運営者証明書の選定は本人判断待ち。L2 PAdES 実署名、L3・JPKI、`approval_to_signing`、Python の LangGraph サービス、プラグインの動的コードロード、実ネットワークでの遅延・権限の計測、MCP からのライブ変更注入は後続。N2（差し戻し票の集約）・N3（原稿消失時の扱い）は検討継続。
 - **依存の出典**　公式リリースソース422パス（Rust 369ファイル）のサイズ・Git blob ID とロックの196パッケージの版・依存を再照合した。crates.io 配布アーカイブとの全バイト照合は未実施。
 - **GitHub 反映**　20:32 UTC、`d410b33` の `git push origin main` は `Could not resolve host: github.com` で終了128。20:35:47 UTC に `origin/main` が `c392c90` から `d410b33` に進んだ（追跡参照の reflog は `update by push`）。実装・試験コミットまでの反映を確認した。
+- 20:36 UTC、結果文書と受け入れ記録 `1dae70b` を含む `git push origin main` も同じ名前解決エラーで終了128。実装・試験まで反映済み。結果文書とこの送信記録は監督側での回収待ち。
