@@ -1,0 +1,105 @@
+use crate::{Change, Id, Placement, Store, TextChange};
+use yrs::{
+    Any, Array, ArrayRef, Doc, GetString, Map, MapRef, Out, ReadTxn, StateVector, Text, Transact,
+    Update, updates::decoder::Decode,
+};
+
+pub struct YrsStore {
+    doc: Doc,
+    order: ArrayRef,
+    fields: MapRef,
+}
+
+fn string(value: Out) -> String {
+    let Out::Any(Any::String(s)) = value else {
+        panic!("expected a string")
+    };
+    s.to_string()
+}
+
+impl Store for YrsStore {
+    fn empty(actor: u8) -> Self {
+        // Rust Yrs uses UTF-8 byte offsets by default.
+        let doc = Doc::with_client_id(1 + u64::from(actor));
+        let order = doc.get_or_insert_array("order");
+        let fields = doc.get_or_insert_map("fields");
+        Self { doc, order, fields }
+    }
+
+    fn load(actor: u8, state: &[u8]) -> Self {
+        let mut store = Self::empty(actor);
+        store.receive(state);
+        store
+    }
+
+    fn field(&self, key: &str) -> Option<String> {
+        self.fields.get(&self.doc.transact(), key).map(string)
+    }
+
+    fn fields(&self) -> Vec<(String, String)> {
+        self.fields
+            .iter(&self.doc.transact())
+            .map(|(k, v)| (k.to_string(), string(v)))
+            .collect()
+    }
+
+    fn order(&self) -> Vec<Placement> {
+        self.order
+            .iter(&self.doc.transact())
+            .map(|v| serde_json::from_str(&string(v)).unwrap())
+            .collect()
+    }
+
+    fn text(&self, id: Id) -> String {
+        let text = self.doc.get_or_insert_text(format!("text/{id}"));
+        text.get_string(&self.doc.transact())
+    }
+
+    fn commit(&mut self, change: Change) -> Vec<u8> {
+        let text = change.text.map(|edit| {
+            (
+                self.doc.get_or_insert_text(format!("text/{}", change.id)),
+                edit,
+            )
+        });
+        let mut txn = self.doc.transact_mut();
+        for (key, value) in change.fields {
+            self.fields.insert(&mut txn, key, value);
+        }
+        if let Some((index, p)) = change.placement {
+            self.order
+                .insert(&mut txn, index as u32, serde_json::to_string(&p).unwrap());
+        }
+        if let Some((target, edit)) = text {
+            match edit {
+                TextChange::Create(s) => target.insert(&mut txn, 0, &s),
+                TextChange::Splice {
+                    byte,
+                    remove_bytes,
+                    insert,
+                } => {
+                    if remove_bytes > 0 {
+                        target.remove_range(&mut txn, byte as u32, remove_bytes as u32);
+                    }
+                    if !insert.is_empty() {
+                        target.insert(&mut txn, byte as u32, &insert);
+                    }
+                }
+            }
+        }
+        txn.encode_update_v1()
+    }
+
+    fn receive(&mut self, update: &[u8]) {
+        self.doc
+            .transact_mut()
+            .apply_update(Update::decode_v1(update).unwrap())
+            .unwrap();
+    }
+
+    fn save(&mut self) -> Vec<u8> {
+        self.doc
+            .transact()
+            .encode_state_as_update_v1(&StateVector::default())
+    }
+}

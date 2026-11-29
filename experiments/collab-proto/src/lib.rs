@@ -1,0 +1,224 @@
+//! Compare two editing-state representations of the same office document.
+mod am;
+mod model;
+pub mod workload;
+mod y;
+
+pub use am::AutomergeStore;
+pub use model::{Attribute, BlockView, Op, Placement, Stamp, View, block_id, seed_blocks};
+use model::{Life, frontier, positions};
+pub use office_core::Id;
+use std::collections::BTreeMap;
+pub use y::YrsStore;
+
+/// One native transaction per user operation, including its causal metadata.
+pub struct Change {
+    pub id: Id,
+    pub fields: Vec<(String, String)>,
+    pub placement: Option<(usize, Placement)>,
+    pub text: Option<TextChange>,
+}
+
+pub enum TextChange {
+    Create(String),
+    Splice {
+        byte: usize,
+        remove_bytes: usize,
+        insert: String,
+    },
+}
+
+pub trait Store: Sized {
+    fn empty(actor: u8) -> Self;
+    fn load(actor: u8, state: &[u8]) -> Self;
+    fn field(&self, key: &str) -> Option<String>;
+    fn fields(&self) -> Vec<(String, String)>;
+    fn order(&self) -> Vec<Placement>;
+    fn text(&self, id: Id) -> String;
+    fn commit(&mut self, change: Change) -> Vec<u8>;
+    fn receive(&mut self, update: &[u8]);
+    fn save(&mut self) -> Vec<u8>;
+}
+
+pub struct Replica<S> {
+    actor: u8,
+    store: S,
+}
+
+impl<S: Store> Replica<S> {
+    pub fn peers() -> [Self; 3] {
+        let mut origin = Self {
+            actor: 0,
+            store: S::empty(0),
+        };
+        let mut after = None;
+        for b in seed_blocks() {
+            origin.apply(&Op::Insert {
+                id: b.id,
+                after,
+                text: b.text,
+            });
+            after = Some(b.id);
+        }
+        let state = origin.save();
+        std::array::from_fn(|p| Self::load((p + 1) as u8, &state))
+    }
+
+    pub fn load(actor: u8, state: &[u8]) -> Self {
+        assert!(actor < 4);
+        Self {
+            actor,
+            store: S::load(actor, state),
+        }
+    }
+
+    pub fn receive(&mut self, update: &[u8]) {
+        self.store.receive(update)
+    }
+    pub fn save(&mut self) -> Vec<u8> {
+        self.store.save()
+    }
+    pub fn canonical(&self) -> Vec<u8> {
+        self.view().canonical()
+    }
+
+    pub fn apply(&mut self, op: &Op) -> Vec<u8> {
+        let actor = self.actor;
+        // A peer can receive B's edit to an unrelated block before A's
+        // original update. Carry everything B observed, including A's clock.
+        let mut clock = [0_u32; 4];
+        for writer in 0..clock.len() {
+            if let Some(v) = self.store.field(&format!("clock/{writer}")) {
+                let observed: [u32; 4] = serde_json::from_str(&v).unwrap();
+                for (known, remote) in clock.iter_mut().zip(observed) {
+                    *known = (*known).max(remote);
+                }
+            }
+        }
+        clock[actor as usize] += 1;
+        let at = Stamp { actor, clock };
+        let id = op.id();
+        let life = Life {
+            at,
+            deleted: matches!(op, Op::Delete { .. }),
+        };
+        let mut change = Change {
+            id,
+            fields: vec![
+                (
+                    format!("clock/{actor}"),
+                    serde_json::to_string(&clock).unwrap(),
+                ),
+                (
+                    format!("life/{id}/{actor}"),
+                    serde_json::to_string(&life).unwrap(),
+                ),
+            ],
+            placement: None,
+            text: None,
+        };
+        if let Op::Insert { after, .. } | Op::Move { after, .. } = op {
+            assert_ne!(*after, Some(id), "a block cannot be its own anchor");
+            let index = after.map_or(0, |anchor| positions(&self.store.order())[&anchor] + 1);
+            change.placement = Some((index, Placement { id, at }));
+        }
+        match op {
+            Op::Insert { text, .. } => change.text = Some(TextChange::Create(text.clone())),
+            Op::SetAttr { key, value, .. } => {
+                let attr = Attribute {
+                    at,
+                    value: value.clone(),
+                };
+                // The actor and sequence make every attribute version immutable.
+                change.fields.push((
+                    format!("attr/{id}/{actor}/{}/{key}", at.sequence()),
+                    serde_json::to_string(&attr).unwrap(),
+                ));
+            }
+            Op::Splice {
+                at: offset,
+                delete,
+                text,
+                ..
+            } => {
+                let current = self.store.text(id);
+                let mut indices = current
+                    .char_indices()
+                    .map(|(i, _)| i)
+                    .chain([current.len()]);
+                let byte = indices.nth(*offset).expect("valid character offset");
+                let end = if *delete == 0 {
+                    byte
+                } else {
+                    indices.nth(delete - 1).expect("valid deletion")
+                };
+                change.text = Some(TextChange::Splice {
+                    byte,
+                    remove_bytes: end - byte,
+                    insert: text.clone(),
+                });
+            }
+            Op::Move { .. } | Op::Delete { .. } => {}
+        }
+        self.store.commit(change)
+    }
+
+    pub fn view(&self) -> View {
+        let mut life = BTreeMap::<Id, Vec<Life>>::new();
+        let mut view = View::default();
+        for (key, value) in self.store.fields() {
+            let mut parts = key.splitn(5, '/');
+            match parts.next() {
+                Some("life") => {
+                    let id = parts.next().unwrap().parse().unwrap();
+                    life.entry(id)
+                        .or_default()
+                        .push(serde_json::from_str(&value).unwrap());
+                }
+                Some("attr") => {
+                    let id = parts.next().unwrap().parse().unwrap();
+                    let name = parts.nth(2).unwrap();
+                    view.attribute_history
+                        .entry((id, name.to_owned()))
+                        .or_default()
+                        .push(serde_json::from_str(&value).unwrap());
+                }
+                _ => {}
+            }
+        }
+        let mut attrs = BTreeMap::<Id, BTreeMap<String, String>>::new();
+        for ((id, key), versions) in &mut view.attribute_history {
+            versions.sort_by_key(|v| (v.at.actor, v.at.sequence()));
+            let current = frontier(versions, |v| v.at);
+            attrs
+                .entry(*id)
+                .or_default()
+                .insert(key.clone(), current.last().unwrap().value.clone());
+        }
+        let order = self.store.order();
+        let chosen = positions(&order);
+        for (index, p) in order.iter().enumerate() {
+            if chosen[&p.id] != index {
+                continue;
+            }
+            let heads = frontier(&life[&p.id], |m| m.at);
+            if heads.iter().all(|m| m.deleted) {
+                continue;
+            }
+            let recipients: Vec<_> = heads
+                .iter()
+                .filter(|m| m.deleted)
+                .map(|m| m.at.actor)
+                .collect();
+            if !recipients.is_empty() {
+                view.revived.insert(p.id, recipients);
+            }
+            view.blocks.push(BlockView {
+                id: p.id,
+                text: self.store.text(p.id),
+                attrs: attrs.remove(&p.id).unwrap_or_default(),
+            });
+        }
+        view
+    }
+}
