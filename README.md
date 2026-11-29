@@ -4,6 +4,8 @@
 
 仕様と決定は docs/ を参照（要件: docs/REQUIREMENTS.md、形式: docs/FORMAT_SPEC.md、決定台帳: docs/DECISIONS.md）。
 
+共同編集の並行トラックでは、同じ3者の操作列を yrs と Automerge に適用し、収束、転送量、保存サイズと実行時間を比較します。[試作の結果と再実行手順](docs/COLLAB_PROTO_RESULTS.md)
+
 ライセンス: Apache License 2.0
 
 ## MCP クライアントから使う
