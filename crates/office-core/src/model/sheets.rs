@@ -110,6 +110,28 @@ pub struct Column {
     pub extra: Extra,
 }
 
+impl Column {
+    pub fn is_computed(&self) -> bool {
+        self.formula.is_some() || self.column_type == "formula"
+    }
+
+    pub fn allows_scalar_edit(&self) -> bool {
+        !self.is_computed()
+            && matches!(
+                self.column_type.as_str(),
+                "text"
+                    | "number"
+                    | "currency"
+                    | "bool"
+                    | "enum"
+                    | "date"
+                    | "datetime"
+                    | "link"
+                    | "attachment"
+            )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Row {
     pub id: Id,
@@ -183,7 +205,7 @@ impl SheetFile {
             let Sheet::Table(table) = sheet else { continue };
             for column in &table.columns {
                 let key = column.id.to_string();
-                let computed = column.formula.is_some() || column.column_type == "formula";
+                let computed = column.is_computed();
                 for row in &mut table.rows {
                     let cell = row.cells.entry(&key).or_insert(Value::Null);
                     if computed {

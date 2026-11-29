@@ -7,7 +7,10 @@ pub mod model;
 mod package;
 mod validation;
 
-pub use edit::{TextEdit, TextPart, edit_jmd_text};
+pub use edit::{
+    CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, TextEdit, TextPart,
+    edit_file, edit_jmd_text,
+};
 pub use error::{Issue, IssueTarget, LoadError, SaveError};
 pub use model::*;
 use serde_json::Value;

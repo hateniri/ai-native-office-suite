@@ -240,11 +240,11 @@ impl Check {
     }
 }
 
-fn valid_cell(col: &crate::Column, v: &Value) -> bool {
+pub(crate) fn valid_cell(col: &crate::Column, v: &Value) -> bool {
     if v.is_null() {
         return true;
     }
-    if col.formula.is_some() || col.column_type == "formula" {
+    if col.is_computed() {
         return false;
     }
     match col.column_type.as_str() {

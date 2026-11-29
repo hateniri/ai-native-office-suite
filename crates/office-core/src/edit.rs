@@ -6,6 +6,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+mod structured;
+pub use structured::{
+    CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, edit_file,
+};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,27 +38,16 @@ pub fn edit_jmd_text(doc: &DocFile, edits: &[TextEdit]) -> Result<Option<Vec<u8>
     if edits.is_empty() {
         return Ok(None);
     }
-    let mut pending: HashMap<Id, Vec<&TextEdit>> = HashMap::new();
-    let mut seen = HashSet::new();
-    for edit in edits {
-        if !seen.insert((edit.block_id, &edit.inline_path, edit.part)) {
-            return Err(SaveError(format!(
-                "同じ編集箇所が重複しています ({})",
-                edit.block_id
-            )));
-        }
-        pending.entry(edit.block_id).or_default().push(edit);
-    }
-    let mut expected = doc.clone();
-    let mut changed = false;
-    apply(&mut expected.blocks, &mut pending, &mut changed)?;
-    if let Some(id) = pending.keys().next() {
-        return Err(SaveError(format!("指定のブロックが見つかりません ({id})")));
-    }
-    if !changed {
+    edit_jmd(doc.clone(), edits)
+}
+
+fn edit_jmd<'a>(
+    mut expected: DocFile,
+    edits: impl IntoIterator<Item = &'a TextEdit>,
+) -> Result<Option<Vec<u8>>, SaveError> {
+    if !edit_blocks([&mut expected.blocks], edits)? {
         return Ok(None);
     }
-
     let document = Document::Doc(expected);
     let bytes = save(&document, SaveMode::SingleText)?;
     let Document::Doc(mut actual) = load(&bytes).map_err(|e| SaveError(e.to_string()))? else {
@@ -74,24 +67,62 @@ pub fn edit_jmd_text(doc: &DocFile, edits: &[TextEdit]) -> Result<Option<Vec<u8>
     Ok(Some(bytes))
 }
 
+fn edit_blocks<'a, 'b>(
+    groups: impl IntoIterator<Item = &'b mut Vec<Block>>,
+    edits: impl IntoIterator<Item = &'a TextEdit>,
+) -> Result<bool, SaveError> {
+    let mut pending: HashMap<Id, Vec<&TextEdit>> = HashMap::new();
+    let mut seen = HashSet::new();
+    for edit in edits {
+        if !seen.insert((edit.block_id, &edit.inline_path, edit.part)) {
+            return Err(SaveError(format!(
+                "同じ編集箇所が重複しています ({})",
+                edit.block_id
+            )));
+        }
+        pending.entry(edit.block_id).or_default().push(edit);
+    }
+    if pending.is_empty() {
+        return Ok(false);
+    }
+    let mut found = HashSet::new();
+    let mut changed = false;
+    for group in groups {
+        apply(group, &pending, &mut found, &mut changed)?;
+    }
+    if let Some(id) = pending.keys().find(|id| !found.contains(id)) {
+        return Err(SaveError(format!("指定のブロックが見つかりません ({id})")));
+    }
+    Ok(changed)
+}
+
 fn apply(
     blocks: &mut [Block],
-    pending: &mut HashMap<Id, Vec<&TextEdit>>,
+    pending: &HashMap<Id, Vec<&TextEdit>>,
+    found: &mut HashSet<Id>,
     changed: &mut bool,
 ) -> Result<(), SaveError> {
     for block in blocks {
-        if pending.is_empty() {
-            break;
-        }
-        let Block::Known(block) = block else { continue };
-        if let Some(edits) = pending.remove(&block.id) {
+        if let Some(id) = block.id()
+            && let Some(edits) = pending.get(&id)
+        {
+            if !found.insert(id) {
+                return Err(SaveError(format!(
+                    "指定のブロック ID が重複しています ({id})"
+                )));
+            }
+            let Block::Known(block) = block else {
+                return Err(SaveError(format!(
+                    "未知のブロックは読み取り専用です ({id})"
+                )));
+            };
             match block.kind {
                 BlockKind::Heading | BlockKind::Paragraph => {
-                    *changed |= edit_content(&mut block.content, &edits)?;
+                    *changed |= edit_content(&mut block.content, edits)?;
                 }
                 BlockKind::ListItem if block.children.is_empty() => {
                     let mut content = Vec::new();
-                    if edit_content(&mut content, &edits)? {
+                    if edit_content(&mut content, edits)? {
                         let mut paragraph = KnownBlock::new(
                             Id::generate().map_err(|e| SaveError(e.to_string()))?,
                             BlockKind::Paragraph,
@@ -109,7 +140,9 @@ fn apply(
                 }
             }
         }
-        apply(&mut block.children, pending, changed)?;
+        if let Block::Known(block) = block {
+            apply(&mut block.children, pending, found, changed)?;
+        }
     }
     Ok(())
 }
@@ -118,10 +151,7 @@ fn edit_content(content: &mut Vec<Inline>, edits: &[&TextEdit]) -> Result<bool, 
     let original_len = content.len();
     let mut changed = false;
     for edit in edits {
-        let replacement = crate::normalize_string(&edit.text);
-        if replacement.chars().any(crate::forbidden) {
-            return Err(SaveError("本文に使用できない制御文字があります".into()));
-        }
+        let replacement = checked_text(&edit.text)?;
         // A terminal text slot lets an editor fill an empty heading or add
         // text beside a protected reference without replacing that reference.
         if edit.part == TextPart::Text && edit.inline_path == [original_len] {
@@ -144,6 +174,14 @@ fn edit_content(content: &mut Vec<Inline>, edits: &[&TextEdit]) -> Result<bool, 
         }
     }
     Ok(changed)
+}
+
+fn checked_text(text: &str) -> Result<String, SaveError> {
+    let value = crate::normalize_string(text);
+    if value.chars().any(crate::forbidden) {
+        return Err(SaveError("使用できない制御文字があります".into()));
+    }
+    Ok(value)
 }
 
 fn text_slot<'a>(
