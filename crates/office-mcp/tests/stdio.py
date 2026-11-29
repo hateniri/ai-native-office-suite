@@ -36,6 +36,7 @@ class Client:
             env["OFFICE_MCP_TOKEN"] = token
         self.p = subprocess.Popen([binary, "--workspace", root], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, encoding="utf-8", umask=umask, env=env)
+        self.interrupted = False
         self.i = 0
         hello = self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                              "clientInfo": {"name": "office-integration", "version": "1"}})
@@ -63,7 +64,16 @@ class Client:
             assert v["error"]["code"] == error, v
         return v
 
+    def interrupt(self):
+        self.p.kill()
+        self.p.wait(timeout=10)
+        self.p.stdin.close()
+        self.p.stdout.close()
+        self.interrupted = True
+
     def close(self):
+        if self.interrupted:
+            return
         self.p.stdin.close()
         assert self.p.wait(timeout=15) == 0
 

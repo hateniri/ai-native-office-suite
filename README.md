@@ -86,6 +86,22 @@ cargo build --locked -p office-mcp
 
 `workflow_reject` には `reason` が必要です。差し戻しは `rejected` で終了します。修正して再審査する場合は `"decision":"request_changes"` を添えます。開始者が原稿を直し、同じ文書と `workflow_id`、`workflow:"approval"`、最新の `base_revision` で `workflow_start` を呼ぶと、元の手順で再提出できます。開始者または管理者が取り消すときは `workflow_cancel` の差分を確認し、返された `confirmation_token` と同じ引数で確定します。承認経過は文書と同じディレクトリの `.office-state.sqlite3` に残ります。
 
+### 承認した版を PDF に確定する
+
+`workflow_start` の `workflow` を `"finalize"` にして、承認者を1人以上指定します。依頼の作成や最後の判断を再送する場合に備え、それぞれに再送キーを指定できます。
+
+```json
+{"name":"workflow_start","arguments":{"path":"weekly-report.jmd","workflow":"finalize","base_revision":1,"params":{"steps":[{"step_id":"review","assignees":["user:alice"]}]},"idempotency_key":"weekly-final-1"}}
+```
+
+承認者は自分の一覧で原稿の版とハッシュを確認し、`workflow_approve` を呼びます。必要票数がそろうと、サーバーが原稿を開き直してハッシュを照合し、確定 PDF を生成します。途中で原稿が変わると `revision_conflict` が返り、最初の承認者に新しい版が提示されます。修正依頼を受けた場合は開始者が同じ ID と `workflow:"finalize"` で再提出します。
+
+完了時の `result.finalized_id` は確定 ID、`result.path` は PDF のワークスペース相対パスです。`approved_hash` は承認した原稿、`result.pdf_hash` は確定 PDF 全バイトの SHA-256 です。元の版とハッシュは PDF のメタデータにも入ります。正本のバイト列を原稿と同じディレクトリの `.office-state.sqlite3` に保管し、そこから `<確定ID>.pdf` を出力します。保存中に停止しても同じ ID とバイト列で復旧できます。
+
+`請求書` というレイアウトシート、または `登録番号`・`請求合計` の名前付き範囲を持つシートは、承認前に既存の `invoice-jp` で検証します。ほかの名前を使う請求書は `params.rule_set` に `"invoice-jp"` を指定します。不備は `validation_failed` の `details.issues` で確認できます。
+
+確定処理には Ghostscript の PDF/A-2b 出力と sRGB ICC プロファイルを使います。既定のプロファイルは `/usr/share/color/icc/ghostscript/srgb.icc` です。別の場所にインストールした場合はサーバーの環境変数 `OFFICE_PDFA_SRGB_ICC` にファイルパスを設定します。`gs` がなく共有ライブラリだけがある環境では Python 3 を使って同じ Ghostscript を起動します。
+
 ## 帳票をテンプレートから作る
 
 サンプルは税込金額を扱う請求書と送付状です。MCP のワークスペースにコピーします。

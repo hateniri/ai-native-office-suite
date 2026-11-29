@@ -3,6 +3,7 @@ use std::{path::Path, process::Command};
 fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
         Some(("forms", case)) => ("forms_stdio.py", case),
+        Some(("finalize", case)) => ("finalize_stdio.py", case),
         Some(("workflow", case)) => ("workflow_stdio.py", case),
         _ => ("stdio.py", case),
     };
@@ -135,4 +136,54 @@ fn workflow_terminals_and_supported_graphs() {
 #[test]
 fn workflow_checkpoint_audit_and_receipt_commit_together() {
     scenario("workflow/atomic_checkpoint");
+}
+
+#[test]
+fn finalize_creates_one_verified_archive() {
+    scenario("finalize/happy");
+}
+
+#[test]
+fn finalize_requires_a_winning_human_decision() {
+    scenario("finalize/unapproved");
+}
+
+#[test]
+fn finalize_checks_the_file_again_after_final_approval() {
+    scenario("finalize/changed");
+}
+
+#[test]
+fn finalize_resumes_a_wait_and_recovers_committed_pdf_bytes() {
+    scenario("finalize/restart");
+}
+
+#[test]
+fn finalize_rejects_agent_service_and_unassigned_humans() {
+    scenario("finalize/authority");
+}
+
+#[test]
+fn finalize_deduplicates_concurrent_starts_and_actions() {
+    scenario("finalize/replay");
+}
+
+#[test]
+fn finalize_validates_invoices_and_reuses_resubmission() {
+    scenario("finalize/forms");
+}
+
+#[test]
+fn finalize_rolls_back_artifact_and_resumes_the_durable_vote() {
+    scenario("finalize/recover_action");
+}
+
+#[test]
+fn finalize_preserves_the_existing_missing_original_policy() {
+    scenario("finalize/original_lost_after_approval");
+}
+
+#[test]
+fn finalize_restores_verified_slide_pdf_without_overwriting_other_files() {
+    scenario("finalize/slides");
 }

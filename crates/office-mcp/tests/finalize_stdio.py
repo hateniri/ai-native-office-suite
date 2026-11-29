@@ -1,0 +1,386 @@
+"""Exercise the approval-to-PDF boundary using the shipped stdio server and real storage."""
+
+import concurrent.futures
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+sys.dont_write_bytecode = True
+from forms_stdio import generate_args, TEMPLATE
+from stdio import client, FIXTURES, ROOT
+from workflow_stdio import Harness, OWNER, A, B, C, ADMIN, OUTSIDER, AGENT, SERVICE, DB, DOC
+
+PATH = "team/" + DOC
+
+
+def request(steps, path=PATH, revision=1, **extra):
+    return {
+        "workflow": "finalize",
+        "path": path,
+        "base_revision": revision,
+        "params": {"steps": steps},
+        **extra,
+    }
+
+
+def start(h, who=(A,), **extra):
+    return h.call(OWNER, "workflow_start", request([{"assignees": list(who)}], **extra))
+
+
+def archive_rows(h):
+    with sqlite3.connect(h.folder / DB) as db:
+        return db.execute(
+            "SELECT finalized_id,action_key,pdf_hash,bytes,published FROM finalized_pdfs"
+        ).fetchall()
+
+
+def digest(raw):
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def verify(h, wf):
+    state = h.status(wf)
+    result = state["result"]
+    assert state["graph_id"] == "finalize" and state["status"] == "completed"
+    assert result["outcome"] == "finalized" and state["pending"] is None
+    (row,) = archive_rows(h)
+    fid, key, pdf_hash, saved, published = row
+    assert published == 1 and key == wf["workflow_id"] + ":pdf_finalize"
+    assert fid == result["finalized_id"] and fid != wf["workflow_id"]
+    path = h.root / result["path"]
+    raw = path.read_bytes()
+    assert path.stem == fid and raw.startswith(b"%PDF-") and raw == saved
+    assert digest(raw) == pdf_hash == result["pdf_hash"]
+    xmp = ET.fromstring(raw[raw.index(b"<x:xmpmeta") : raw.index(b"</x:xmpmeta>") + len(b"</x:xmpmeta>")])
+    pdfa = "{http://www.aiim.org/pdfa/ns/id/}"
+
+    def xmp_field(name):
+        return next(
+            (e.attrib[pdfa + name] for e in xmp.iter() if pdfa + name in e.attrib),
+            xmp.findtext(".//" + pdfa + name),
+        )
+
+    assert xmp_field("part") == "2" and xmp_field("conformance") == "B"
+    assert all(
+        token in raw for token in [b"/OutputIntents", b"/DestOutputProfile", b"/FontFile", b"/ToUnicode"]
+    )
+
+    assert result["content_hash"] == state["approved_hash"]
+    assert result["revision"] == state["payload"]["revision"]
+    for value in [state["document_id"], fid, state["approved_hash"], "revision=" + str(result["revision"])]:
+        assert value.encode() in raw
+    actions = [
+        e
+        for e in state["history"]
+        if e["type"] in ("validate", "approved", "verify_hash", "pdf_finalize", "notify", "completed")
+    ]
+    assert [e["type"] for e in actions][-5:] == [
+        "approved",
+        "verify_hash",
+        "pdf_finalize",
+        "notify",
+        "completed",
+    ]
+    assert actions[0]["type"] == "validate"
+    (audit,) = [e for e in h.audits(wf) if e["tool"] == "pdf_finalize" and e["status"] == "pdf_finalize"]
+    assert audit["confirmed"] and audit["confirmation_method"] == "workflow_approval"
+    assert audit["approved_hash"] == state["approved_hash"] and audit["pdf_hash"] == pdf_hash
+    assert audit["actor"]["id"] == SERVICE and audit["confirmed_by"] == actions[-5]["actor"]
+    return state, path
+
+
+def happy(h):
+    wf = start(h, (A, B))
+    assert [s["kind"] for s in wf["steps"]] == ["check", "approval", "check", "action", "notify"]
+    assert wf["steps"][0]["status"] == "completed" and wf["pending"]["assignees"] == [A]
+    assert not archive_rows(h)
+    done = h.vote(B, h.vote(A, wf))
+    state, path = verify(h, wf)
+    assert done["result"] == state["result"] and h.raw == h.doc.read_bytes()
+    texts = json.loads(
+        subprocess.check_output(["python3", ROOT / "crates/office-pdf/tests/read_pdf.py", path])
+    )
+    assert "次週の作業" in "".join("".join(texts).split())
+    print(
+        "finalized",
+        wf["workflow_id"],
+        done["result"]["finalized_id"],
+        done["approved_hash"],
+        done["result"]["pdf_hash"],
+        path.stat().st_size,
+        len(state["history"]),
+    )
+
+
+def unapproved(h):
+    args = request([{"assignees": [A, B, C], "mode": "parallel", "quorum": "majority"}])
+    h.call(OWNER, "workflow_start", request([]), "validation_failed")
+    wf = h.call(OWNER, "workflow_start", args)
+    one = h.vote(A, wf)
+    assert one["status"] == "waiting" and one["approved_hash"] is None and not archive_rows(h)
+    h.call(
+        OWNER,
+        "workflow_start",
+        {"workflow": "finalize", "path": PATH, "base_revision": 1, "workflow_id": wf["workflow_id"]},
+        "validation_failed",
+    )
+    rejected = h.vote(C, one, "workflow_reject", reason="修正が必要")
+    assert rejected["status"] == "rejected" and not archive_rows(h) and not list(h.root.rglob("*.pdf"))
+    lost = start(h)
+    h.doc.unlink()
+    h.vote(A, lost, error="not_found")
+    h.doc.write_bytes(h.raw)
+    assert h.status(lost)["status"] == "failed" and not archive_rows(h)
+    print(
+        "empty steps denied, one of three below majority, rejection and missing original produced zero PDFs"
+    )
+
+
+def pause_action(h):
+    # Abort the action transaction. The actual final human vote has already
+    # committed in its own checkpoint, as it would before a worker restart.
+    with sqlite3.connect(h.folder / DB) as db:
+        db.execute(
+            "CREATE TRIGGER pause_action BEFORE INSERT ON finalized_pdfs BEGIN SELECT RAISE(ABORT,'action offline'); END"
+        )
+
+
+def release(h, trigger):
+    with sqlite3.connect(h.folder / DB) as db:
+        db.execute("DROP TRIGGER " + trigger)
+
+
+def changed(h):
+    wf = start(h)
+    pause_action(h)
+    h.vote(A, wf, error="validation_failed", idempotency_key="last-vote")
+    approved = h.status(wf)
+    assert approved["status"] == "running" and approved["approved_hash"] == wf["content_hash"]
+    assert approved["steps"][approved["current_step"]]["step_id"] == "verify_hash" and not archive_rows(h)
+    current = h.edit()
+    release(h, "pause_action")
+    err = h.vote(A, wf, error="revision_conflict", idempotency_key="last-vote")
+    assert err["error"]["details"]["current_content_hash"] == current["content_hash"]
+    waiting = h.status(wf)
+    assert (
+        waiting["status"] == "waiting"
+        and waiting["pending"]["revision"] == 2
+        and waiting["approved_hash"] is None
+    )
+    assert "承認後に変更" in waiting["pending"]["diff_summary"] and "verify_hash_conflict" in h.events(wf)
+    assert not archive_rows(h) and not list(h.root.rglob("*.pdf"))
+    assert len(waiting["steps"][1]["decisions"]) == 1
+    done = h.vote(A, waiting, idempotency_key="new-vote")
+    verify(h, wf)
+    assert done["approved_hash"] == current["content_hash"]
+    h.vote(A, wf, error="revision_conflict", idempotency_key="last-vote")
+    print(
+        "post-approval edit rejected at verify_hash; round 1 PDF count 0, round 2 finalized",
+        done["approved_hash"],
+    )
+
+
+def stop_clients(h):
+    for c in h.clients.values():
+        c.interrupt()
+    h.stack.close()
+    h.clients.clear()
+
+
+def restart(h):
+    wf = start(h, (A, B))
+    second = h.vote(A, wf)
+    before = h.status(wf)
+    stop_clients(h)
+    assert h.status(wf, B) == before
+    with sqlite3.connect(h.folder / DB) as db:
+        db.execute(
+            "CREATE TRIGGER pause_publish BEFORE UPDATE OF published ON finalized_pdfs BEGIN SELECT RAISE(ABORT,'publish interrupted'); END"
+        )
+    h.vote(B, second, error="validation_failed", idempotency_key="publish-once")
+    fid, key, pdf_hash, raw, published = archive_rows(h)[0]
+    assert published == 0
+    path = h.folder / (fid + ".pdf")
+    assert digest(path.read_bytes()) == pdf_hash
+    with sqlite3.connect(h.folder / DB) as db:
+        history_before = [r[0] for r in db.execute("SELECT entry FROM workflow_events ORDER BY seq")]
+    stop_clients(h)
+    path.unlink()
+    release(h, "pause_publish")
+    state, path = verify(h, wf)
+    assert path.read_bytes() == raw
+    with sqlite3.connect(h.folder / DB) as db:
+        assert [
+            r[0] for r in db.execute("SELECT entry FROM workflow_events ORDER BY seq")
+        ] == history_before
+    assert h.vote(B, second, idempotency_key="publish-once")["result"] == state["result"]
+    print(
+        "restart waiting and after action commit; immutable PDF re-published from archive once",
+        fid,
+        len(history_before),
+    )
+
+
+def authority(h):
+    wf = start(h)
+    for actor in (AGENT, SERVICE, OUTSIDER, ADMIN):
+        h.vote(actor, wf, error="permission_denied")
+        h.vote(actor, wf, "workflow_reject", "permission_denied", reason="判断")
+    h.call(
+        AGENT,
+        "workflow_approve",
+        {"workflow_id": wf["workflow_id"], "base_revision": 1, "actor": A},
+        "validation_failed",
+    )
+    assert h.status(wf)["status"] == "waiting" and not archive_rows(h)
+    assert h.call(OWNER, "office_get_capabilities")["features"]["signing"] is False
+    for graph in ("signing", "approval_to_signing"):
+        h.call(
+            OWNER, "workflow_start", {"workflow": graph, "path": PATH, "base_revision": 1}, "unsupported"
+        )
+    print("agent, service, unassigned person and administrator denied; signing graphs unsupported")
+
+
+def replay(h):
+    args = request(
+        [{"assignees": [A, B, C], "mode": "parallel", "quorum": "any"}], idempotency_key="issue-once"
+    )
+    owner = h.session(OWNER)
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as second:
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            starts = list(pool.map(lambda c: c.call("workflow_start", args), (owner, second)))
+    assert starts[0] == starts[1]
+    wf = starts[0]
+    h.session(B)
+    vote = {
+        "workflow_id": wf["workflow_id"],
+        "base_revision": 1,
+        "step_id": wf["pending"]["step_id"],
+        "content_hash_seen": wf["content_hash"],
+        "idempotency_key": "once",
+    }
+    with client(h.binary, h.root, token=h.tokens[B]) as second:
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            finishes = list(pool.map(lambda c: c.call("workflow_approve", vote), (h.session(B), second)))
+    assert finishes[0] == finishes[1]
+    verify(h, wf)
+    assert h.call(OWNER, "workflow_start", args) == wf
+    assert len(archive_rows(h)) == len(list(h.root.rglob("*.pdf"))) == 1
+    print(
+        "two concurrent starts, two final votes, one approval and one finalized ID",
+        finishes[0]["result"]["finalized_id"],
+    )
+
+
+def forms(h):
+    shutil.copy2(FIXTURES / "forms" / TEMPLATE, h.folder / TEMPLATE)
+    invalid = h.call(
+        OWNER, "workflow_start", request([{"assignees": [A]}], "team/" + TEMPLATE), "validation_failed"
+    )
+    issues = invalid["error"]["details"]["issues"]
+    assert issues and not list(h.folder.glob("*.pdf"))
+    generated = h.call(OWNER, "generate_from_template", generate_args("team/" + TEMPLATE))
+    wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], generated["path"]))
+    assert wf["payload"]["rule_set"] == "invoice-jp"
+    correction = h.vote(A, wf, "workflow_reject", decision="request_changes", reason="宛名を確認")
+    assert correction["status"] == "waiting" and not archive_rows(h)
+    resume = {
+        "workflow": "finalize",
+        "workflow_id": wf["workflow_id"],
+        "document_id": wf["document_id"],
+        "base_revision": 1,
+    }
+    h.call(OWNER, "workflow_start", {**resume, "workflow": "approval"}, "validation_failed")
+    second = h.call(OWNER, "workflow_start", resume)
+    assert second["payload"]["round"] == 2 and second["workflow_id"] == wf["workflow_id"]
+    h.vote(A, second)
+    state, path = verify(h, wf)
+    assert state["result"]["document_id"] == generated["document_id"]
+    print(
+        "invalid invoice blocked before approval",
+        len(issues),
+        "issues; validated invoice resubmitted and finalized",
+        path.name,
+    )
+
+
+def recover_action(h):
+    wf = start(h)
+    with sqlite3.connect(h.folder / DB) as db:
+        db.execute("""CREATE TRIGGER stop_final_event AFTER INSERT ON workflow_events
+            WHEN json_extract(NEW.entry,'$.type')='pdf_finalize'
+            BEGIN SELECT RAISE(ABORT,'checkpoint interrupted'); END""")
+    h.vote(A, wf, error="validation_failed", idempotency_key="recover-action")
+    recorded = h.status(wf)
+    assert recorded["status"] == "running" and recorded["approved_hash"] == wf["content_hash"]
+    assert not archive_rows(h) and not list(h.root.rglob("*.pdf"))
+    assert not any(e["tool"] == "pdf_finalize" for e in h.audits(wf))
+    release(h, "stop_final_event")
+    stop_clients(h)
+    completed, path = verify(h, wf)
+    assert h.vote(A, wf, idempotency_key="recover-action")["result"] == completed["result"]
+    print(
+        "restart resumed a durable final vote; failed final event left zero artifacts; recovered", path.name
+    )
+
+
+def original_lost_after_approval(h):
+    wf = start(h)
+    pause_action(h)
+    h.vote(A, wf, error="validation_failed", idempotency_key="missing")
+    assert h.status(wf)["approved_hash"] == wf["content_hash"]
+    h.doc.unlink()
+    release(h, "pause_action")
+    h.vote(A, wf, error="not_found", idempotency_key="missing")
+    h.doc.write_bytes(h.raw)
+    assert h.status(wf)["status"] == "failed" and not archive_rows(h)
+    print("missing original at verify_hash remained failed after restoration, zero PDFs")
+
+
+def slides(h):
+    name = "proposal.jslide"
+    shutil.copy2(FIXTURES / name, h.folder / name)
+    wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], "team/" + name))
+    h.vote(A, wf)
+    state, path = verify(h, wf)
+    raw = path.read_bytes()
+    assert state["result"]["pages"] > 1
+    path.unlink()
+    path.write_bytes(b"another file")
+    h.call(OWNER, "workflow_get_status", {"workflow_id": wf["workflow_id"]}, "validation_failed")
+    assert path.read_bytes() == b"another file" and archive_rows(h)[0][3] == raw
+    path.unlink()
+    assert h.status(wf) == state and path.read_bytes() == raw
+    print(
+        "slides finalized", state["result"]["pages"], "pages; foreign file preserved and original restored"
+    )
+
+
+CASES = {
+    f.__name__: f
+    for f in (
+        happy,
+        unapproved,
+        changed,
+        restart,
+        authority,
+        replay,
+        forms,
+        recover_action,
+        original_lost_after_approval,
+        slides,
+    )
+}
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="office-finalize-") as folder:
+        h = Harness(sys.argv[2], Path(folder))
+        try:
+            CASES[sys.argv[1]](h)
+        finally:
+            h.stack.close()
