@@ -1,0 +1,15 @@
+---
+format: jmd
+format_version: "1.0"
+id: 01J9Z3K7Q8M2N4P6R8T0V2X505
+title: 送付状テンプレート
+language: ja-JP
+created_at: 2026-11-23T09:00:00+09:00
+updated_at: 2026-11-23T09:00:00+09:00
+---
+
+# {{field:件名}}
+
+{{field:宛名}} 御中
+
+請求金額は {{field:金額}} 円です。

@@ -5,7 +5,7 @@ pub(crate) mod formula;
 mod sheets;
 pub use blocks::{BlockRange, Position, block_text, heading_level, select_blocks, walk_blocks};
 pub use formula::{Evaluator, computed_rows};
-pub(crate) use sheets::{CellWrite, set_layout_cell, set_row_cells};
+pub(crate) use sheets::{CellWrite, new_row, set_layout_cell, set_row_cells};
 pub use sheets::{cell_address, column, find_sheet, sheet_info};
 
 use crate::{Document, Id, SaveError, edit, validate};

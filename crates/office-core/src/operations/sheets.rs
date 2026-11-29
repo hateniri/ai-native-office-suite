@@ -107,6 +107,24 @@ fn values(table: &TableSheet, input: Map<String, Value>) -> Result<Extra> {
     }
     Ok(cells)
 }
+pub(crate) fn new_row(table: &TableSheet, input: Extra, require_all: bool) -> Result<Row> {
+    let mut cells = values(table, input)?;
+    for col in &table.columns {
+        let key = col.id.to_string();
+        if require_all && col.allows_scalar_edit() && !cells.contains_key(&key) {
+            return Err(Problem::invalid(
+                &format!("/cells/{}", col.name),
+                "この列の値が不足しています。空欄は null で指定してください。",
+            ));
+        }
+        cells.entry(key).or_insert(Value::Null);
+    }
+    Ok(Row {
+        id: fresh_id()?,
+        cells,
+        extra: Extra::new(),
+    })
+}
 /// The Web text editor restricts writes to existing scalar values. Model
 /// clients can also supply validated rich cells and create layout positions.
 #[derive(Clone, Copy, PartialEq)]
@@ -197,17 +215,9 @@ pub(super) fn apply(book: &mut SheetFile, change: Change) -> Result<(Value, Opti
             }
             let mut ids = Vec::new();
             for input in rows {
-                let mut cells = values(t, input)?;
-                for col in &t.columns {
-                    cells.entry(col.id.to_string()).or_insert(Value::Null);
-                }
-                let id = fresh_id()?;
-                t.rows.push(Row {
-                    id,
-                    cells,
-                    extra: Extra::new(),
-                });
-                ids.push(id);
+                let row = new_row(t, input, false)?;
+                ids.push(row.id);
+                t.rows.push(row);
             }
             done(json!({"appended_count":ids.len(),"row_ids":ids}))
         }

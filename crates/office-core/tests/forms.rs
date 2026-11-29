@@ -1,0 +1,202 @@
+use office_core::{
+    Document, Sheet,
+    forms::validate_form,
+    load,
+    operations::{Evaluator, Problem},
+};
+use serde_json::{Value, json};
+
+const VALID: &str = include_str!("../../../tests/fixtures/forms/invoice-valid.jsheet");
+const FIXED: &str = include_str!("../../../tests/fixtures/invoice.jsheet");
+const MISSING: &str = include_str!("../../../tests/fixtures/forms/invoice-missing.jsheet");
+const INCORRECT: &str = include_str!("../../../tests/fixtures/forms/invoice-incorrect.jsheet");
+fn model() -> Value {
+    serde_json::from_str(VALID).unwrap()
+}
+fn set_cell(v: &mut Value, name: &str, value: Value) {
+    let cell = v["sheets"][1]["cells"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["ref"] == name)
+        .unwrap();
+    cell["value"] = value;
+}
+fn calculate(v: &Value, addr: &str) -> Result<Value, Problem> {
+    let Document::Sheet(b) = load(&serde_json::to_vec(v).unwrap()).unwrap() else {
+        panic!()
+    };
+    let Sheet::Layout(s) = &b.sheets[1] else {
+        panic!()
+    };
+    let c = s.cells.iter().find(|c| c.reference == addr).unwrap();
+    Evaluator::new(&b).layout_cell(s, c)
+}
+fn report(input: &[u8]) -> Value {
+    let doc = load(input).unwrap();
+    serde_json::to_value(validate_form(&doc, "invoice-jp").unwrap()).unwrap()
+}
+fn codes(r: &Value) -> Vec<&str> {
+    r["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            assert!(i["location"].as_str().unwrap().starts_with('/'));
+            assert!(!i["message"].as_str().unwrap().is_empty());
+            i["code"].as_str().unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn invoice_uses_named_cells_and_rounds_once_per_rate() {
+    let r = report(VALID.as_bytes());
+    assert!(codes(&r).is_empty(), "{r}");
+    assert_eq!(
+        r["totals"],
+        json!([{"rate":10,"gross":218,"tax":19},{"rate":8,"gross":195,"tax":14}])
+    );
+    assert_eq!(r["total"], 413);
+    for (method, f, a, b) in [
+        ("切り上げ", "ROUNDUP", 20, 15),
+        ("四捨五入", "ROUND", 20, 14),
+    ] {
+        let mut v = model();
+        set_cell(&mut v, "B6", json!(method));
+        set_cell(&mut v, "B9", json!(format!("= {f}(B8 * 10 / 110, 0)")));
+        set_cell(&mut v, "B11", json!(format!("= {f}(B10 * 8 / 108, 0)")));
+        let r = report(&serde_json::to_vec(&v).unwrap());
+        assert!(codes(&r).is_empty(), "{r}");
+        assert_eq!(
+            (
+                r["totals"][0]["tax"].as_i64(),
+                r["totals"][1]["tax"].as_i64()
+            ),
+            (Some(a), Some(b))
+        );
+    }
+}
+
+#[test]
+fn missing_and_invalid_invoice_items_are_reported_without_guessing() {
+    let fixed = report(FIXED.as_bytes());
+    assert_eq!(
+        codes(&fixed),
+        [
+            "registration_number.missing",
+            "issuer.missing",
+            "recipient.missing",
+            "transaction_date.missing",
+            "rounding.missing",
+            "gross_10.missing",
+            "tax_10.missing"
+        ]
+    );
+    assert_eq!(fixed["total"], 378400);
+    let missing = report(MISSING.as_bytes());
+    assert_eq!(
+        codes(&missing),
+        [
+            "registration_number.missing",
+            "issuer.missing",
+            "rounding.missing"
+        ]
+    );
+    assert!(missing["totals"][0]["tax"].is_null());
+    let bad = report(INCORRECT.as_bytes());
+    assert_eq!(
+        codes(&bad),
+        [
+            "registration_number.invalid",
+            "transaction_date.invalid",
+            "reduced_mark.missing",
+            "tax_10.mismatch",
+            "gross_8.mismatch",
+            "tax_8.mismatch"
+        ]
+    );
+}
+
+#[test]
+fn conditional_aggregates_share_row_and_layout_values_with_exact_decimals() {
+    let mut v = model();
+    assert_eq!(calculate(&v, "B13").unwrap(), 2);
+    let price = v["sheets"][0]["columns"][2]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    v["sheets"][0]["rows"][0]["cells"][&price] = json!(9007199254740993i64);
+    assert_eq!(calculate(&v, "B8").unwrap(), 9007199254741102i64);
+    set_cell(
+        &mut v,
+        "B13",
+        json!("= COUNTIF(明細.単価, 1.09e2) + SUMIF(明細.品目, \"お茶\", 明細.金額)"),
+    );
+    assert_eq!(calculate(&v, "B13").unwrap(), 96);
+    set_cell(&mut v, "B13", json!("= 請求書.B9 + 8%消費税額"));
+    assert!(calculate(&v, "B13").unwrap().is_number());
+    v["sheets"][0]["columns"][4]["formula"] = json!("= COUNTIF(明細.税率区分, \"10%\") * 数量");
+    assert_eq!(calculate(&v, "B12").unwrap(), 8);
+}
+
+#[test]
+fn formula_errors_identify_cells_and_unknown_functions_leave_the_source_intact() {
+    for (formula, kind) in [
+        ("= B8", "circular_reference"),
+        ("= B9", "circular_reference"),
+        ("= 1/0", "div_by_zero"),
+        ("= SUM(消えた表.金額)", "unresolved_reference"),
+        ("= SUM(明細.品目)", "type_mismatch"),
+        ("= SUMIF(明細.税率区分, 10, 明細.金額)", "type_mismatch"),
+        (
+            "= SUMIF(明細.税率区分, \"10%\", 明細.品目)",
+            "type_mismatch",
+        ),
+    ] {
+        let mut v = model();
+        set_cell(&mut v, "B8", json!(formula));
+        let e = calculate(&v, "B8").unwrap_err();
+        assert_eq!((e.code, e.kind), ("formula_error", Some(kind)), "{formula}");
+        assert!(e.location.contains("/cells/B"), "{e:?}");
+    }
+    let mut v = model();
+    set_cell(&mut v, "B8", json!("= FUTURE(明細.金額)"));
+    let original = v.clone();
+    assert_eq!(calculate(&v, "B8").unwrap_err().code, "unsupported");
+    assert_eq!(v, original);
+}
+
+#[test]
+fn generation_fills_native_fields_and_preserves_literal_jmd_text() {
+    use office_core::forms::generate_from_template;
+    const LETTER: &[u8] = include_bytes!("../../../tests/fixtures/forms/letter-template.jmd");
+    let template = load(LETTER).unwrap();
+    let data = json!({"fields":{"件名":"ご請求","宛名":"*青葉*","金額":413}});
+    let output = generate_from_template(LETTER, &template, data, "送付状", "local").unwrap();
+    assert_ne!(template.id(), output.id);
+    let Document::Doc(d) = load(&output.bytes).unwrap() else {
+        panic!()
+    };
+    assert_eq!(d.header.meta.title, "送付状");
+    assert_eq!(
+        office_core::operations::block_text(&d.blocks[1]),
+        "*青葉* 御中"
+    );
+    assert_eq!(
+        office_core::operations::block_text(&d.blocks[2]),
+        "請求金額は 413 円です。"
+    );
+    for (data, location) in [
+        (json!({"fields":{"件名":"題"}}), "/data/fields/宛名"),
+        (json!({"fields":{"件名":[]}}), "/data/fields/件名"),
+    ] {
+        let err = generate_from_template(LETTER, &template, data, "題", "local")
+            .err()
+            .unwrap();
+        assert_eq!(
+            (err.code, err.location.as_str()),
+            ("validation_failed", location)
+        );
+    }
+}

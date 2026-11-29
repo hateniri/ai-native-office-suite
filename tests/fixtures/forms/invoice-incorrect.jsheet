@@ -1,0 +1,292 @@
+{
+  "format": "jsheet",
+  "format_version": "1.0",
+  "id": "01J9Z3K7Q8M2N4P6R8T0V2X504",
+  "meta": {
+    "title": "文具と食品の請求書",
+    "description": "税込明細を税率ごとに集計する請求書。",
+    "language": "ja-JP",
+    "created_at": "2026-11-23T09:00:00+09:00",
+    "updated_at": "2026-11-27T16:30:00+09:00"
+  },
+  "sheets": [
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X401",
+      "kind": "table",
+      "name": "明細",
+      "columns": [
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40A",
+          "name": "品目",
+          "type": "text"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40B",
+          "name": "数量",
+          "type": "number"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40C",
+          "name": "単価",
+          "type": "currency",
+          "currency": "JPY"
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40D",
+          "name": "税率区分",
+          "type": "enum",
+          "values": [
+            "10%",
+            "8%（軽減）",
+            "対象外",
+            "8%"
+          ]
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X40E",
+          "name": "金額",
+          "type": "currency",
+          "currency": "JPY",
+          "formula": "= 数量 * 単価"
+        }
+      ],
+      "rows": [
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X510",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "封筒",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 1,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 109,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "10%",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X511",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "便箋",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 1,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 109,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "10%",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X512",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "りんご",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 1,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 100,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "8%（軽減）",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        },
+        {
+          "id": "01J9Z3K7Q8M2N4P6R8T0V2X513",
+          "cells": {
+            "01J9Z3K7Q8M2N4P6R8T0V2X40A": "お茶",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40B": 1,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40C": 95,
+            "01J9Z3K7Q8M2N4P6R8T0V2X40D": "8%",
+            "01J9Z3K7Q8M2N4P6R8T0V2X40E": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X402",
+      "kind": "layout",
+      "name": "請求書",
+      "grid": {
+        "columns": 12,
+        "rows": 40,
+        "page": {
+          "size": "A4",
+          "orientation": "portrait"
+        }
+      },
+      "cells": [
+        {
+          "ref": "A1",
+          "value": "御請求書",
+          "style": "title"
+        },
+        {
+          "ref": "A2",
+          "value": "発行者名"
+        },
+        {
+          "ref": "B2",
+          "value": "青葉文具株式会社"
+        },
+        {
+          "ref": "A3",
+          "value": "登録番号"
+        },
+        {
+          "ref": "B3",
+          "value": "T123"
+        },
+        {
+          "ref": "A4",
+          "value": "受領者名"
+        },
+        {
+          "ref": "B4",
+          "value": "みどり商店"
+        },
+        {
+          "ref": "A5",
+          "value": "取引年月日"
+        },
+        {
+          "ref": "B5",
+          "value": "2026-02-30"
+        },
+        {
+          "ref": "A6",
+          "value": "端数処理"
+        },
+        {
+          "ref": "B6",
+          "value": "切り捨て"
+        },
+        {
+          "ref": "A8",
+          "value": "10%税込対価"
+        },
+        {
+          "ref": "B8",
+          "value": "= SUMIF(明細.税率区分, \"10%\", 明細.金額)"
+        },
+        {
+          "ref": "A9",
+          "value": "10%消費税額"
+        },
+        {
+          "ref": "B9",
+          "value": 18
+        },
+        {
+          "ref": "A10",
+          "value": "8%税込対価"
+        },
+        {
+          "ref": "B10",
+          "value": "= SUMIF(明細.税率区分, \"8%（軽減）\", 明細.金額)"
+        },
+        {
+          "ref": "A11",
+          "value": "8%消費税額"
+        },
+        {
+          "ref": "B11",
+          "value": "= ROUNDDOWN(B10 * 8 / 108, 0)"
+        },
+        {
+          "ref": "A12",
+          "value": "請求合計"
+        },
+        {
+          "ref": "B12",
+          "value": "= SUM(明細.金額)"
+        },
+        {
+          "ref": "A13",
+          "value": "軽減対象件数"
+        },
+        {
+          "ref": "B13",
+          "value": "= COUNTIF(明細.税率区分, \"8%（軽減）\")"
+        }
+      ],
+      "merges": [
+        {
+          "range": "A1:B1"
+        }
+      ],
+      "print": {
+        "fit_to_page": true
+      }
+    }
+  ],
+  "named_ranges": [
+    {
+      "name": "発行者名",
+      "target": {
+        "sheet": "請求書",
+        "range": "B2"
+      }
+    },
+    {
+      "name": "登録番号",
+      "target": {
+        "sheet": "請求書",
+        "range": "B3"
+      }
+    },
+    {
+      "name": "受領者名",
+      "target": {
+        "sheet": "請求書",
+        "range": "B4"
+      }
+    },
+    {
+      "name": "取引年月日",
+      "target": {
+        "sheet": "請求書",
+        "range": "B5"
+      }
+    },
+    {
+      "name": "端数処理",
+      "target": {
+        "sheet": "請求書",
+        "range": "B6"
+      }
+    },
+    {
+      "name": "10%税込対価",
+      "target": {
+        "sheet": "請求書",
+        "range": "B8"
+      }
+    },
+    {
+      "name": "10%消費税額",
+      "target": {
+        "sheet": "請求書",
+        "range": "B9"
+      }
+    },
+    {
+      "name": "8%税込対価",
+      "target": {
+        "sheet": "請求書",
+        "range": "B10"
+      }
+    },
+    {
+      "name": "8%消費税額",
+      "target": {
+        "sheet": "請求書",
+        "range": "B11"
+      }
+    },
+    {
+      "name": "請求合計",
+      "target": {
+        "sheet": "請求書",
+        "range": "B12"
+      }
+    },
+    {
+      "name": "軽減対象件数",
+      "target": {
+        "sheet": "請求書",
+        "range": "B13"
+      }
+    }
+  ]
+}
