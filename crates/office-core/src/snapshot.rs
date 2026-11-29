@@ -225,6 +225,39 @@ pub struct Snapshot {
     pub raw_hash: String,
     pub content_hash: String,
 }
+
+fn stage_document(
+    source: &Path,
+    parent: &Path,
+    bytes: &[u8],
+    creating: bool,
+) -> Result<NamedTempFile> {
+    let permissions = match fs::metadata(source) {
+        Ok(meta) if !creating && meta.permissions().readonly() => return Err(Error::ReadOnly),
+        Ok(meta) => Some(meta.permissions()),
+        Err(_) if creating => None,
+        Err(err) => return Err(err.into()),
+    };
+    let mut temp = match permissions {
+        // Let the creation syscall apply the process umask. Reading or changing
+        // the umask in this multi-client process would race other file creation.
+        #[cfg(unix)]
+        None => {
+            use std::os::unix::fs::PermissionsExt;
+            tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o666))
+                .tempfile_in(parent)?
+        }
+        _ => NamedTempFile::new_in(parent)?,
+    };
+    temp.write_all(bytes)?;
+    if let Some(permissions) = permissions {
+        temp.as_file().set_permissions(permissions)?;
+    }
+    temp.as_file().sync_all()?;
+    Ok(temp)
+}
+
 impl Snapshot {
     /// Register the first observed revision even for documents added after
     /// startup. A read-only directory can still be queried without a store.
@@ -418,16 +451,7 @@ impl Snapshot {
             if creating && target.try_exists()? {
                 return Err(Error::Other("同じ ID の生成先が既に存在します。".into()));
             }
-            let mut temp = NamedTempFile::new_in(target.parent().unwrap())?;
-            if !creating {
-                let permissions = fs::metadata(&target)?.permissions();
-                if permissions.readonly() {
-                    return Err(Error::ReadOnly);
-                }
-                temp.as_file().set_permissions(permissions)?;
-            }
-            temp.write_all(bytes)?;
-            temp.as_file().sync_all()?;
+            let temp = stage_document(&self.path, target.parent().unwrap(), bytes, creating)?;
             if let Some(db) = &self.db {
                 db.execute(
                     "INSERT INTO pending VALUES(?1,?2)",

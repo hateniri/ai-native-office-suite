@@ -2,6 +2,21 @@ use super::*;
 use serde_json::json;
 use tempfile::{TempDir, tempdir};
 
+#[cfg(unix)]
+#[test]
+fn unavailable_template_permissions_use_the_normal_creation_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempdir().unwrap();
+    let ordinary = File::create_new(dir.path().join("ordinary")).unwrap();
+    let missing = dir.path().join("unavailable-template");
+    let staged = stage_document(&missing, dir.path(), b"draft", true).unwrap();
+    assert_eq!(
+        staged.as_file().metadata().unwrap().permissions().mode() & 0o777,
+        ordinary.metadata().unwrap().permissions().mode() & 0o777
+    );
+    assert!(stage_document(&missing, dir.path(), b"edit", false).is_err());
+}
+
 const WEEKLY: &str = include_str!("../../../../tests/fixtures/weekly-report.jmd");
 
 fn workspace() -> (TempDir, PathBuf) {
