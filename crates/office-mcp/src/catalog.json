@@ -509,18 +509,29 @@
     "name": "generate_from_template",
     "description": "テンプレートへデータを差し込み新規文書を生成",
     "access": "write",
+    "available": true,
     "inputs": {
-      "template_id": "string",
-      "data": "object",
-      "title": "string"
+      "template_id": {"type":"string","minLength":1,"description":"テンプレートの文書 ID またはワークスペース内の相対パス"},
+      "data": {
+        "type":"object","additionalProperties":false,
+        "properties":{
+          "fields":{"type":"object","additionalProperties":{"type":["string","number","boolean"]}},
+          "tables":{"type":"object","additionalProperties":{
+            "type":"object","required":["mode","rows"],"additionalProperties":false,
+            "properties":{"mode":{"enum":["replace","append"]},"rows":{"type":"array","maxItems":1000,"items":{"type":"object"}}}
+          }}
+        }
+      },
+      "title": {"type":"string","minLength":1}
     }
   },
   {
     "name": "validate_form",
     "description": "帳票の必須項目を検証（変更なし）",
     "access": "read",
+    "available": true,
+    "document": true,
     "inputs": {
-      "document_id": "string",
       "rule_set": "string"
     }
   },

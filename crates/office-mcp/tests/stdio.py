@@ -16,6 +16,7 @@ TOOLS = dict.fromkeys("""
     sheet_list_sheets sheet_get_table sheet_get_range slides_get search_in_document
     doc_insert_block doc_update_block doc_replace_text doc_move_block doc_delete_block
     doc_update_meta sheet_append_rows sheet_update_rows sheet_set_cell sheet_delete_rows
+    generate_from_template validate_form
 """.split())
 DOC, BOOK, DECK = "weekly-report.jmd", "invoice.jsheet", "proposal.jslide"
 GOLDEN = {
@@ -103,7 +104,7 @@ def discovery(binary, root):
                 assert tool[k] == original[k]
         cap = c.call("office_get_capabilities")
         assert set(cap["tools"]) == TOOLS.keys()
-        assert cap["features"] == dict(workflow=False, signing=False, forms=False, sheet_evaluation=False, table_row_arithmetic=True)
+        assert cap["features"] == dict(workflow=False, signing=False, forms=True, sheet_evaluation=False, table_row_arithmetic=True, layout_computed_values=True)
         assert cap["limits"]["max_limit"] == 200 and cap["limits"]["max_batch"] == 1000
         page = c.call("file_list", {"limit": 1})
         rest = c.call("file_list", {"cursor": page["next_cursor"]})

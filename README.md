@@ -29,7 +29,7 @@ cargo build --locked -p office-mcp
 }
 ```
 
-接続すると `tools/list` に読み取り10件と変更10件が出ます。`office_get_capabilities` は対応機能と上限、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
+接続すると `tools/list` に読み取り11件と変更11件が出ます。`office_get_capabilities` は対応機能と上限、`file_list` はワークスペース内の文書を返します。文書は相対 `path` または `document_id` で指定でき、併記時は ID が優先されます。以下はクライアントの `tools/call` に渡す `params` の例です。
 
 ```json
 {"name":"file_read_meta","arguments":{"path":"weekly-report.jmd"}}
@@ -47,14 +47,79 @@ cargo build --locked -p office-mcp
 |---|---|
 | 文書の構造を読む | `doc_get_outline` で見出し ID を得て、`doc_get` に `"range":{"heading_id":"取得したID"}` を渡します。`format` は `blocks` または `text`。単一の `block_id` や、同じ親の `start_block_id` と `end_block_id` でも取得できます。全文取得の上限は64 KiBです。 |
 | ブロックとメタデータを編集する | `doc_insert_block` の `position`、`doc_move_block` の `new_position` に `{"after_block_id":"取得したID"}` などを指定します。`doc_update_block` は指定 ID の内容を差し替え、`doc_update_meta` は指定項目を更新します。 |
-| 表と帳票セルを読む | `sheet_list_sheets` でシート名・IDを取得します。`sheet_get_table` は保存値と列式を返し、`"values":"computed"` で同じ行の列名を使った四則演算を計算できます。`filter` は例として `{"品目":"交通費"}`、`sort` は `[{"column":"単価","direction":"asc"}]`。`sheet_get_range` は `"range":"A1:A3"` 内の定義済みセルと書式を返します。 |
+| 表と帳票セルを読む | `sheet_list_sheets` でシート名・IDを取得します。`sheet_get_table` は保存値と列式を、`sheet_get_range` は `"range":"A1:A3"` などの範囲内のセルと書式を返します。どちらも `"values":"computed"` で列式や税率別集計の計算値を読めます。表の絞り込みは `"filter":{"品目":"交通費"}`、並べ替えは `"sort":[{"column":"単価","direction":"asc"}]` です。 |
 | 表と帳票セルを編集する | `sheet_append_rows` の `rows` は列名または列 ID と値の組。`sheet_update_rows` は `updates` に `{"row_id":"取得したID","cells":{"数量":4}}` を並べます。`sheet_set_cell` はレイアウトシートの `ref` と `value` を受け取ります。一括操作の上限は1,000件です。 |
 | スライドを読む・文書内を検索する | `slides_get` はレイアウト、ブロック、発表者ノートを返します。`search_in_document` は3形式で一致したブロック、行・列、セル、スライドの位置を返します。一覧は既定50件、最大200件で、続きは `next_cursor` を同じ条件の `cursor` に渡します。 |
 | ブロックや表の行を削除する | `doc_delete_block` と `sheet_delete_rows` は最初に `confirmation_required`、`summary`、`diff`、`confirmation_token` を返します。差分を人に提示し、確認を得たら元の引数にトークンを追加して再送します。有効期間は発行から10分で、同じ OS 利用者は再接続後も確認できます。 |
 
 文書のあるディレクトリの `.office-state.sqlite3` に、保存状態、再送結果、監査記録と復旧用の削除データを保管します。ローカルではプロセスの OS 利用者を記録し、監査の引数欄には件数とハッシュを残します。履歴を引き継ぐときは文書にこのファイルを添えてください。
 
-全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する20件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+全59件の機械可読定義は `office-mcp --print-registry` で再生成できます。現在公開する22件は `x_implemented` が真です。Python 3 がある環境では `cargo test --locked -p office-mcp` で、実際に stdio に接続して確認できます。[ツール定義](docs/schemas/mcp-tools.json)・[MCP 共通規約](docs/MCP_SPEC.md)
+
+## 帳票をテンプレートから作る
+
+サンプルは税込金額を扱う請求書と送付状です。MCP のワークスペースにコピーします。
+
+```sh
+cp tests/fixtures/forms/invoice-template.jsheet tests/fixtures/forms/letter-template.jmd /tmp/office-mcp-demo/
+```
+
+`file_read_meta` でテンプレートの `revision` を読み、`generate_from_template` の `base_revision` に渡します。`template_id` は文書 ID または相対パスです。次は未編集のテンプレートに4行を差し込む `tools/call` の例です。
+
+```json
+{
+  "name": "generate_from_template",
+  "arguments": {
+    "template_id": "invoice-template.jsheet",
+    "base_revision": 1,
+    "title": "十一月ご請求書",
+    "idempotency_key": "invoice-nov-001",
+    "data": {
+      "fields": {
+        "発行者名": "青葉文具株式会社", "登録番号": "T1234567890123",
+        "受領者名": "みどり商店", "取引年月日": "2026-11-29", "端数処理": "切り捨て"
+      },
+      "tables": {
+        "明細": {
+          "mode": "replace",
+          "rows": [
+            {"品目": "封筒", "数量": 1, "単価": 109, "税率区分": "10%"},
+            {"品目": "便箋", "数量": 1, "単価": 109, "税率区分": "10%"},
+            {"品目": "りんご", "数量": 1, "単価": 100, "税率区分": "8%（軽減）"},
+            {"品目": "お茶", "数量": 1, "単価": 95, "税率区分": "8%（軽減）"}
+          ]
+        }
+      }
+    }
+  }
+}
+```
+
+生成物はテンプレートと同じディレクトリの `<新しい文書ID>.jsheet` または `.jmd` です。応答には新しい `document_id`、`path`、`revision`（1）、`content_hash` が含まれます。同じ引数・再送キーで再接続後も初回の結果を取得できます。
+
+**テンプレートの作り方**
+
+- .jmd は本文に `{{field:宛名}}` のような差込欄を置きます。送付状の例では `data.fields` に `{"件名":"文具のご請求","宛名":"みどり商店","金額":413}` を渡します。
+- .jsheet は layout セルに同じ差込欄を置きます。欄がセル全体を占める場合は元の JSON 型を使い、文章の途中では文字列にします。差込値には文字列・数値・真偽値を指定できます。式から差込値を使うときは、そのセルを参照します。
+- `data.tables` は表名またはシート ID をキーとし、`replace` は明細全体を差し替え、`append` は既存行に追記します。各行には入力可能な全列を列名または列 ID で指定し、空欄には `null` を渡します。計算列の保存値はコアが `null` にします。差込値の欠落や型違いは、位置付きの `validation_failed` で返ります。
+
+**生成した請求書を検証する**
+
+```json
+{"name":"validate_form","arguments":{"document_id":"生成結果の文書ID","rule_set":"invoice-jp"}}
+```
+
+`issues` の各項目に `code`、`location`、`message` があり、全項目を満たすと空配列になります。`totals` は税率ごとの税込対価 `gross` と消費税額 `tax`、`total` は対象外を含む請求合計です。上例の結果は10%が218円・税19円、軽減8%が195円・税14円、請求合計413円です。
+
+`invoice-jp` は「登録番号」「発行者名」「受領者名」「取引年月日」「端数処理」と、適用した区分の「10%税込対価」「10%消費税額」「8%税込対価」「8%消費税額」を名前付き項目から読みます。名前は `named_ranges` の `value` または layout の単一セルを指す `target` に対応させます。登録番号は半角 T と数字13桁を検査します。明細の「税率区分」「金額」で再集計し、軽減対象の明示、記載額、および指定がある場合の「請求合計」を照合します。[請求書テンプレート](tests/fixtures/forms/invoice-template.jsheet)・[項目対応表](WORKLOG.md#invoice-jp-の項目対応)
+
+消費税額は、請求書1枚につき税率ごとの税込合計に 10/110 または 8/108 を掛け、1回だけ円単位へ丸めます。サンプルの税額セルは「端数処理」の値に応じて `ROUNDDOWN`、`ROUNDUP`、`ROUND` を選びます。丸め方式が空欄なら検証結果の `tax` は `null` です。[国税庁「消費税額等の端数処理」](https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0023011-048_01.pdf)
+
+`sheet_get_table` と `sheet_get_range` は `"values":"computed"` で計算値を返します。例として `SUMIF(明細.税率区分,"10%",明細.金額)` は10%対象の金額合計、`COUNTIF(明細.税率区分,"8%（軽減）")` は軽減対象の行数です。`office-pdf` は同じ評価器で明細と帳票セルの値を印刷します。次のコマンドは生成結果の `path` を使います。
+
+```sh
+cargo run --locked -p office-pdf -- "/tmp/office-mcp-demo/<生成結果のpath>" /tmp/invoice.pdf
+```
 
 ## 通常の PDF に書き出す
 
@@ -70,7 +135,7 @@ cargo run --locked -p office-pdf -- tests/fixtures/proposal.jslide proposal.pdf
 ```
 
 - **文書**は既定で A4 縦を使い、原稿の `page.size` と `page.orientation` を反映します。見出し・段落・リスト・表を組み、ルビは親文字の上に、幅が足りない場合は直後の括弧内に描きます。画像・埋め込みは代替テキストやキャプションで示します。縦書き指定の原稿には横書きで出力した旨を表示します。
-- **表**はシートごとに新しいページから始まります。明細は列と行、帳票は定義済みセルの A1 形式の位置と内容を表にします。計算列は列見出しに式を掲げ、各行に「未評価」と表示します。帳票セルの式は原式を読めます。
+- **表**はシートごとに新しいページから始まります。明細は列と行、帳票は定義済みセルの A1 形式の位置と内容を表にします。計算列は列見出しに式を掲げ、各行と帳票セルに計算結果を表示します。未知関数は「未評価」と式を、評価に失敗したセルは理由を表示します。
 - **スライド**は原稿の縦横比で1枚につき1ページです。タイトル・本文・表を配布対象とし、発表者ノートは省きます。`hidden: true` のスライドも原稿順に含み、「非表示」と表示します。
 
 PDF の文書情報で元のタイトルと形式（件名）を確認できます。`gothic` と `mincho` はシステムの Noto 日本語フォントに解決し、使用した文字のフォントを PDF に埋め込みます。

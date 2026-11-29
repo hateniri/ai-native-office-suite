@@ -14,7 +14,7 @@ pub fn capabilities() -> Value {
     json!({"ok":true,"formats":["jmd","jsheet","jslide"],"tool_version":VERSION,
         "tools":TOOLS.keys().collect::<Vec<_>>(),"transport":"stdio",
         "limits":{"default_limit":PAGE,"max_limit":MAX_PAGE,"max_batch":ops::MAX_BATCH,"max_doc_bytes":TEXT_LIMIT,"confirmation_seconds":office_core::snapshot::CONFIRMATION_SECONDS},
-        "features":{"workflow":false,"signing":false,"forms":false,"sheet_evaluation":false,"table_row_arithmetic":true}})
+        "features":{"workflow":false,"signing":false,"forms":true,"sheet_evaluation":false,"table_row_arithmetic":true,"layout_computed_values":true}})
 }
 fn page<T>(mut items: Vec<T>, args: &Value, context: &str) -> Result<(Vec<T>, Value)> {
     let mut query = args.clone();
@@ -351,6 +351,10 @@ pub fn document(name: &str, s: &Snapshot, args: &Value) -> Result<Value> {
     let doc = &s.document;
     let ctx = format!("{name}:{}:{}:{}", doc.id(), s.revision, s.raw_hash);
     match (name, doc) {
+        ("validate_form", _) => Ok(json!(office_core::forms::validate_form(
+            doc,
+            args["rule_set"].as_str().unwrap()
+        )?)),
         ("file_read_meta", _) => Ok(
             json!({"meta":doc.meta(),"format":doc.format().name(),"format_version":doc.version().as_str()}),
         ),

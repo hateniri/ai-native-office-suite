@@ -1,7 +1,12 @@
 use std::{path::Path, process::Command};
 
 fn scenario(case: &str) {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stdio.py");
+    let (script, case) = case
+        .strip_prefix("forms/")
+        .map_or(("stdio.py", case), |c| ("forms_stdio.py", c));
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(script);
     let result = Command::new("python3")
         .arg(script)
         .arg(case)
@@ -49,4 +54,26 @@ fn web_and_mcp_share_every_saved_snapshot() {
 #[test]
 fn computed_table_values_are_exact_and_read_only() {
     scenario("computed_table");
+}
+
+#[test]
+fn generate_validate_and_render_an_invoice() {
+    scenario("forms/worksheet");
+}
+#[test]
+fn generate_a_letter_and_reject_incomplete_inputs_atomically() {
+    scenario("forms/letters_and_failures");
+}
+#[test]
+fn validate_existing_invoices_and_append_typed_rows() {
+    scenario("forms/existing_invoices");
+}
+#[test]
+fn simultaneous_generation_replays_one_document() {
+    scenario("forms/concurrent_creation");
+}
+
+#[test]
+fn one_template_renders_all_three_declared_rounding_methods() {
+    scenario("forms/rounding_templates");
 }

@@ -4,6 +4,7 @@ use office_core::{
     snapshot::{self, OperationRecord, Receipt, Snapshot, digest},
 };
 use serde_json::{Map, Value, json};
+use std::borrow::Cow;
 use std::{path::Path, time::SystemTime};
 use uuid::Uuid;
 
@@ -74,9 +75,23 @@ impl Request<'_> {
             .iter()
             .find_map(|k| self.args[k].as_array().map(Vec::len));
         let time: chrono::DateTime<chrono::Utc> = SystemTime::now().into();
+        let mut arguments = json!({"field_count":fields,"count":count,"sha256":self.fingerprint});
+        if self.name == "generate_from_template" {
+            arguments["field_count"] =
+                json!(self.args["data"]["fields"].as_object().map_or(0, Map::len));
+            arguments["row_count"] = json!(
+                self.args["data"]["tables"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(Map::values)
+                    .filter_map(|t| t["rows"].as_array())
+                    .map(Vec::len)
+                    .sum::<usize>()
+            );
+        }
         json!({"timestamp":time.to_rfc3339(),"actor":{"kind":"human","id":self.actor},"tool":self.name,
             "document_id":s.document.id(),"status":status,"before_revision":s.revision,"after_revision":after,
-            "before_content_hash":s.content_hash,"after_content_hash":hash,"arguments":{"field_count":fields,"count":count,"sha256":self.fingerprint},
+            "before_content_hash":s.content_hash,"after_content_hash":hash,"arguments":arguments,
             "confirmed":confirmed,"confirmed_by":confirmed.then_some(self.actor)})
     }
 }
@@ -101,6 +116,16 @@ impl Server {
         let Some(entry) = TOOLS.get(name) else {
             return problem(Problem::unsupported("未対応ツールです。"));
         };
+        let selector = if name == "generate_from_template" {
+            let template = args["template_id"].as_str().unwrap_or("");
+            Cow::Owned(if template.parse::<office_core::Id>().is_ok() {
+                json!({"document_id":template})
+            } else {
+                json!({"path":template})
+            })
+        } else {
+            Cow::Borrowed(&args)
+        };
         if let Err(e) = entry.validator.validate(&args) {
             let result = problem(Problem::invalid(
                 &format!("/{}", e.instance_path.as_str().trim_start_matches('/')),
@@ -109,7 +134,7 @@ impl Server {
             // A routed write with an identifiable document is auditable even if
             // schema validation fails. Only digests and counts are stored.
             if entry.access != "read"
-                && let Ok(path) = self.workspace.identify(&args)
+                && let Ok(path) = self.workspace.identify(&selector)
                 && let Ok(s) = Snapshot::open(&path, true)
             {
                 let req = Request {
@@ -132,7 +157,7 @@ impl Server {
         if name == "file_list" {
             return read::files(&self.workspace, &args).unwrap_or_else(problem);
         }
-        let path = match self.workspace.identify(&args) {
+        let path = match self.workspace.identify(&selector) {
             Ok(p) => p,
             Err(e) => return problem(e),
         };
@@ -145,7 +170,7 @@ impl Server {
             Ok(s) => s,
             Err(e) => return store_error(e),
         };
-        if let Some(id) = args["document_id"].as_str()
+        if let Some(id) = selector["document_id"].as_str()
             && !s.document.id().to_string().eq_ignore_ascii_case(id)
         {
             return problem(Problem::missing("/document_id", id));
@@ -226,6 +251,9 @@ impl Server {
                 "current_revision":s.revision,"current_content_hash":s.content_hash,"summary":"保存済みスナップショットが更新されています。"}),
             ));
         }
+        if req.name == "generate_from_template" {
+            return self.generate(s, req);
+        }
         for k in ["base_revision", "idempotency_key", "document_id", "path"] {
             fields.remove(k);
         }
@@ -275,6 +303,47 @@ impl Server {
                 receipt,
                 trash: prepared.removed,
                 confirmed_request: token.map(|_| req.fingerprint.clone()),
+            },
+        )
+        .map_err(store_error)?;
+        Ok(result)
+    }
+    fn generate(&self, s: &mut Snapshot, req: &Request<'_>) -> Result<Value, Value> {
+        let generated = office_core::forms::generate_from_template(
+            &s.bytes,
+            &s.document,
+            req.args["data"].clone(),
+            req.args["title"].as_str().unwrap(),
+            &self.actor,
+        )
+        .map_err(problem)?;
+        let filename = format!("{}.{}", generated.id, generated.format.name());
+        let path = s.path().with_file_name(filename);
+        let relative = path
+            .strip_prefix(&self.workspace.root)
+            .expect("workspace template");
+        let hash = format!("sha256:{}", digest(&generated.bytes));
+        let result = json!({"ok":true,"document_id":generated.id,"revision":1,"content_hash":hash,"path":relative,"template_id":s.document.id()});
+        let mut audit = req.audit(s, "applied", 1, &hash, false);
+        audit["template_id"] = json!(s.document.id());
+        audit["template_revision"] = json!(s.revision);
+        audit["document_id"] = json!(generated.id);
+        audit["before_revision"] = json!(0);
+        audit["before_content_hash"] = Value::Null;
+        let receipt = req.args["idempotency_key"].as_str().map(|key| Receipt {
+            actor: self.actor.clone(),
+            key: key.into(),
+            fingerprint: req.fingerprint.clone(),
+            result: result.clone(),
+        });
+        s.create_sibling(
+            generated.id,
+            generated.format,
+            &generated.bytes,
+            OperationRecord {
+                audit: Some(audit),
+                receipt,
+                ..Default::default()
             },
         )
         .map_err(store_error)?;
