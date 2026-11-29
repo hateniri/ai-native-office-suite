@@ -380,5 +380,54 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 | 日時（UTC） | 作業 | 検証 |
 |---|---|---|
 | 2026-11-29 15:17 | 第8バッチのチェッカー判定は OK。レビュー `9efca2a` までの push 回収を確認し、第9バッチ指示書 `a93d3fc` から開始。 | 手元の main と origin/main の追跡参照が一致。前回117件成功。 |
+| 2026-11-29 15:32 | コアで人間・エージェント・サービスの識別を共通化し、監査、再送結果、二段階確認を同じ SQLite トランザクションから使えるようにした（`40b5678`）。 | 既存文書の版とワークフローの進み具合を別々に記録する設計を確認。 |
+| 2026-11-29 15:37 | 順次・並列承認、版変更後の再審査、差し戻し・再提出、期限超過、取り消し、再起動復旧を実装。 | この時点の MCP 実 stdio 26件、共通スキーマ適合と期限の単体試験2件が成功。 |
+| 2026-11-29 15:41 | 本体 `82a9fcb`、実 stdio 試験 `abfb3b1`、操作例 `d93f063` をコミット。待機中の期限超過と破損原稿の取り消しを終端状態の試験に追加。 | 期限・復旧不能を含む実 stdio 試験を再実行し1件成功。 |
+| 2026-11-29 15:43 | 独立した stdio プロセスで新規10シナリオを再実行し、文書 ID からの開始と SQLite の保存内容も実測。 | 10件成功。順次2名の例は状態1件・イベント10件、SQLite の `integrity_check` は `ok`。 |
+| 2026-11-29 15:44 | 検証対象 `d93f063` のアーカイブから全ワークスペースの受け入れ検証を完了し、origin への送信を試行。 | 129件成功、fmt 差分0、Clippy 警告0、固定3ハッシュ一致。push は名前解決で終了128。 |
 
 別紙3の承認グラフを MCP クレートに置き、原稿と同じディレクトリの SQLite にチェックポイント・追記イベント・監査を一括保存する。標準入出力の本人はサーバーが接続時に確定する。複数人での検証にはワークスペース所有者が設定した資格情報を使う。修正依頼は `workflow_reject` の `decision=request_changes`、開始者の再提出は `workflow_start` で同じ `workflow_id` を指定し、全手順をやり直す。版変更時も従前の判断は履歴に残し、新しい版への票数に算入しない。
+
+### 第9バッチのツール別実測
+
+作業用に複製した週報を用い、開始者・承認者・管理者・エージェント・サービスを個別の stdio プロセスで接続した。
+
+| ツール | 実際の入力と結果 |
+|---|---|
+| `workflow_start` | 文書 ID `01J9Z3K7Q8M2N4P6R8T0V2X4Y6`、版1で順次2名を指定。依頼 ID と thread_id は `01M8KZK1S1KA0JNVM189VPRHHJ` で一致。グラフ `approval` の版は `1`、状態は `waiting`。同じ再送キーで応答が一致し、保存済みの依頼は1件。 |
+| `workflow_get_status` | 上記の順次承認で履歴は連番1〜10。判断者は順に `user:alice`、`user:bob`。完了まで文書は版1・1,072バイトで原本と全バイト一致。別の依頼 `01M8KZJFVWG1SM5ZQC6HZJE9NJ` では1票目のあとサーバーを強制終了し、再起動後の状態と履歴6件が完全一致。2票目で完了（f）。 |
+| `workflow_list_pending` | Alice・Bob の件数は開始直後が1・0、Alice 承認後が0・1（a）。無関係の人の一覧は0件。他人を `actor` に指定すると `permission_denied`。全体期限を過ぎた依頼は一覧から消え、`service:workflow` による `expired` が1件だけ残った。 |
+| `workflow_approve` | 順次2名は1票で `waiting`、2票で `completed`。並列3名は `majority` が2票、`all` が3票、`any` が1票で成立。同時2票でも次の手順への進行は1回（a・b）。週報を版1から版2に編集すると旧版への判断は `revision_conflict`。旧票を履歴に保存し、版2への新たな2票で `approved_hash=sha256:76196873cb2b893613d2c0ebc6e26341a3ba33c38f591dd7c8c1bc9d7904351e`（c）。 |
+| `workflow_reject` | 理由の欠落・空文字・空白はいずれも `validation_failed`。「見積明細を確認」で `rejected` になり、理由が判断と履歴に残った（d）。「金額の再確認」を `request_changes` で返すと `waiting` で開始者の修正待ち。原稿編集後に同じ ID で再提出し、2巡目で完了。2巡分の判断4件を保持（e）。 |
+| `workflow_cancel` | 一般の承認者は `permission_denied`。開始者、管理者はそれぞれ有効期間600秒の確認を経て `cancelled`。監査の `confirmed_by` がそれぞれの本人と一致。他人のトークンと、承認が進む前に発行したトークンは使用できなかった（h）。 |
+
+指名外の人、指名外の管理者、`agent:desk`、`service:workflow` は承認・差し戻しとも `permission_denied`。引数で別人の `actor` または `actor_id` を名乗る要求は `validation_failed`。登録済みワークスペースへのトークンなし・未登録トークンでの接続は、どちらも起動時に拒否された（g）。
+
+イベント追加時に SQLite の書き込みエラーを起こすと、状態と履歴は操作前と一致した。障害を解除して同じ再送キーで2回送ると判断は1件。対象文書が消失・破損すると判断時に `failed` となり、破損した文書に対する依頼も確認付きで取り消せた。
+
+### 第9バッチの受け入れ検証
+
+実装・試験・操作例を含むコミット `d93f063a2a90138dfe0a236b90fd702ffaf1fbe5` を `git archive` から展開して検証した。
+
+| 項目 | 実測 |
+|---|---|
+| `cargo test --locked --workspace` | **129件成功、失敗0、無視0**。内訳は core 77、inspect 2、MCP 28、PDF 11、Web 11。前回117件に対し、実 stdio 10件とスキーマ・期限の単体試験2件を追加。 |
+| 書式・静的検査 | `cargo fmt --check` は差分0、`cargo clippy --locked --workspace --all-targets -- -D warnings` は警告0。どちらも終了0。 |
+| 承認グラフ | 実 stdio の (a)〜(h) がすべて成功。チェックポイントを `workflow-state.json` で検証し、判断済み・修正待ち・終端の状態をシリアライズして読み戻した値が一致。 |
+| 公開範囲 | 実接続の `tools/list` と `office_get_capabilities.tools` がレジストリの公開名と一致。既存22＋承認6＝28件（読13、変更15）、`workflow=true`、`signing=false`、公開署名ツール0件。 |
+| レジストリ | `office-mcp --print-registry` と `docs/schemas/mcp-tools.json` は全66,886バイト一致。SHA-256 は `6b1ac9901c600b818a430b48bd06a3245dccf17bd2d5eca5c36df3355c68390e`。 |
+| 原本・決定台帳 | `a93d3fc` と比較して `tests/fixtures/` と `docs/DECISIONS.md` の Git 差分0。下表の `office-inspect` は固定値と3件とも一致。 |
+| GitHub | 検証済み `d93f063` の `git push origin main` は `Could not resolve host: github.com` で終了128。`git ls-remote origin refs/heads/main` も同じ結果。 |
+
+| 固定原稿 | バイト数 | office-inspect の content_hash（SHA-256） |
+|---|---:|---|
+| `weekly-report.jmd` | 1,072 | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| `invoice.jsheet` | 3,026 | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| `proposal.jslide` | 2,043 | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
+
+### 第9バッチの要確認
+
+- **D-011**　帳票生成の再送キー必須化は追記案のまま。確定には Shota の確認が必要。
+- **次バッチのグラフとサービス**　`finalize`、`signing`、`approval_to_signing` は3件とも実 stdio で `unsupported`。Python の LangGraph サービス、全体期限の定期走査、手順期限の催促通知は後続で扱う。今回の全体期限は開始・状態照会・本人の承認待ち一覧・変更操作の際に評価する。
+- **接続者の本人確認**　単独実行は OS 利用者、複数人の stdio 接続はサーバー運用者が発行した個別トークンを使う。資格情報にはワークスペース単位の文書権限を設定する。組織向け OIDC と文書単位の権限連携は後続で扱う。
+- **push の回収**　この環境からは GitHub の名前解決に失敗した。GitHub CLI も API に接続できず、GitHub コネクタでこのリポジトリの照会は HTTP 404。ローカルの追跡参照は `5c35aaa`。リモートの実先端・今回の Actions の結果は未確認で、検証記録を含むローカル `main` が送信対象。
