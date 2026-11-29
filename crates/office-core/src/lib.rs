@@ -1,6 +1,7 @@
 //! Deterministic readers and writers for JMD, JSheet and JSlide.
 mod error;
 mod json;
+mod markdown;
 pub mod model;
 mod package;
 mod validation;
@@ -101,7 +102,7 @@ fn load_text(bytes: &[u8]) -> Result<Document, LoadError> {
     }
     let mut changed = !is_nfc(&text);
     let mut doc = if text.starts_with("---\n") {
-        return Err(LoadError::new(1, 1, "/", "JMD reader is pending"));
+        markdown::decode(&text, &mut changed)?
     } else {
         let mut value = json::parse(&text)?;
         normalize_value(&mut value, "", &text, &mut changed)?;
@@ -122,7 +123,7 @@ pub fn save(doc: &Document, mode: SaveMode) -> Result<Vec<u8>, SaveError> {
         ));
     }
     let text = match doc {
-        Document::Doc(_) => return Err(SaveError("JMD writer is pending".into())),
+        Document::Doc(d) => markdown::encode(d)?,
         Document::Sheet(s) => {
             serde_json::to_string_pretty(s).map_err(|e| SaveError(e.to_string()))?
         }

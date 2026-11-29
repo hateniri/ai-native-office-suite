@@ -1,0 +1,42 @@
+---
+format: jmd
+format_version: "1.0"
+id: 01J9Z3K7Q8M2N4P6R8T0V2X4Y6
+title: 開発チーム週次報告
+description: 現場点検アプリの公開準備と次週の課題。
+language: ja-JP
+writing_mode: horizontal
+created_at: 2026-11-23T09:00:00+09:00
+updated_at: 2026-11-27T16:30:00+09:00
+tags: [週次, 開発]
+---
+
+# 点検アプリの進捗
+{.section #progress}
+
+{点検|てんけん}の入力時間を短縮しました。内訳は {{ref:figure:計測結果}} を参照してください。[^plan]
+{.body audience="社内 関係者"}
+
+::: callout kind=decision
+次週の公開範囲は**社内のみ**とします。
+:::
+
+## 次週の作業
+
+- 端末ごとの計測値を確認する
+- 担当者へ連絡する
+
+| 作業 | 担当 |
+| :--- | ---: |
+| 計測 | 田中 |
+| 集計 | 佐藤 |
+
+> 現場で片手入力を試したい、という声がありました。
+
+```text
+点検開始 → 計測 → 保存
+```
+
+{{embed:sheet=01J9Z3K7Q8M2N4P6R8T0V2X4Y7 view=range:集計!A1:D8 caption="計測結果"}}
+
+[^plan]: 次回の比較は同じ端末で実施します。
