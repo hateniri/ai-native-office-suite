@@ -371,14 +371,19 @@ fn output_aliases_are_rejected_before_writing() {
 
 #[test]
 fn archive_embeds_source_identity_output_intent_and_searchable_japanese() {
-    let doc = office_core::load(REPORT.as_bytes()).unwrap();
+    let input = REPORT.replace(
+        "language: ja-JP",
+        "language: ja-JP\ncreated_by: user:archive-author",
+    );
+    let doc = office_core::load(input.as_bytes()).unwrap();
     let finalized_id = office_core::Id::generate().unwrap();
-    let hash = "sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110";
+    let canonical = office_core::save(&doc, office_core::SaveMode::SingleText).unwrap();
+    let hash = format!("sha256:{}", office_core::snapshot::digest(&canonical));
     let (bytes, count) = office_pdf::render_archive(
         &doc,
         &office_pdf::ArchiveSource {
             revision: 3,
-            content_hash: hash,
+            content_hash: &hash,
             finalized_id,
             finalized_at: "2026-11-29T16:00:00Z",
         },
@@ -392,7 +397,9 @@ fn archive_embeds_source_identity_output_intent_and_searchable_japanese() {
         "/ToUnicode",
         "pdfaid:part",
         "pdfaid:conformance",
-        hash,
+        &hash,
+        "user:archive-author",
+        "source_created_at=2026-11-23T09:00:00+09:00",
         "revision=3",
         &finalized_id.to_string(),
     ] {

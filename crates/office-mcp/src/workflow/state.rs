@@ -501,6 +501,7 @@ impl State {
         self.payload.revision = revision;
         self.payload.content_hash = hash.into();
         self.approved_hash = None;
+        self.error = None;
         self.current_step = 0;
         for step in &mut self.steps {
             step.status = StepStatus::Pending;
@@ -532,6 +533,9 @@ impl State {
     }
     pub fn finish(&mut self, status: Status, event: &str, result: Value, ev: &mut Events<'_>) {
         self.status = status;
+        if status != Status::Failed {
+            self.error = None;
+        }
         self.pending = None;
         self.result = Some(result);
         for step in &mut self.steps {

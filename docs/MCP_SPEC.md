@@ -91,6 +91,7 @@
 | unsupported | 形式の版や機能が未対応 | false |
 | formula_error | 計算時のエラー（対象セルを details に列挙） | false |
 | rate_limited | 短時間の過剰呼び出し | true |
+| pdf_generation_failed | 確定 PDF の変換に失敗。承認済みの状態と試行履歴を保存する | true（実行環境を修復して再送） |
 
 ### 4.4 ページングと上限
 - 一覧系は `limit`（既定50、最大200）と `cursor` でページングする

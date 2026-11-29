@@ -96,9 +96,11 @@ cargo build --locked -p office-mcp
 
 承認者は自分の一覧で原稿の版とハッシュを確認し、`workflow_approve` を呼びます。必要票数がそろうと、サーバーが原稿を開き直してハッシュを照合し、確定 PDF を生成します。途中で原稿が変わると `revision_conflict` が返り、最初の承認者に新しい版が提示されます。修正依頼を受けた場合は開始者が同じ ID と `workflow:"finalize"` で再提出します。
 
-完了時の `result.finalized_id` は確定 ID、`result.path` は PDF のワークスペース相対パスです。`approved_hash` は承認した原稿、`result.pdf_hash` は確定 PDF 全バイトの SHA-256 です。元の版とハッシュは PDF のメタデータにも入ります。正本のバイト列を原稿と同じディレクトリの `.office-state.sqlite3` に保管し、そこから `<確定ID>.pdf` を出力します。保存中に停止しても同じ ID とバイト列で復旧できます。確定後に出力用のコピーを紛失した場合は、最終承認を同じ再送キーで再送すると同じ PDF が復元されます。状態と監査履歴はコピーの有無にかかわらず照会できます。
+完了時の `result.finalized_id` は確定 ID、`result.path` は PDF のワークスペース相対パスです。`approved_hash` は承認した原稿、`result.pdf_hash` は確定 PDF 全バイトの SHA-256 です。原稿の版・ハッシュ・作成日時・更新日時、指定されていれば原稿の作成者も PDF のメタデータに入ります。正本のバイト列を原稿と同じディレクトリの `.office-state.sqlite3` に保管し、そこから `<確定ID>.pdf` を出力します。保存中に停止しても同じ ID とバイト列で復旧できます。確定後に出力用のコピーを紛失した場合は、最終承認を同じ再送キーで再送すると同じ PDF が復元されます。状態と監査履歴はコピーの有無にかかわらず照会できます。
 
 `請求書` というレイアウトシート、または `登録番号`・`請求合計` の名前付き範囲を持つシートは、承認前に既存の `invoice-jp` で検証します。ほかの名前を使う請求書は `params.rule_set` に `"invoice-jp"` を指定します。不備は `validation_failed` の `details.issues` で確認できます。
+
+確定前に文書コアの構造検査を行い、ID 重複や参照切れなどの箇所を返します。PDF 変換の失敗は履歴と状態の `error` に残ります。`pdf_generation_failed` のときは実行環境を修復し、同じ最終承認を再送できます。
 
 確定処理には Ghostscript の PDF/A-2b 出力と sRGB ICC プロファイルを使います。既定のプロファイルは `/usr/share/color/icc/ghostscript/srgb.icc` です。別の場所にインストールした場合はサーバーの環境変数 `OFFICE_PDFA_SRGB_ICC` にファイルパスを設定します。`gs` がなく共有ライブラリだけがある環境では Python 3 を使って同じ Ghostscript を起動します。
 

@@ -123,5 +123,5 @@ pub fn catalog() -> Value {
             "x_destructive":destructive,"x_implemented":available}));
     }
     json!({"version":VERSION,"generated_from":"office-mcp/src/catalog.json + MCP_SPEC.md §§2–4",
-        "common":{"error_codes":["not_found","revision_conflict","validation_failed","confirmation_required","confirmation_mismatch","permission_denied","unsupported","formula_error","rate_limited"]},"tools":tools})
+        "common":{"error_codes":["not_found","revision_conflict","validation_failed","confirmation_required","confirmation_mismatch","permission_denied","unsupported","formula_error","rate_limited","pdf_generation_failed"]},"tools":tools})
 }

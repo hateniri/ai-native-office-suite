@@ -23,6 +23,19 @@ use std::{
 const SERVICE: &str = "service:workflow";
 
 pub(super) fn validate(document: &Document, requested: Option<&str>) -> Result<Option<String>> {
+    // Reader diagnostics such as NFC normalization do not invalidate the canonical document.
+    let structural: Vec<_> = office_core::validate(document)
+        .into_iter()
+        .filter(|i| !document.warnings().contains(i))
+        .map(|i| json!({"code":i.code,"location":i.location,"message":i.message}))
+        .collect();
+    if !structural.is_empty() {
+        return Err(failure(
+            "validation_failed",
+            "原稿の構造を修正してください。",
+            json!({"issues":structural}),
+        ));
+    }
     let invoice = matches!(document, Document::Sheet(b) if
         b.sheets.iter().any(|s| matches!(s, Sheet::Layout(l) if l.name == "請求書"))
         || b.named_ranges.iter().any(|r| matches!(r.name.as_str(), "登録番号" | "請求合計")));
@@ -37,7 +50,6 @@ pub(super) fn validate(document: &Document, requested: Option<&str>) -> Result<O
             ));
         }
     }
-    // Snapshot::open has already checked the format and parsed the entire source.
     Ok(rule.map(str::to_owned))
 }
 
@@ -251,7 +263,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
     let id = Id::generate().map_err(db_error)?;
     let when = at.to_rfc3339();
     let key = format!("{}:{PDF}", loc.id);
-    let (pdf, pages) = office_pdf::render_archive(
+    let archive = office_pdf::render_archive(
         &snap.document,
         &office_pdf::ArchiveSource {
             revision: snap.revision,
@@ -259,14 +271,29 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
             finalized_id: id,
             finalized_at: &when,
         },
-    )
-    .map_err(|e| {
-        failure(
-            "validation_failed",
-            e,
-            json!({"workflow_id":loc.id,"step_id":PDF}),
-        )
-    })?;
+    );
+    let (pdf, pages) = match archive {
+        Ok(archive) => archive,
+        Err(e) => {
+            let code = "pdf_generation_failed";
+            ev.add(&st, "pdf_finalize_failed", json!({"code":code,"retryable":true,
+                "idempotency_key":key,"confirmation_method":"workflow_approval","confirmed_by":approver}));
+            // The failed attempt is auditable. Retry from verify_hash so a
+            // repaired renderer cannot finalize a document that subsequently changed.
+            let mut retry = store::load(&tx, loc.id)?;
+            retry.error = Some(
+                json!({"code":code,"message":"PDF/A を生成できません。実行環境を確認して再送してください。",
+                "retryable":true,"details":{"step_id":PDF}}),
+            );
+            store::save(&tx, &loc.source, &mut retry, ev, "workflow_finalize", false)?;
+            tx.commit().map_err(db_error)?;
+            return Err(failure(
+                code,
+                e,
+                json!({"workflow_id":loc.id,"step_id":PDF}),
+            ));
+        }
+    };
     let hash = format!("sha256:{}", digest(&pdf));
     let dest = loc.source.with_file_name(format!("{id}.pdf"));
     let path = dest.strip_prefix(&ws.root).map_err(db_error)?;

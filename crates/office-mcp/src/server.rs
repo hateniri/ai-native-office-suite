@@ -20,7 +20,7 @@ pub struct Server {
 }
 pub(super) fn failure(code: &str, message: impl ToString, details: Value) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message.to_string(),
-        "retryable":matches!(code,"revision_conflict"|"confirmation_required"),"details":details}})
+        "retryable":matches!(code,"revision_conflict"|"confirmation_required"|"pdf_generation_failed"),"details":details}})
 }
 pub(super) fn problem(p: Problem) -> Value {
     failure(

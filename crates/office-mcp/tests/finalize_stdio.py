@@ -83,18 +83,19 @@ def verify(h, wf):
         for e in state["history"]
         if e["type"] in ("validate", "approved", "verify_hash", "pdf_finalize", "notify", "completed")
     ]
-    assert [e["type"] for e in actions][-5:] == [
-        "approved",
+    assert [e["type"] for e in actions][-4:] == [
         "verify_hash",
         "pdf_finalize",
         "notify",
         "completed",
     ]
     assert actions[0]["type"] == "validate"
+    approval = next(e for e in reversed(actions) if e["type"] == "approved")
+    assert approval["round"] == state["payload"]["round"] and approval["seq"] < actions[-4]["seq"]
     (audit,) = [e for e in h.audits(wf) if e["tool"] == "pdf_finalize" and e["status"] == "pdf_finalize"]
     assert audit["confirmed"] and audit["confirmation_method"] == "workflow_approval"
     assert audit["approved_hash"] == state["approved_hash"] and audit["pdf_hash"] == pdf_hash
-    assert audit["actor"]["id"] == SERVICE and audit["confirmed_by"] == actions[-5]["actor"]
+    assert audit["actor"]["id"] == SERVICE and audit["confirmed_by"] == approval["actor"]
     return state, path
 
 
@@ -429,6 +430,67 @@ def during_render(h):
     print("external edit and deadline during real PDF conversion each produced zero committed artifacts")
 
 
+def structure(h):
+    doc = json.loads((FIXTURES / "proposal.jslide").read_text())
+    doc["slides"][1]["id"] = doc["slides"][0]["id"]
+    bad = h.folder / "duplicate.jslide"
+    bad.write_text(json.dumps(doc, ensure_ascii=False))
+    args = request([{"assignees": [A]}], "team/" + bad.name)
+    err = h.call(OWNER, "workflow_start", args, "validation_failed")
+    assert any(
+        i["code"] == "duplicate_id" and i["location"].startswith("/slides/1")
+        for i in err["error"]["details"]["issues"]
+    )
+    assert not h.pending(A) and not list(h.folder.glob("*.pdf"))
+    # A normalization warning may be present on a well-formed, author-attributed original.
+    h.doc.write_bytes(
+        h.raw.replace(
+            b"language: ja-JP",
+            "language: ja-JP\ncreated_by: author-test\ndescription_test: cafe\u0301".encode(),
+        )
+    )
+    meta = h.call(OWNER, "file_read_meta", {"path": PATH})
+    wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], revision=meta["revision"]))
+    h.vote(A, wf)
+    st, path = verify(h, wf)
+    raw = path.read_bytes()
+    xmp = ET.fromstring(raw[raw.index(b"<x:xmpmeta") : raw.index(b"</x:xmpmeta>") + len(b"</x:xmpmeta>")])
+    creator = xmp.find(".//{http://purl.org/dc/elements/1.1/}creator")
+    assert creator is not None and "author-test" in list(creator.itertext())
+    print(
+        "duplicate slide ID rejected before approval, normalized source retained its PDF author",
+        st["result"]["finalized_id"],
+    )
+
+
+def converter_retry(h):
+    wf = start(h)
+    profile = h.root / "restored.icc"
+    configured = os.environ.get("OFFICE_PDFA_SRGB_ICC")
+    try:
+        os.environ["OFFICE_PDFA_SRGB_ICC"] = str(profile)
+        h.session(A)
+    finally:
+        if configured is None:
+            del os.environ["OFFICE_PDFA_SRGB_ICC"]
+        else:
+            os.environ["OFFICE_PDFA_SRGB_ICC"] = configured
+    err = h.vote(A, wf, error="pdf_generation_failed", idempotency_key="repair")
+    assert err["error"]["retryable"] and err["error"]["details"]["step_id"] == "pdf_finalize"
+    retry = h.status(wf)
+    assert retry["status"] == "running" and retry["approved_hash"] == wf["content_hash"]
+    assert retry["error"]["retryable"] and retry["steps"][retry["current_step"]]["step_id"] == "verify_hash"
+    failures = [e for e in h.audits(wf) if e["status"] == "pdf_finalize_failed"]
+    assert len(failures) == 1 and failures[0]["confirmed_by"] == A and not archive_rows(h)
+    assert failures[0]["code"] == "pdf_generation_failed" and failures[0]["retryable"]
+    shutil.copyfile(configured or "/usr/share/color/icc/ghostscript/srgb.icc", profile)
+    h.vote(A, wf, idempotency_key="repair")
+    st, path = verify(h, wf)
+    assert st["error"] is None and h.events(wf).count("decision") == 1
+    assert h.events(wf).count("verify_hash") == 2 and h.events(wf).count("pdf_finalize_failed") == 1
+    print("recoverable renderer error recorded in status and audit; same vote produced one PDF", path.name)
+
+
 CASES = {
     f.__name__: f
     for f in (
@@ -443,6 +505,8 @@ CASES = {
         original_lost_after_approval,
         slides,
         during_render,
+        structure,
+        converter_retry,
     )
 }
 if __name__ == "__main__":

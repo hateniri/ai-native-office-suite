@@ -1,4 +1,4 @@
-use crate::{Result, render_with_subject};
+use crate::{Result, render_pdf};
 use office_core::{Document, Id};
 use std::{
     env, fs, io,
@@ -26,14 +26,16 @@ const OUTPUT_INTENT: &str = r#"[/_objdef {OfficeICC} /type /stream /OBJ pdfmark
 
 pub fn render_archive(document: &Document, source: &ArchiveSource<'_>) -> Result<(Vec<u8>, usize)> {
     let subject = format!(
-        "document_id={} revision={} content_hash={} finalized_id={} finalized_at={}",
+        "document_id={} revision={} content_hash={} finalized_id={} finalized_at={} source_created_at={} source_updated_at={}",
         document.id(),
         source.revision,
         source.content_hash,
         source.finalized_id,
-        source.finalized_at
+        source.finalized_at,
+        document.meta().created_at.to_rfc3339(),
+        document.meta().updated_at.to_rfc3339()
     );
-    let (input, pages) = render_with_subject(document, &subject)?;
+    let (input, pages) = render_pdf(document, &subject, Some(source.finalized_at))?;
     let dir = tempfile::tempdir()?;
     fs::write(dir.path().join("input.pdf"), input)?;
     fs::write(dir.path().join("intent.ps"), OUTPUT_INTENT)?;

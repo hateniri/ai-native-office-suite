@@ -162,6 +162,17 @@ impl Pdf {
             Ok(pdf)
         }
     }
+    pub fn set_archive_metadata(&self, author: Option<&str>, at: &str) -> Result<()> {
+        let date = CString::new(at)?;
+        let author = author.map(CString::new).transpose()?;
+        unsafe {
+            if let Some(author) = &author {
+                cairo_pdf_surface_set_metadata(self.surface, 1, author.as_ptr()); // Author
+            }
+            cairo_pdf_surface_set_metadata(self.surface, 5, date.as_ptr()); // CreationDate
+            check(cairo_surface_status(self.surface))
+        }
+    }
     fn empty_layout(&self) -> Result<Layout> {
         let raw = unsafe { pango_cairo_create_layout(self.cr) };
         if raw.is_null() {

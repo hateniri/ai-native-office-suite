@@ -9,7 +9,8 @@
       "permission_denied",
       "unsupported",
       "formula_error",
-      "rate_limited"
+      "rate_limited",
+      "pdf_generation_failed"
     ]
   },
   "generated_from": "office-mcp/src/catalog.json + MCP_SPEC.md §§2–4",

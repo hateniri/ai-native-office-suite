@@ -200,17 +200,21 @@ pub fn save(
             "before_revision":event["document_revision"],"after_revision":event["document_revision"],
             "before_content_hash":event["content_hash"],"after_content_hash":event["content_hash"],
             "arguments":{"step_id":event["step_id"],"round":event["round"]},"confirmed":confirmed,"confirmed_by":confirmed.then_some(ev.actor)});
-        if event["type"] == super::state::PDF {
+        if event["type"] == super::state::PDF || event["type"] == "pdf_finalize_failed" {
             audit["tool"] = json!(super::state::PDF);
             audit["confirmed"] = json!(true);
             for field in [
                 "confirmed_by",
                 "confirmation_method",
+                "code",
+                "retryable",
                 "finalized_id",
                 "pdf_hash",
                 "idempotency_key",
             ] {
-                audit[field] = event[field].clone();
+                if let Some(value) = event.get(field) {
+                    audit[field] = value.clone();
+                }
             }
             audit["approved_hash"] = event["content_hash"].clone();
         }

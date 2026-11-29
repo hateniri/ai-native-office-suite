@@ -13,11 +13,18 @@ pub use archive::{ArchiveSource, render_archive};
 
 /// Write an ordinary PDF to memory, returning the bytes and the number of pages.
 pub fn render(document: &Document) -> Result<(Vec<u8>, usize)> {
-    render_with_subject(document, document.format().name())
+    render_pdf(document, document.format().name(), None)
 }
 
-fn render_with_subject(document: &Document, subject: &str) -> Result<(Vec<u8>, usize)> {
+fn render_pdf(
+    document: &Document,
+    subject: &str,
+    archived_at: Option<&str>,
+) -> Result<(Vec<u8>, usize)> {
     let pdf = native::Pdf::new(&document.meta().title, subject)?;
+    if let Some(at) = archived_at {
+        pdf.set_archive_metadata(document.meta().created_by.as_deref(), at)?;
+    }
     let fonts = text::Fonts::resolve(&pdf)?;
     let pages = content::render(&pdf, &fonts, document)?;
     Ok((pdf.finish()?, pages))
