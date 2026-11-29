@@ -4,7 +4,10 @@ use serde::{
     de::{MapAccess, Visitor},
 };
 use serde_json::{Value, value::RawValue};
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::LazyLock,
+};
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let schema: Value =
@@ -70,13 +73,86 @@ pub(crate) fn error(text: &str, path: &str, message: impl std::fmt::Display) -> 
 }
 
 pub(crate) fn parse(text: &str) -> Result<Value, LoadError> {
-    serde_json::from_str(text).map_err(|e| LoadError::new(e.line(), e.column(), "/", e))
+    let syntax = |e: serde_json::Error| LoadError::new(e.line(), e.column(), "/", e);
+    let value = serde_json::from_str(text).map_err(syntax)?;
+    reject_duplicate_keys(text, text.trim_start(), "")?;
+    Ok(value)
+}
+
+// Raw slices keep the second spelling's source position, including when an
+// escaped key and an unescaped key decode to the same string.
+fn reject_duplicate_keys(text: &str, raw: &str, path: &str) -> Result<(), LoadError> {
+    let invalid = |e| error(text, path, e);
+    match raw.as_bytes().first() {
+        Some(b'{') => {
+            let Members(fields) = serde_json::from_str(raw).map_err(invalid)?;
+            let mut seen = HashSet::new();
+            let mut after_previous = 1;
+            for (key, value) in fields {
+                let child = format!("{path}/{}", escape_pointer(&key));
+                if !seen.insert(key) {
+                    let quote = raw[after_previous..]
+                        .find('"')
+                        .expect("validated member name");
+                    let offset =
+                        raw.as_ptr() as usize - text.as_ptr() as usize + after_previous + quote;
+                    return Err(LoadError::at(text, offset, &child, "duplicate JSON key"));
+                }
+                let value = value.get();
+                reject_duplicate_keys(text, value, &child)?;
+                after_previous = value.as_ptr() as usize - raw.as_ptr() as usize + value.len();
+            }
+        }
+        Some(b'[') => {
+            let values: Vec<&RawValue> = serde_json::from_str(raw).map_err(invalid)?;
+            for (i, value) in values.into_iter().enumerate() {
+                reject_duplicate_keys(text, value.get(), &format!("{path}/{i}"))?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) fn escape_pointer(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
 }
 
 /// serde's flatten buffer cannot visit a u128 from a Value deserializer. The
 /// JSON deserializer supplies the arbitrary-precision representation instead.
 pub(crate) fn typed<T: serde::de::DeserializeOwned>(value: &Value) -> serde_json::Result<T> {
     serde_json::from_slice(&serde_json::to_vec(value)?)
+}
+
+/// Conversion diagnostics use the original document's pointer. Compact JSON
+/// here is only a serde transport and its line/column are not source positions.
+pub(crate) fn typed_at<T: serde::de::DeserializeOwned>(
+    value: &Value,
+) -> Result<T, (String, String)> {
+    use serde_path_to_error::Segment;
+    let bytes = serde_json::to_vec(value).map_err(|e| (String::new(), e.to_string()))?;
+    serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_slice(&bytes)).map_err(
+        |e| {
+            let mut path = String::new();
+            for segment in e.path() {
+                let key = match segment {
+                    Segment::Map { key } => escape_pointer(key),
+                    Segment::Seq { index } => index.to_string(),
+                    Segment::Enum { variant } => escape_pointer(variant),
+                    Segment::Unknown => continue,
+                };
+                path.push('/');
+                path.push_str(&key);
+            }
+            let e = e.into_inner();
+            let message = e.to_string();
+            let suffix = format!(" at line {} column {}", e.line(), e.column());
+            (
+                path,
+                message.strip_suffix(&suffix).unwrap_or(&message).to_owned(),
+            )
+        },
+    )
 }
 
 pub(crate) fn check_structure(value: &Value) -> Result<(), (String, String)> {
@@ -99,9 +175,23 @@ pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
         .map_err(|e| error(text, "/format_version", e))?;
     check_structure(&value).map_err(|(path, msg)| error(text, &path, msg))?;
     match format {
-        Format::Jsheet => typed(&value).map(Document::Sheet),
-        Format::Jslide => typed(&value).map(Document::Slides),
+        Format::Jsheet => typed_at(&value).map(Document::Sheet),
+        Format::Jslide => typed_at(&value).map(Document::Slides),
         Format::Jmd => unreachable!(),
     }
-    .map_err(|e| error(text, "", e))
+    .map_err(|(mut path, mut message)| {
+        // Sheet selects its model by kind after buffering the object. Continue
+        // tracking inside that serde boundary when a layout/table field failed.
+        if let Some(sheet) = value.pointer(&path)
+            && let Some(detail) = match sheet["kind"].as_str() {
+                Some("layout") => typed_at::<crate::LayoutSheet>(sheet).err(),
+                Some("table") => typed_at::<crate::TableSheet>(sheet).err(),
+                _ => None,
+            }
+        {
+            path.push_str(&detail.0);
+            message = detail.1;
+        }
+        error(text, if path.is_empty() { "/" } else { &path }, message)
+    })
 }

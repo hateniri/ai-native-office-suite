@@ -6,7 +6,7 @@ pub mod model;
 mod package;
 mod validation;
 
-pub use error::{Issue, LoadError, SaveError};
+pub use error::{Issue, IssueTarget, LoadError, SaveError};
 pub use model::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};

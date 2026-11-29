@@ -756,3 +756,108 @@ fn nested_markdown_combinations_are_byte_stable() {
         }
     }
 }
+
+fn assert_source_position(input: &str, needle: &str, path: &str) -> office_core::LoadError {
+    let start = input.find(needle).unwrap();
+    let prefix = &input[..start];
+    let line = prefix.bytes().filter(|b| *b == b'\n').count() + 1;
+    let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+    let err = load(input.as_bytes()).unwrap_err();
+    assert_eq!(
+        (err.line, err.column, err.location.as_str()),
+        (line, col, path),
+        "{err}"
+    );
+    err
+}
+
+#[test]
+fn typed_errors_point_to_original_json_values() {
+    for (fixture, key, old, value, path) in [
+        (INVOICE, "columns", "12", "12.0", "/sheets/1/grid/columns"),
+        (
+            INVOICE,
+            "columns",
+            "12",
+            "5000000000",
+            "/sheets/1/grid/columns",
+        ),
+        (PROPOSAL, "width", "1920", "1920.0", "/size/width"),
+    ] {
+        let input = std::str::from_utf8(fixture)
+            .unwrap()
+            .replace(&format!("\"{key}\": {old}"), &format!("\"{key}\": {value}"));
+        let err = assert_source_position(&input, value, path);
+        assert!(!err.message.contains(" at line "), "{err}");
+    }
+}
+
+#[test]
+fn yaml_schema_errors_locate_nested_block_and_flow_scalars() {
+    for (source, path) in [
+        ("page:\n  size: 12345", "/page/size"),
+        ("page: {orientation: 横, size: 12345}", "/page/size"),
+        (
+            "x-office:block_ids:\n  - 01J9Z3K7Q8M2N4P6R8T0V2X4Y6\n  - 12345",
+            "/x-office:block_ids/1",
+        ),
+    ] {
+        let input = jmd("本文").replace("writing_mode: horizontal", source);
+        assert_source_position(&input, "12345", path);
+    }
+}
+
+#[test]
+fn duplicate_json_keys_are_reported_at_the_second_spelling() {
+    let source = std::str::from_utf8(INVOICE).unwrap();
+    let input = source.replace("\"title\":", "\"title\": \"一\", \"\\u0074itle\":");
+    assert_source_position(&input, "\"\\u0074itle\"", "/meta/title");
+    let input = source.replace(
+        "\"meta\": {",
+        "\"meta\": {\n    \"x-future\": [{\"a/b~c\": null, \"a\\u002fb~c\": 2}],",
+    );
+    assert_source_position(&input, "\"a\\u002fb~c\"", "/meta/x-future/0/a~1b~0c");
+}
+
+#[test]
+fn semantic_targets_track_ids_and_cell_references_after_reordering() {
+    use office_core::IssueTarget;
+    let mut v = json(INVOICE);
+    let table = &mut v["sheets"][0];
+    let row = table["rows"][0]["id"].as_str().unwrap().parse().unwrap();
+    let col = table["columns"][0]["id"].as_str().unwrap().to_owned();
+    table["rows"][0]["cells"]
+        .as_object_mut()
+        .unwrap()
+        .remove(&col);
+    table["rows"].as_array_mut().unwrap().swap(0, 1);
+    table["columns"].as_array_mut().unwrap().swap(0, 1);
+    let layout = &mut v["sheets"][1];
+    let sheet = layout["id"].as_str().unwrap().parse().unwrap();
+    let cell = layout["cells"][0].clone();
+    let reference = cell["ref"].as_str().unwrap().to_owned();
+    layout["cells"].as_array_mut().unwrap().push(cell);
+    let issues = validate(&load(&bytes(&v)).unwrap());
+    let issue = issues.iter().find(|i| i.code == "missing_cell").unwrap();
+    assert!(issue.location.contains("/rows/1/"));
+    assert_eq!(
+        issue.target,
+        Some(IssueTarget::TableCell { row, column: col })
+    );
+    assert_eq!(
+        issues
+            .iter()
+            .find(|i| i.code == "duplicate_cell")
+            .unwrap()
+            .target,
+        Some(IssueTarget::LayoutCell { sheet, reference })
+    );
+    let mut d = load(jmd("# A\n\n# B").as_bytes()).unwrap();
+    let Document::Doc(doc) = &mut d else { panic!() };
+    let id = doc.blocks[0].id().unwrap();
+    let Block::Known(second) = &mut doc.blocks[1] else {
+        panic!()
+    };
+    second.id = id;
+    assert_eq!(validate(&d)[0].target, Some(IssueTarget::Block(id)));
+}

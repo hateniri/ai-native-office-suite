@@ -47,18 +47,7 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
             e,
         )
     })?;
-    let position = |path: &str, msg: String| {
-        // Top-level front matter keys are also the useful anchor for nested values.
-        let field = path.trim_start_matches('/').split('/').next().unwrap_or("");
-        let line = yaml
-            .lines()
-            .position(|l| {
-                l.strip_prefix(field)
-                    .is_some_and(|rest| rest.starts_with(':'))
-            })
-            .map_or(2, |i| i + 2);
-        LoadError::new(line, 1, path, msg)
-    };
+    let position = |path: &str, message: String| yaml::error(yaml, path, message);
     crate::normalize_value(&mut value, "", changed)
         .map_err(|e| position(&e.location, e.message))?;
     if value["format"] != "jmd" {
@@ -70,7 +59,8 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
     crate::json::check_structure(&value).map_err(|(path, msg)| position(&path, msg))?;
     serde_json::from_value::<crate::Version>(value["format_version"].clone())
         .map_err(|e| position("/format_version", e.to_string()))?;
-    let wire: FrontMatter = crate::json::typed(&value).map_err(|e| position("/", e.to_string()))?;
+    let wire: FrontMatter =
+        crate::json::typed_at(&value).map_err(|(path, msg)| position(&path, msg))?;
     let body: String = tail[body_start..].nfc().collect();
     let mut blocks = parse::body(&body);
     assign_ids(&mut blocks, wire.header.id, &wire.block_ids);

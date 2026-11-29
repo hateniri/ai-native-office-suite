@@ -36,7 +36,15 @@ fn inspect(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for issue in validate(&doc) {
-        eprintln!("{} at {}: {}", issue.code, issue.location, issue.message)
+        let target = issue
+            .target
+            .as_ref()
+            .map(|t| format!(" ({t})"))
+            .unwrap_or_default();
+        eprintln!(
+            "{} at {}{target}: {}",
+            issue.code, issue.location, issue.message
+        )
     }
     Ok(())
 }

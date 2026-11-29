@@ -58,3 +58,64 @@ impl Serialize for Yaml<'_> {
         }
     }
 }
+
+/// Revisit only the path that failed schema/model validation. The YAML
+/// deserializer attaches its source mark to a visitor error at the target.
+pub(super) fn error(yaml: &str, path: &str, message: String) -> crate::LoadError {
+    use serde::de::{
+        DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor,
+    };
+    struct Locate<'a>(&'a [String]);
+
+    impl<'de> DeserializeSeed<'de> for Locate<'_> {
+        type Value = ();
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+            d.deserialize_any(self)
+        }
+    }
+    impl<'de> Visitor<'de> for Locate<'_> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("the requested YAML value")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            if let Some((target, tail)) = self.0.split_first() {
+                while let Some(key) = map.next_key::<String>()? {
+                    if &key == target {
+                        return map.next_value_seed(Locate(tail));
+                    }
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Err(A::Error::custom("source location"))
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            if let Some((index, tail)) = self.0.split_first()
+                && let Ok(count) = index.parse::<usize>()
+            {
+                for _ in 0..count {
+                    if seq.next_element::<IgnoredAny>()?.is_none() {
+                        break;
+                    }
+                }
+                seq.next_element_seed(Locate(tail))?;
+            }
+            Err(A::Error::custom("source location"))
+        }
+    }
+    let segments: Vec<_> = path
+        .split('/')
+        .skip(1)
+        .map(|s| s.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let mark = Locate(&segments)
+        .deserialize(serde_yaml_ng::Deserializer::from_str(yaml))
+        .err()
+        .and_then(|e| e.location());
+    crate::LoadError::new(
+        mark.as_ref().map_or(2, |p| p.line() + 1),
+        mark.as_ref().map_or(1, |p| p.column()),
+        if path.is_empty() { "/" } else { path },
+        message,
+    )
+}
