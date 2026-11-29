@@ -1,10 +1,10 @@
 //! Document operations shared by local clients. Changes are staged on a clone
 //! and checked by the same readers and writers as an interactive edit.
 mod blocks;
-mod formula;
+pub(crate) mod formula;
 mod sheets;
 pub use blocks::{BlockRange, Position, block_text, heading_level, select_blocks, walk_blocks};
-pub use formula::computed_rows;
+pub use formula::{Evaluator, computed_rows};
 pub(crate) use sheets::{CellWrite, set_layout_cell, set_row_cells};
 pub use sheets::{cell_address, column, find_sheet, sheet_info};
 
@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 #[derive(Debug)]
 pub struct Problem {
     pub code: &'static str,
+    pub kind: Option<&'static str>,
     pub location: String,
     pub message: String,
 }
@@ -22,6 +23,7 @@ impl Problem {
     pub fn invalid(location: &str, message: impl ToString) -> Self {
         Self {
             code: "validation_failed",
+            kind: None,
             location: location.into(),
             message: message.to_string(),
         }

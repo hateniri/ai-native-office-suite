@@ -19,7 +19,7 @@ fn problem(p: Problem) -> Value {
     failure(
         p.code,
         &p.message,
-        json!({"issues":[{"location":p.location,"reason":p.message}]}),
+        json!({"issues":[{"code":p.kind.unwrap_or(p.code),"location":p.location,"reason":p.message}]}),
     )
 }
 fn store_error(e: snapshot::Error) -> Value {

@@ -90,6 +90,7 @@ impl Workspace {
 fn denied() -> Problem {
     Problem {
         code: "permission_denied",
+        kind: None,
         location: "/path".into(),
         message: "ワークスペース内の通常の相対パスを指定してください。".into(),
     }

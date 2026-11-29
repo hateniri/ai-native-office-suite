@@ -1155,6 +1155,14 @@
           },
           "sheet": {
             "type": "string"
+          },
+          "values": {
+            "default": "stored",
+            "enum": [
+              "stored",
+              "computed"
+            ],
+            "type": "string"
           }
         },
         "required": [

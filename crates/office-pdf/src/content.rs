@@ -4,6 +4,7 @@ use crate::{
     native::Pdf,
     text::{Face, Fonts, Rich, Style},
 };
+use office_core::operations::{Evaluator, Problem};
 use office_core::{
     Block, BlockKind, Document, Inline, KnownBlock, Sheet, SheetFile, SlidesFile, TableSheet,
     WritingMode,
@@ -233,8 +234,20 @@ fn value_text(value: &Value) -> Rich {
     }
 }
 
-fn table_sheet(flow: &mut Flow<'_>, sheet: &TableSheet) -> Result<()> {
-    let keys: Vec<_> = sheet.columns.iter().map(|col| col.id.to_string()).collect();
+fn calculated(value: std::result::Result<Value, Problem>, formula: Option<&str>) -> Rich {
+    match value {
+        Ok(v) => value_text(&v),
+        Err(p) if p.code == "unsupported" => {
+            Rich::plain(format!("未評価 {}", formula.unwrap_or("")))
+        }
+        Err(p) => Rich::plain(format!("計算エラー {}", p.message)),
+    }
+}
+fn table_sheet<'a>(
+    flow: &mut Flow<'_>,
+    sheet: &'a TableSheet,
+    eval: &mut Evaluator<'a>,
+) -> Result<()> {
     let mut rows = vec![Row {
         header: true,
         cells: sheet
@@ -257,13 +270,7 @@ fn table_sheet(flow: &mut Flow<'_>, sheet: &TableSheet) -> Result<()> {
         let cells = sheet
             .columns
             .iter()
-            .zip(&keys)
-            .map(|(col, key)| {
-                if col.is_computed() {
-                    return Rich::plain("未評価");
-                }
-                row.cells.get(key).map(value_text).unwrap_or_default()
-            })
+            .map(|col| calculated(eval.table_cell(sheet, row, col), col.formula.as_deref()))
             .collect();
         rows.push(Row {
             header: false,
@@ -273,7 +280,7 @@ fn table_sheet(flow: &mut Flow<'_>, sheet: &TableSheet) -> Result<()> {
     let right: Vec<_> = sheet
         .columns
         .iter()
-        .map(|col| !col.is_computed() && matches!(col.column_type.as_str(), "number" | "currency"))
+        .map(|col| matches!(col.column_type.as_str(), "number" | "currency"))
         .collect();
     flow.table(&rows, &right, 0)
 }
@@ -283,6 +290,7 @@ fn sheets(pdf: &Pdf, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
         return Err("出力するシートがありません。".into());
     }
     let mut count = 0;
+    let mut eval = Evaluator::new(book);
     for sheet in &book.sheets {
         let (name, page) = match sheet {
             Sheet::Table(s) => (s.name.as_str(), None),
@@ -295,7 +303,7 @@ fn sheets(pdf: &Pdf, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
         let mut flow = Flow::new(pdf, fonts, Paper::from_page(page)?, false);
         section(&mut flow, &book.meta.title, name, 22.0)?;
         match sheet {
-            Sheet::Table(s) => table_sheet(&mut flow, s)?,
+            Sheet::Table(s) => table_sheet(&mut flow, s, &mut eval)?,
             Sheet::Layout(s) => {
                 let mut rows = vec![Row {
                     header: true,
@@ -303,7 +311,10 @@ fn sheets(pdf: &Pdf, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
                 }];
                 rows.extend(s.cells.iter().map(|c| Row {
                     header: false,
-                    cells: vec![Rich::plain(&c.reference), value_text(&c.value)],
+                    cells: vec![
+                        Rich::plain(&c.reference),
+                        calculated(eval.layout_cell(s, c), c.value.as_str()),
+                    ],
                 }));
                 flow.table(&rows, &[], 0)?;
             }

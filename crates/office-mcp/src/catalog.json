@@ -245,7 +245,8 @@
     "document": true,
     "inputs": {
       "sheet": "string",
-      "range": "string"
+      "range": "string",
+      "values?": {"type":"string","enum":["stored","computed"],"default":"stored"}
     }
   },
   {

@@ -88,7 +88,7 @@ fn report_has_searchable_title_sections_list_table_and_ruby() {
 }
 
 #[test]
-fn invoice_has_both_sheets_cell_coordinates_and_unevaluated_expressions() {
+fn invoice_has_both_sheets_cell_coordinates_and_calculated_amounts() {
     let dir = tempdir().unwrap();
     let pdf = generate(&dir, "invoice.jsheet", INVOICE);
     let text = pages(&pdf);
@@ -106,14 +106,11 @@ fn invoice_has_both_sheets_cell_coordinates_and_unevaluated_expressions() {
             "120000",
             "18400",
             "= 数量 * 単価",
-            "未評価",
+            "360000",
         ],
     );
-    contains(
-        &text[1],
-        &["請求書", "A1", "御請求書", "A3", "= SUM(明細.金額)"],
-    );
-    assert!(!text[0].contains("360000"));
+    contains(&text[1], &["請求書", "A1", "御請求書", "A3", "378400"]);
+    assert!(!text[0].contains("未評価"));
 }
 
 #[test]

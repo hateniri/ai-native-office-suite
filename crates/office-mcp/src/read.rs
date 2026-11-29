@@ -149,9 +149,14 @@ fn compare(a: &Value, b: &Value) -> Ordering {
         _ => a.to_string().cmp(&b.to_string()),
     }
 }
-fn table(t: &office_core::TableSheet, args: &Value, ctx: &str) -> Result<Value> {
+fn table<'a>(
+    book: &'a office_core::SheetFile,
+    t: &'a office_core::TableSheet,
+    args: &Value,
+    ctx: &str,
+) -> Result<Value> {
     let computed = (args["values"] == "computed")
-        .then(|| ops::computed_rows(t))
+        .then(|| ops::Evaluator::new(book).rows(t))
         .transpose()?;
     let mut rows = computed
         .as_deref()
@@ -221,7 +226,12 @@ fn table(t: &office_core::TableSheet, args: &Value, ctx: &str) -> Result<Value> 
     let mode = args["values"].as_str().unwrap_or("stored");
     Ok(json!({"columns":t.columns,"rows":rows,"next_cursor":cursor,"values":mode}))
 }
-fn range(s: &office_core::LayoutSheet, args: &Value, ctx: &str) -> Result<Value> {
+fn range<'a>(
+    book: &'a office_core::SheetFile,
+    s: &'a office_core::LayoutSheet,
+    args: &Value,
+    ctx: &str,
+) -> Result<Value> {
     let input = args["range"].as_str().unwrap();
     let (first, last) = input.split_once(':').unwrap_or((input, input));
     let (x, y) = ops::cell_address(first)?;
@@ -246,7 +256,19 @@ fn range(s: &office_core::LayoutSheet, args: &Value, ctx: &str) -> Result<Value>
         })
         .collect();
     let (cells, cursor) = page(cells, args, ctx)?;
-    Ok(json!({"range":input,"cells":cells,"next_cursor":cursor}))
+    let mode = args["values"].as_str().unwrap_or("stored");
+    let mut eval = ops::Evaluator::new(book);
+    let cells = cells
+        .into_iter()
+        .map(|cell| {
+            let mut view = cell.clone();
+            if mode == "computed" {
+                view.value = eval.layout_cell(s, cell)?;
+            }
+            Ok(view)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"range":input,"cells":cells,"values":mode,"next_cursor":cursor}))
 }
 fn has_reading(items: &[Inline], query: &str) -> bool {
     items.iter().any(|i| match &i.kind {
@@ -348,8 +370,8 @@ pub fn document(name: &str, s: &Snapshot, args: &Value) -> Result<Value> {
         }
         ("sheet_get_table" | "sheet_get_range", Document::Sheet(b)) => {
             match (name, ops::find_sheet(b, args["sheet"].as_str().unwrap())?) {
-                ("sheet_get_table", Sheet::Table(t)) => table(t, args, &ctx),
-                ("sheet_get_range", Sheet::Layout(l)) => range(l, args, &ctx),
+                ("sheet_get_table", Sheet::Table(t)) => table(b, t, args, &ctx),
+                ("sheet_get_range", Sheet::Layout(l)) => range(b, l, args, &ctx),
                 _ => Err(Problem::unsupported("シートの種類が異なります。")),
             }
         }
