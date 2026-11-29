@@ -45,3 +45,8 @@ fn workspace_scope_actor_and_schema_validation() {
 fn web_and_mcp_share_every_saved_snapshot() {
     scenario("web_snapshots");
 }
+
+#[test]
+fn computed_table_values_are_exact_and_read_only() {
+    scenario("computed_table");
+}

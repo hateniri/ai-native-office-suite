@@ -14,7 +14,7 @@ pub fn capabilities() -> Value {
     json!({"ok":true,"formats":["jmd","jsheet","jslide"],"tool_version":VERSION,
         "tools":TOOLS.keys().collect::<Vec<_>>(),"transport":"stdio",
         "limits":{"default_limit":PAGE,"max_limit":MAX_PAGE,"max_batch":ops::MAX_BATCH,"max_doc_bytes":TEXT_LIMIT,"confirmation_seconds":600},
-        "features":{"workflow":false,"signing":false,"forms":false,"sheet_evaluation":false}})
+        "features":{"workflow":false,"signing":false,"forms":false,"sheet_evaluation":false,"table_row_arithmetic":true}})
 }
 fn page<T>(mut items: Vec<T>, args: &Value, context: &str) -> Result<(Vec<T>, Value)> {
     let mut query = args.clone();
@@ -150,12 +150,14 @@ fn compare(a: &Value, b: &Value) -> Ordering {
     }
 }
 fn table(t: &office_core::TableSheet, args: &Value, ctx: &str) -> Result<Value> {
-    if args["values"] == "computed" && t.columns.iter().any(|c| c.is_computed()) {
-        return Err(Problem::unsupported(
-            "コアの数式評価は未対応です。values=stored で保存値と列式を取得できます。",
-        ));
-    }
-    let mut rows = t.rows.iter().collect::<Vec<_>>();
+    let computed = (args["values"] == "computed")
+        .then(|| ops::computed_rows(t))
+        .transpose()?;
+    let mut rows = computed
+        .as_deref()
+        .unwrap_or(&t.rows)
+        .iter()
+        .collect::<Vec<_>>();
     if let Some(filter) = args["filter"].as_object() {
         let mut apply = |col: &str, expected: &Value| -> Result<()> {
             let key = ops::column(t, col)?.id.to_string();
@@ -216,7 +218,8 @@ fn table(t: &office_core::TableSheet, args: &Value, ctx: &str) -> Result<Value> 
         });
     }
     let (rows, cursor) = page(rows, args, ctx)?;
-    Ok(json!({"columns":t.columns,"rows":rows,"next_cursor":cursor,"values":"stored"}))
+    let mode = args["values"].as_str().unwrap_or("stored");
+    Ok(json!({"columns":t.columns,"rows":rows,"next_cursor":cursor,"values":mode}))
 }
 fn range(s: &office_core::LayoutSheet, args: &Value, ctx: &str) -> Result<Value> {
     let input = args["range"].as_str().unwrap();

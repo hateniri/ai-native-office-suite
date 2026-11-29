@@ -103,7 +103,7 @@ def discovery(binary, root):
                 assert tool[k] == original[k]
         cap = c.call("office_get_capabilities")
         assert set(cap["tools"]) == TOOLS.keys()
-        assert cap["features"] == dict(workflow=False, signing=False, forms=False, sheet_evaluation=False)
+        assert cap["features"] == dict(workflow=False, signing=False, forms=False, sheet_evaluation=False, table_row_arithmetic=True)
         assert cap["limits"]["max_limit"] == 200 and cap["limits"]["max_batch"] == 1000
         page = c.call("file_list", {"limit": 1})
         rest = c.call("file_list", {"cursor": page["next_cursor"]})
@@ -133,7 +133,10 @@ def discovery(binary, root):
         assert [r["cells"][prices] for r in sorted_rows] == [18400, 120000]
         filtered = c.call("sheet_get_table", {**args, "filter": {"品目": "交通費"}})
         assert filtered["rows"] == sorted_rows[:1]
-        c.call("sheet_get_table", {**args, "values": "computed"}, "unsupported")
+        computed = c.call("sheet_get_table", {**args, "values": "computed"})
+        amount = table["columns"][-1]["id"]
+        assert table["rows"][0]["cells"][amount] is None
+        assert [r["cells"][amount] for r in computed["rows"]] == [360000, 18400]
         cells = c.call("sheet_get_range", {"path": BOOK, "sheet": "請求書", "range": "a1:A3"})["cells"]
         assert [v["ref"] for v in cells] == ["A1", "A3"] and cells[1]["value"] == "= SUM(明細.金額)"
         slides = c.call("slides_get", {"path": DECK})["slides"]
@@ -152,6 +155,9 @@ def document_changes(binary, root):
     secret = "非公開の試験文面"
     with client(binary, root) as c:
         orig = c.call("doc_get", a)["blocks"]
+        original_bytes = p.read_bytes()
+        c.call("doc_replace_text", {**a, "find": "は社内", "replace": "甲", "base_revision": 1}, "validation_failed")
+        assert p.read_bytes() == original_bytes
         put = {**a, "position": {"after_block_id": orig[0]["id"]},
                "block": {"type": "paragraph", "content": [{"t": "text", "text": secret}]},
                "base_revision": 1, "idempotency_key": "insert-once"}
@@ -267,10 +273,21 @@ def conflicts(binary, root):
         assert conflict["details"]["current_revision"] == 2
         check_save(p, ok, 2)
         external = p.read_bytes() + b"\n"
+        blocks = first.call("doc_get", {"path": DOC})["blocks"]
+        delete = {"path": DOC, "block_id": blocks[0]["id"], "base_revision": 2}
+        preview = first.call("doc_delete_block", delete, "confirmation_required")
         p.write_bytes(external)
+        first.call("doc_delete_block", {**delete, "confirmation_token": preview["confirmation_token"]}, "revision_conflict")
         stale = first.call("doc_update_meta", {"path": DOC, "base_revision": 2, "meta": {"title": "古い版"}}, "revision_conflict")
         assert stale["error"]["details"]["current_revision"] == 3 and p.read_bytes() == external
         assert second.call("file_read_meta", {"path": DOC})["revision"] == 3
+        sub = root / "new"
+        sub.mkdir()
+        new = sub / DOC
+        new.write_bytes(external)
+        assert first.call("file_read_meta", {"path": "new/" + DOC})["revision"] == 1
+        new.write_bytes(external + b"\n")
+        first.call("doc_update_meta", {"path": "new/" + DOC, "base_revision": 1, "meta": {"title": "遅延"}}, "revision_conflict")
     with client(binary, root) as restarted:
         assert restarted.call("file_read_meta", {"path": DOC})["revision"] == 3
 
@@ -295,6 +312,42 @@ def web_snapshots(binary, root):
         web = json.loads(smoke.stdio(exe, p, "/api/document"))
         assert web["header"]["title"] == "MCP変更" and web["content_hash"] == updated["content_hash"]
         assert web["revision"] != view["revision"]
+
+
+def computed_table(binary, root):
+    p = root / BOOK
+    model = json.loads(p.read_bytes())
+    table = model["sheets"][0]
+    quantity, amount = [table["columns"][i]["id"] for i in (1, 4)]
+    formula = table["columns"][-1]
+    a = {"path": BOOK, "sheet": "明細", "values": "computed"}
+    table["rows"][0]["cells"][quantity] = 9007199254740993
+    table["rows"][1]["cells"][quantity] = 0
+    formula["formula"] = "= (数量 + 1) * -(-2) + (単価 / 1000) - 0.009"
+    p.write_text(json.dumps(model, ensure_ascii=False))
+    with client(binary, root) as c:
+        from decimal import Decimal
+        args = {**a, "sort": [{"column": "金額", "direction": "asc"}]}
+        before = p.read_bytes()
+        result = c.request("tools/call", {"name": "sheet_get_table", "arguments": args})
+        view = json.loads(result["content"][0]["text"], parse_float=Decimal)
+        assert view["values"] == "computed" and view["revision"] == 1
+        assert [r["cells"][amount] for r in view["rows"]] == [Decimal("20.391"), Decimal("18014398509482107.991")]
+        assert p.read_bytes() == before
+        for expression, expected in [("= -0.000125", -0.000125), ("= 2 + 3 * 4", 14), ("= 1E+1 * (+0.25)", 2.5)]:
+            formula["formula"] = expression
+            p.write_text(json.dumps(model, ensure_ascii=False))
+            assert c.call("sheet_get_table", a)["rows"][0]["cells"][amount] == expected
+        for expression, code in [("= 数量 / 0", "formula_error"), ("= 存在しない列", "formula_error"),
+                                 ("= 金額 + 1", "formula_error"), ("= PLUGIN(単価)", "unsupported")]:
+            formula["formula"] = expression
+            p.write_text(json.dumps(model, ensure_ascii=False))
+            unchanged = p.read_bytes()
+            error = c.call("sheet_get_table", a, code)["error"]
+            assert error["details"]["issues"][0]["location"].endswith("/cells/" + amount)
+            stored = c.call("sheet_get_table", {**a, "values": "stored"})
+            assert stored["columns"][-1]["formula"] == expression
+            assert stored["rows"][0]["cells"][amount] is None and p.read_bytes() == unchanged
 
 
 def limits(binary, root):
@@ -339,6 +392,8 @@ def boundaries(binary, root):
                 c.call("file_read_meta", {"path": path}, "permission_denied")
             assert "link.jmd" not in [e["path"] for e in c.call("file_list")["entries"]]
             a = {"path": DOC}
+            for tool in ("workflow_approve", "signing_request", "grant_role"):
+                c.call(tool, a, "unsupported")
             c.call("doc_update_meta", {**a, "meta": {"title": "bad"}}, "validation_failed")
             c.call("doc_update_meta", {**a, "base_revision": 1, "meta": {"title": "bad"}, "actor": "admin"}, "validation_failed")
             c.call("file_read_meta", {}, "validation_failed")
@@ -354,7 +409,7 @@ def boundaries(binary, root):
 
 
 if __name__ == "__main__":
-    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots, limits, boundaries)}
+    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots, computed_table, limits, boundaries)}
     with tempfile.TemporaryDirectory(prefix="office-mcp-") as tmp:
         root = Path(tmp)
         for name in GOLDEN:
