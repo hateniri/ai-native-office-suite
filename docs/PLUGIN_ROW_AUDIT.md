@@ -9,6 +9,8 @@
 | `id` は UTF-8 の TEXT、世代列または取り込み元列が読めない | 保存された `plugin_id`、問題の列、`row_ref` | 保存された文字列 | プレビュー・確定とも同じ文字列 |
 | `id` が BLOB、非UTF-8の TEXT、または NULL | 問題の列 `id` と `row_ref` を表示し、`plugin_id` は省略 | 明示的な JSON の `null` | プレビュー・確定とも明示的な JSON の `null` |
 
+この表は、人間による要求で対象行を照合できた場合に適用する。エージェントやサービスが有効な `row_ref` で解除を試みると、主体の権限を入口で判定し、行を読む前に `permission_denied` を返す。この場合、保存IDが読める行でも監査の `plugin_id` は `null` で、対象を示すのは要求の `row_ref` だけである。通常はIDで監査を検索する運用でも、この拒否試行は `row_ref` で検索する。
+
 `office/plugins/unregister` は、書き込みトランザクション内で `row_ref` が指す行の行番号と内容を照合する。そこで得た隔離診断を保存IDの出所とした。マニフェストに別のIDが書かれていても、同じ綴りの公開行があっても、対象行の識別を保てる。成功応答は `ok=true`、`status="unregistered"`、`row_ref`、`plugin_id` を返す。監査には同じ `row_ref` を記録するため、IDが読めない行も参照に含まれる行番号で追跡できる。
 
 プレビューでは `quarantine` に表示した保存IDを監査にも使う。監査の `status` と `confirmed` はプレビューで `confirmation_required` と `false`、確定で `success` と `true` になる。確認トークンは操作・人間の主体・指定方法・行の参照に束縛される。確定時の対象行の `manifest` 更新、トークン消費、監査追記は同じトランザクションで行う。監査書き込みに失敗した試験では全行の保存値が元のままで、復旧後に同じトークンで解除できた。[実装](../crates/office-mcp/src/plugins/store.rs)・[実stdio試験](../crates/office-mcp/tests/plugin_row_stdio.py)

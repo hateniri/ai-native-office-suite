@@ -387,7 +387,8 @@ def during_render(h):
         + sys.executable
         + "\nimport os, sys, time\nfrom pathlib import Path\n"
         + f"gate = Path({str(gate)!r})\nargs = {command!r} + sys.argv[1:]\n"
-        + "(gate/'entered').touch()\nwhile not (gate/'release').exists(): time.sleep(0.02)\n"
+        + "stamp = gate/'entering'\nstamp.write_text(str(time.time()))\nstamp.replace(gate/'entered')\n"
+        + "while not (gate/'release').exists(): time.sleep(0.02)\n"
         + "os.execv(args[0], args)\n"
     )
     wrapper.chmod(0o700)
@@ -398,36 +399,63 @@ def during_render(h):
         h.session(A)
     finally:
         os.environ["PATH"] = original
+    entry_timeout = 60  # Liveness bound for the first conversion, which has no workflow deadline.
+    entered = gate / "entered"
     for condition in ("edit", "deadline"):
-        deadline = datetime.now(timezone.utc) + timedelta(seconds=5)
         meta = h.call(OWNER, "file_read_meta", {"path": PATH})
         args = request([{"assignees": [A]}], revision=meta["revision"])
+        started = time.monotonic()
+        entry_limit = started + entry_timeout
         if condition == "deadline":
+            # Even the last permitted converter entry precedes the workflow deadline.
+            deadline = datetime.now(timezone.utc) + timedelta(seconds=entry_timeout + 1)
             args["params"]["deadline"] = deadline.isoformat()
         wf = h.call(OWNER, "workflow_start", args)
+        assert wf["status"] == "waiting"
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             error = "revision_conflict" if condition == "edit" else "validation_failed"
             result = pool.submit(h.vote, A, wf, error=error, idempotency_key=condition)
             try:
-                timeout = time.monotonic() + 15
-                while not (gate / "entered").exists():
-                    assert time.monotonic() < timeout and not result.done(), "converter did not start"
+                while not entered.exists():
+                    if result.done():
+                        raise AssertionError(f"vote finished before converter entry: {result.result()}")
+                    assert time.monotonic() < entry_limit, "timed out waiting for converter entry"
                     time.sleep(0.025)
+                setup_seconds = time.monotonic() - started
                 if condition == "edit":
+                    # Budget the next start and final vote using this run's real converter setup.
+                    entry_timeout = max(15, 3 * setup_seconds)
                     h.doc.write_bytes(
                         h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode())
                     )
                 else:
-                    time.sleep(max(0, (deadline - datetime.now(timezone.utc)).total_seconds()) + 0.05)
+                    entered_at = datetime.fromtimestamp(float(entered.read_text()), timezone.utc)
+                    assert entered_at < deadline, (entered_at, deadline)
+                    while (remaining := (deadline - datetime.now(timezone.utc)).total_seconds()) > 0:
+                        time.sleep(remaining)
+                    released_at = datetime.now(timezone.utc)
+                    assert released_at >= deadline
             finally:
                 (gate / "release").touch()
-            result.result(timeout=20)
+            reply = result.result(timeout=20)
         assert not archive_rows(h) and not list(h.folder.glob("*.pdf"))
         state = h.status(wf)
-        assert state["status"] == ("waiting" if condition == "edit" else "expired")
+        events = state["history"]
+        assert not any(e["type"] == "pdf_finalize" for e in events)
+        if condition == "edit":
+            assert state["status"] == "waiting" and state["pending"]["revision"] > wf["revision"]
+            assert any(e["type"] == "verify_hash_conflict" for e in events)
+            print(f"edit: converter entry after {setup_seconds:.3f}s, revision_conflict, zero PDFs")
+        else:
+            assert reply["error"]["details"] == {"workflow_id": wf["workflow_id"], "status": "expired"}
+            assert state["status"] == "expired" and state["result"]["outcome"] == "expired"
+            expired, = (e for e in events if e["type"] == "expired")
+            assert expired["actor"] == SERVICE and datetime.fromisoformat(expired["at"].replace("Z", "+00:00")) >= deadline
+            print(f"deadline: setup {setup_seconds:.3f}s, budget {entry_timeout:.3f}s, "
+                  f"entered {entered_at.isoformat()}, deadline {deadline.isoformat()}, "
+                  f"released {released_at.isoformat()}, expired once, zero PDFs")
         for name in ("entered", "release"):
             (gate / name).unlink()
-    print("external edit and deadline during real PDF conversion each produced zero committed artifacts")
 
 
 def structure(h):
