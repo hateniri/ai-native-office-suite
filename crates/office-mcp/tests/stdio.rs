@@ -424,6 +424,11 @@ fn plugin_row_audit_groups_serialized_exponents_and_distinguishes_negative_zero(
 }
 
 #[test]
+fn plugin_row_audit_distinguishes_integer_limits_and_underflow_from_extracted_values() {
+    scenario("rows/audit_number_limits");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

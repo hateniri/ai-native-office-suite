@@ -1,4 +1,4 @@
-# 第31・32バッチ　解除監査の数値の綴りと引数ハッシュ
+# 第31〜33バッチ　解除監査の数値の綴りと引数ハッシュ
 
 解除監査の数値IDと引数のSHA-256には、製品がJSONに**直列化した後の綴り**を使う。指数記号を小文字の `e` に揃え、省略された指数符号を `+` で補うため、`1E0` と `1e0` の記録はどちらも `1e+0` になる。引数のキーは整列し、キーや区切りの前後の空白を除く。同じトークンを使えば、キー順や空白を変えても両入力のハッシュは一致する。`0.10e1` の記録は `0.10e+1` で、SQLiteで取り出した数値が同じ1.0でも別のハッシュになる。[第32バッチの実測](#第32バッチの実測)・[運用文書](PLUGIN_ROW_AUDIT.md#保存idの扱い)
 
@@ -140,6 +140,86 @@ GROUP BY spelling, id_type, id_value ORDER BY spelling;
 
 プラグイン無しの公開34ツールを確認した。レジストリは88,499バイトで、スキーマおよび起点製品と全バイト一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。固定3原稿のハッシュは実stdioと `office-inspect` の双方で上の固定原稿表の値に一致した。起点製品と今回の製品に送った実stdioの6応答も、要求ID順で33,478バイトすべて一致した。[固定原稿表](#自己検証)
 
+## 第33バッチの実測
+
+第32バッチの判定記録 `8e61980` と指示書 `c99a19d` を起点に、i64の下限・上限の外側と、浮動小数のアンダーフローを検証した。3主体が7入力をプレビューとトークン付き確定で送り、それぞれ引数の空白・キー順を変えた2形式を使った。84要求の内訳は、エージェント・サービス各28件が `permission_denied`（`details={}`）、人間28件が `validation_failed`（`details={"reason":"invalid_arguments"}`）。要求ごとに監査が1行増え、応答コードと詳細、主体、IDの型・綴り、引数全体のSHA-256、`row_ref` の省略、保存行の全列・型が期待どおりだった。元のトークンで正規解除が成功し、解除監査は86件、登録を含む全87件でトークンの原文は0件だった。[指示書](BATCH33_INSTRUCTIONS.md)・[第32バッチ独立判定](REVIEW_BATCH32.md)・[実stdio試験](../crates/office-mcp/tests/plugin_row_stdio.py)
+
+下表は新しい登録簿の拒否監査を、記録された綴り・JSON型・SQLiteで取り出した型と値で集計した結果である。2^63の比較対象に隣の整数と小数表記を、アンダーフローの比較対象に `0.0` と `0` を使った。各行の綴りは送信したJSONの数値トークンと一致した。数値はSQLite CLIの表示で記した。
+
+| 監査本文の綴り | `json_type` | `typeof(json_extract(...))` | `json_extract` の値 | 件数 |
+|---|---|---|---:|---:|
+| `-9223372036854775808`（i64最小） | `integer` | `integer` | `-9223372036854775808` | 12 |
+| `9223372036854775808`（2^63） | `integer` | `real` | `9.22337203685478e+18` | 12 |
+| `9223372036854775809`（2^63＋1） | `integer` | `real` | `9.22337203685478e+18` | 12 |
+| `9223372036854775808.0` | `real` | `real` | `9.22337203685478e+18` | 12 |
+| `1e-400` | `real` | `real` | `0.0` | 12 |
+| `0.0` | `real` | `real` | `0.0` | 12 |
+| `0` | `integer` | `integer` | `0` | 12 |
+
+```sql
+WITH ids AS (
+  SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+         json_extract(entry,'$.plugin_id') AS value
+  FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')='office/plugins/unregister'
+    AND json_extract(entry,'$.status') IN ('permission_denied','validation_failed')
+)
+SELECT spelling, id_type, typeof(value), value, COUNT(*) FROM ids
+GROUP BY spelling, id_type, typeof(value), value ORDER BY spelling;
+```
+
+2^63はREALで正確に表せるが、その隣の整数（2^63＋1）も同じREALに丸められる。次のSQLで、数値一致は小数表記を含む36件。JSON整数に限定した24件も比較時のSQL型はすべて `real` だった。2^63の整数の綴りを指定すると、その入力の12件に絞れた。結果の4列は `36 | 24 | 24 | 12` となる。
+
+```sql
+WITH ids AS (
+  SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+         json_extract(entry,'$.plugin_id') AS value
+  FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')='office/plugins/unregister'
+)
+SELECT COUNT(*),
+       COUNT(*) FILTER (WHERE id_type='integer'),
+       COUNT(*) FILTER (WHERE id_type='integer' AND typeof(value)='real'),
+       COUNT(*) FILTER (WHERE spelling='9223372036854775808')
+FROM ids WHERE value=9223372036854775808;
+```
+
+`1e-400` は `json_type='real'` で、`json_extract` はアンダーフローして0.0を返す。`IN (1,0)` に該当した36件は、SQLの実数0.0が24件、整数0が12件。実数の24件を綴りで集計すると `1e-400` と `0.0` が各12件になる。
+
+```sql
+SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+       json_extract(entry,'$.plugin_id') AS value, COUNT(*)
+FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')='office/plugins/unregister'
+  AND json_extract(entry,'$.plugin_id') IN (1,0)
+GROUP BY spelling, id_type, value ORDER BY spelling;
+```
+
+### serde_jsonの数値判定
+
+`1e400` は有効なJSON数値だが、その大きさは有限の `f64` の範囲を超える。製品と同じserde_json 1.0.154のビルド成果物（`arbitrary_precision` 有効）で、`Value::is_number()` は `true`、直列化結果は `1e+400`。一方、`is_f64()`・`is_i64()`・`is_u64()` はすべて `false`、`as_f64()` は `None` だった。`1e-400` では `is_f64()` が `true`、`as_f64()` は `Some(0.0)` となった。2^63では `is_u64()` が真、i64最小では `is_i64()` が真だった。[依存バージョン](../Cargo.lock)・[機能設定](../crates/office-core/Cargo.toml)
+
+現行の監査は取り出したJSON値を保って直列化するため、`1e+400` という綴りと、その綴りで計算した引数ハッシュが残る。今後 `plugin_id` 等に `is_f64()` や `as_f64()` による分岐を加える場合は、この数値が `false`／`None` 側に入ることを考慮する。`is_f64()` の成立を条件に非有限値を変換する変異は、この入力に対して等価となる。[監査の実装](../crates/office-mcp/src/plugins/store.rs)・[第32バッチの変異M10・M10b・M10c](REVIEW_BATCH32.md#検証力変異チェッカーが独自に作成)
+
+```rust
+let id: serde_json::Value = serde_json::from_str("1e400").unwrap();
+assert!(id.is_number());
+assert_eq!(id.to_string(), "1e+400");
+assert_eq!((id.is_f64(), id.is_i64(), id.is_u64(), id.as_f64()),
+           (false, false, false, None));
+```
+
+第32バッチの別々のビルド先にある通常製品・M10・M10b・M10cをSHA-256で識別して再測定した（先頭16桁は順に `57073e46f1e94c33`、`c4c5987ffc490d14`、`e9f5286a4a605d43`、`1474c0c7e7711d2e`）。`1e400` に対して通常製品・M10・M10bはそれぞれ12要求の監査照合に成功した。数値の3述語がすべて偽のときに `null` へ変換するM10cでは、最初の要求で監査の `plugin_id` が `null` になり、要求ごとの照合が変化を検出した。
+
+### 第33バッチの自己検証
+
+2026-11-30、製品用 `TMPDIR` はビルド前から `/tank/userdata/projects/ai-native-office-suite/target/batch33-check.48SkbVgN/product-tmp` に設定し、Pythonの選択先とZFS上の配置を確認した。ワークスペースのビルド成功、fmt出力0バイト、全ターゲットのClippy警告0。監査関連の実stdio試験13件が全件成功した。
+
+製品回帰は19:45:41–19:56:51 UTC、既存209件と新規1件の **210件全件成功**。失敗0・無視0、strace込み670.12秒、終了コード0。内訳はoffice-core 77件、office-inspect 2件、office-mcp単体3件・実stdio 105件、office-pdf 12件、office-web 11件。製品全件と、数値判定・監査・変異・固定出力のプローブをそれぞれ `strace -f` で計測し、子プロセスも含め `connect`・`bind` は各0回だった。
+
+製品試験・プローブ・文書のSQL再実行の終了後、20:05:41–20:15:45 UTCに最終製品の `office-mcp` と `office-inspect` でサービスを単独実行した。仮想環境のPythonが `tempfile.gettempdir()` で選んだ先は `/tank/userdata/projects/ai-native-office-suite/target/batch33-check.48SkbVgN/service-tmp`（ZFS）。複合15件・障害回復6件・通常ワークフロー18件の **39件全件成功**。失敗・エラー・スキップ0、unittest計600.159秒、strace込み604.43秒、終了コード0だった。
+
+サービスと子プロセスのIP接続22回はすべて `127.0.0.1` 宛て。`bind` は `127.0.0.1` に4回、`::1` に18回。ローカルのUnixソケット `/var/run/nscd/socket` への接続試行8回はいずれも `ENOENT` で、製品・サービスとも外部接続0回だった。
+
+起点製品と今回の製品の双方で、新規84要求と型・綴り別集計が一致した。プラグイン無しの公開ツールは34件。レジストリはスキーマおよび起点製品と88,499バイト全バイト一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。実stdioと `office-inspect` の固定3原稿のハッシュは固定原稿表の値に一致し、起点・今回の実stdio 6応答も要求ID順で33,478バイトすべて一致した。[固定原稿表](#自己検証)
+
 ## 再実行
 
 `/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。対話シェルに貼る場合は、例の先頭と末尾の丸括弧を含めてサブシェルで実行する。`set -eo pipefail` による失敗時の終了と `TMPDIR` の設定はそのサブシェル内に適用される。サービスは製品試験・プローブの終了後に、別の専用一時領域で単独実行する。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
@@ -149,7 +229,7 @@ GROUP BY spelling, id_type, id_value ORDER BY spelling;
   set -eo pipefail
   repo_dir=$(pwd -P)
   mkdir -p "$repo_dir/target"
-  run_dir=$(mktemp -d "$repo_dir/target/batch32-check.XXXXXXXX")
+  run_dir=$(mktemp -d "$repo_dir/target/batch33-check.XXXXXXXX")
   mkdir "$run_dir/product-tmp" "$run_dir/service-tmp"
   export TMPDIR="$run_dir/product-tmp" CARGO_NET_OFFLINE=true
   df -PT "$TMPDIR" "$run_dir/service-tmp"
@@ -181,17 +261,19 @@ PY
 from pathlib import Path
 import sys
 sys.path.insert(0, "crates/office-mcp/tests")
-from plugin_row_stdio import Harness, audit_number_spellings, audit_serialized_numbers
-for name, scenario in (("ids", audit_number_spellings), ("serialized-ids", audit_serialized_numbers)):
+from plugin_row_stdio import Harness, audit_number_limits, audit_number_spellings, audit_serialized_numbers
+for name, scenario in (("ids", audit_number_spellings), ("serialized-ids", audit_serialized_numbers),
+                       ("range-ids", audit_number_limits)):
     root = Path(sys.argv[1]) / name
     root.mkdir()
     h = Harness("target/debug/office-mcp", root)
     with h.stack:
         scenario(h)
 PY
-  # 上のSQLは第31バッチを ids、第32バッチを serialized-ids として sqlite3 -readonly で実行する。
+  # 上のSQLは各バッチの登録簿を sqlite3 -readonly で開いて実行する（順に第31・32・33）。
   echo "$run_dir/ids/.office-plugin-registry.sqlite3"
   echo "$run_dir/serialized-ids/.office-plugin-registry.sqlite3"
+  echo "$run_dir/range-ids/.office-plugin-registry.sqlite3"
   cd "$repo_dir/services/workflow-langgraph"
   export TMPDIR="$run_dir/service-tmp"
   export OFFICE_MCP_BIN="$repo_dir/target/debug/office-mcp"
