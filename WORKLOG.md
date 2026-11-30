@@ -1349,3 +1349,25 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 ### 第33バッチの GitHub 反映
 
 2026-11-30 20:18:20 UTC、第33バッチの試験・監査文書・自己検証結果のコミット `6e76a175041b5405efe3f2f01fa0aa5bff8097f5` を `git push origin main` で反映した（終了コード0、更新範囲 `c99a19d..6e76a17`）。`git ls-remote origin refs/heads/main`、`git rev-parse origin/main`、`git rev-parse HEAD` の完全ハッシュは一致した。`git status --porcelain=v1 --untracked-files=all` の出力は0行で、作業ツリーはクリーンだった。
+
+## 第34バッチ　範囲外整数の監査、2^64付近の検索とstdioの応答待ち（2026-11-30 UTC）
+
+2026-11-30 21:27:30 UTC、起点 `aad5cb4`（第33バッチ独立判定OKの記録）から指示書だけをコミットし、`git push origin main` で反映した（終了コード0、`aad5cb4..e06e5c8`）。`git ls-remote origin refs/heads/main`、`origin/main`、ローカルHEADは `e06e5c87e757211e88f721c1e4c140ec9b982ac0` で一致し、作業ツリーがクリーンであることを確認してから実装を開始した。[指示書](docs/BATCH34_INSTRUCTIONS.md)・[第33バッチ判定](docs/REVIEW_BATCH33.md)
+
+### 第34バッチの自己検証
+
+- i64最小−1、u64最大、2^64の3入力を実stdioで検証した。3主体×プレビュー・トークン付き確定×2送信形式で計36要求。各要求で監査1行、応答コードと詳細、主体、IDの型・綴り、引数ハッシュ、保存行の全列・型を照合した。正規解除後の全監査39件に確認トークンの原文は0件だった。[試験と実測](docs/PLUGIN_AUDIT_SPELLING.md#第34バッチの実測)
+- 3入力とも監査では送った数字列のまま、JSON型は `integer`。SQLiteはu64最大と2^64を同じ `real` に丸め、整数限定の数値検索は24件、綴りを指定すると各12件だった。文書の手順で4個の登録簿を作り直し、SQL全9本の出力を照合した。
+- 製品で使うserde_json 1.0.154（`arbitrary_precision` 有効）で、i64最小−1と2^64は `is_f64`・`is_i64`・`is_u64` がすべて偽、`as_f64` はそれぞれ有限値の `Some`。同じ3述語が偽の `1e+400` は `None` だった。起点の一時コピーでも再実行手順のRust例で同じ4入力の結果を確認した。[serde_jsonの実測](docs/PLUGIN_AUDIT_SPELLING.md#serde_jsonの数値判定)
+- 製品用 `TMPDIR` はビルド前から `/tank/userdata/projects/ai-native-office-suite/target/batch34-check.yAxfDc6M/product-tmp`（ZFS）で、Pythonの選択先は同じだった。ワークスペースのビルド成功、fmt出力0バイト、全ターゲットのClippy警告0。監査関連14件が成功。製品回帰は21:35:48–21:43:28 UTCに **211件全件成功**（既存210件＋新規1件、実stdio 106件）。失敗0・無視0、strace込み460.03秒、終了コード0。製品全件の `connect`・`bind` は子プロセス込みで各0回だった。
+- プラグイン無しの公開34ツール、レジストリ88,499バイトはスキーマ・起点と全バイト一致。固定3原稿のハッシュは実stdioと `office-inspect` の両方で従来値に一致した。`aad5cb4` を再ビルドし、stdinを開いて待つ比較を3回実行した。毎回、要求ID順の6応答は33,478バイトすべてが一致した。[比較手順](docs/PLUGIN_AUDIT_SPELLING.md#stdinを閉じるタイミング)
+- 再ビルドした起点へ6要求を書いてstdinを即時に閉じると、直列30回はすべて完走、最大4セッション並行では24回中4回が `initialize` の応答だけで正常終了した。1 CPUに固定した並行試行では24回中22回だった。今回の製品でも直列30回中1回で観測した。製品試験とサービスはstdinを開いて応答を待つ。[stdinの観測条件と結果](docs/PLUGIN_AUDIT_SPELLING.md#stdinを閉じるタイミング)
+- 製品試験・プローブ・文書の再実行後、22:25:43–22:37:33 UTCにサービスを単独実行した。仮想環境のPythonが選んだ先は `/tank/userdata/projects/ai-native-office-suite/target/batch34-check.yAxfDc6M/service-tmp`（ZFS）。**39件全件成功**（複合15件・障害回復6件・通常ワークフロー18件）、失敗・エラー・スキップ0、unittest計700.627秒、strace込み709.90秒、終了コード0。子プロセス込みのIP接続22回はすべてループバック宛てで、製品・プローブ・サービスの外部接続は0回だった。[自己検証と通信の内訳](docs/PLUGIN_AUDIT_SPELLING.md#第34バッチの自己検証)
+
+### 第34バッチからの引き継ぎ
+
+- TSA・L2運営者証明書の選定と D-011・D-014・D-015 は本人判断待ち。署名水準は L1。プラグインの動的コードロード、CRDTの製品組み込み、PostgresSaver移行は後続。N2（差し戻し票の集約）・N3（原稿消失時の扱い）は継続検討とする。
+- 第20バッチ留意3件はサービス開始時の署名者重複検査、空の辞退理由、製品側の子の記録で承認段が二重に見え得る点。第22バッチ留意3は同梱取り込みと明示登録の競合で同梱側が先に確定する順序の観測。[第20バッチ判定](docs/REVIEW_BATCH20.md)・[第22バッチ判定](docs/REVIEW_BATCH22.md)
+- 第26バッチ留意2はPDF変換器の入口を待つ最小上限5秒と、復元が速く締切場面だけが遅れる場合の失敗。留意3に従い、並行するstdio応答は要求IDで対応付け、全応答を受け取ってからstdinを閉じる。[第26バッチ判定](docs/REVIEW_BATCH26.md)・[比較手順](docs/PLUGIN_AUDIT_SPELLING.md#stdinを閉じるタイミング)
+- 第27バッチ留意3に従い、変異はビルド先を分けてバイナリのハッシュを確認する。第28バッチ留意3として、要求者がID欄に送った文字列や構造は監査に残る。確認トークンと形式不正の参照を所定の欄に送った場合、その原文は監査本文に含まれなかった。[第27バッチ判定](docs/REVIEW_BATCH27.md)・[第28バッチ判定](docs/REVIEW_BATCH28.md)
+- 製品とサービスには `/tank` 上の別々の一時領域を使い、製品試験・プローブの終了後にサービスを単独実行する。サービスの18秒の締切場面は高負荷時に準備中に期限を迎え得る。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)

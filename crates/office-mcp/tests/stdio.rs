@@ -429,6 +429,11 @@ fn plugin_row_audit_distinguishes_integer_limits_and_underflow_from_extracted_va
 }
 
 #[test]
+fn plugin_row_audit_preserves_wide_integers_that_round_to_the_same_sql_value() {
+    scenario("rows/audit_wide_integers");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

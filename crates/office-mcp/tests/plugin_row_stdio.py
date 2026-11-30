@@ -550,6 +550,19 @@ def audit_serialized_numbers(h):
         assert values == {("-0", 0), ("1e+400", math.inf)}, values
 
 
+def check_extracted_number_groups(db, expected):
+    groups = set(db.execute("""
+        WITH ids AS (
+            SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+                   json_extract(entry,'$.plugin_id') AS value
+            FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?
+              AND json_extract(entry,'$.status') IN ('permission_denied','validation_failed')
+        )
+        SELECT spelling, id_type, typeof(value), value, COUNT(*) FROM ids GROUP BY 1,2,3,4
+    """, (REMOVE,)))
+    assert groups == expected, groups
+
+
 def audit_number_limits(h):
     i64_min = "-9223372036854775808"
     above_i64 = "9223372036854775808"
@@ -560,17 +573,8 @@ def audit_number_limits(h):
                           wire_formats=(number_args, spaced_number_args))
 
     with closing(sqlite3.connect(h.root / DB)) as db:
-        groups = set(db.execute("""
-            WITH ids AS (
-                SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
-                       json_extract(entry,'$.plugin_id') AS value
-                FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?
-                  AND json_extract(entry,'$.status') IN ('permission_denied','validation_failed')
-            )
-            SELECT spelling, id_type, typeof(value), value, COUNT(*) FROM ids GROUP BY 1,2,3,4
-        """, (REMOVE,)))
         as_real = float(2**63)
-        assert groups == {
+        check_extracted_number_groups(db, {
             (i64_min, "integer", "integer", -(2**63), 12),
             (above_i64, "integer", "real", as_real, 12),
             (next_integer, "integer", "real", as_real, 12),
@@ -578,11 +582,35 @@ def audit_number_limits(h):
             ("1e-400", "real", "real", 0.0, 12),
             ("0.0", "real", "real", 0.0, 12),
             ("0", "integer", "integer", 0, 12),
-        }, groups
+        })
         # The JSON integer filter keeps both integer spellings that round to the same SQL REAL.
         check_id_counts(db, "= 9223372036854775808",
                         {("integer", as_real, 24), ("real", as_real, 12)}, {as_real: 24})
         check_id_counts(db, "IN (1,0)", {("real", 0.0, 24), ("integer", 0, 12)}, {0: 12})
+
+
+def audit_wide_integers(h):
+    below_i64 = "-9223372036854775809"
+    u64_max = "18446744073709551615"
+    above_u64 = "18446744073709551616"
+    check_number_requests(h, ((s, s) for s in (below_i64, u64_max, above_u64)),
+                          wire_formats=(number_args, spaced_number_args))
+
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        rounded = float(2**64)
+        check_extracted_number_groups(db, {
+            (below_i64, "integer", "real", -float(2**63), 12),
+            (u64_max, "integer", "real", rounded, 12),
+            (above_u64, "integer", "real", rounded, 12),
+        })
+        counts = db.execute("""
+            SELECT COUNT(*), COUNT(*) FILTER (WHERE (entry -> '$.plugin_id')=?),
+                   COUNT(*) FILTER (WHERE (entry -> '$.plugin_id')=?)
+            FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?
+              AND json_type(entry,'$.plugin_id')='integer'
+              AND json_extract(entry,'$.plugin_id')=18446744073709551616
+        """, (u64_max, above_u64, REMOVE)).fetchone()
+        assert counts == (24, 12, 12), counts
 
 
 def audit_combined_selectors(h):
