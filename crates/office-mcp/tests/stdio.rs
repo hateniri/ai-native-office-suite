@@ -404,6 +404,11 @@ fn plugin_row_audit_preserves_json_id_types_and_counts_integers_separately() {
 }
 
 #[test]
+fn plugin_row_audit_separates_boolean_ids_from_integers_in_numeric_searches() {
+    scenario("rows/audit_bool_int_ids");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

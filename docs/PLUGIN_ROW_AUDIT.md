@@ -17,14 +17,17 @@
 | エージェント・サービス、文字列 `plugin_id` で入口拒否 | `permission_denied` | 引数の文字列（未登録の `"42"` も同じ） | 省略 |
 | エージェント・サービス、形式の正しい `row_ref` で入口拒否 | `permission_denied` | `null` | 引数の参照 |
 | 形式不正の `row_ref` だけを対象に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | **`null`** | **省略** |
-| 数値 `42` を `plugin_id` に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | JSON 数値 `42` | 省略 |
-| 浮動小数 `42.0`、真偽値 `true`、配列、オブジェクトのいずれかを `plugin_id` に指定（プレビュー・トークン付き確定） | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | 引数の型と値。SQLite の `json_type` は順に `real`、`true`、`array`、`object`。配列の要素とオブジェクトの各項目も残る | 省略 |
+| 整数 `0`・`1`・`42` を `plugin_id` に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | 引数の整数（`integer`） | 省略 |
+| 浮動小数 `42.0`、真偽値 `true`・`false`、配列、オブジェクトのいずれかを `plugin_id` に指定（プレビュー・トークン付き確定） | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | 引数の型と値。SQLite の `json_type` はそれぞれ `real`、`true`・`false`、`array`、`object`。配列の要素とオブジェクトの各項目も残る | 省略 |
 | 文字列 `plugin_id` と形式の正しい `row_ref` を同時指定（プレビュー・トークン付き確定） | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | 引数の文字列 | 引数の参照 |
 | `-5:` と小文字16進64桁で、存在しない行を指定 | エージェント・サービスは `permission_denied`。人間のプレビューは `not_found`、トークン付き確定は `confirmation_mismatch` | `null` | 引数の負の行番号を含む参照 |
 
 エージェント・サービスの要求は行を読む前に拒否する。ID指定の拒否を検索するときは、要求者が指定したJSONの型と値を使う。該当する行の存在は未確認である。形式の正しい `row_ref` だけを指定して拒否された要求は、保存IDが読める行でも参照で検索する。不正な参照で両方の識別子が使えないときは、主体・操作・時刻・結果で監査を絞り込める。[第26バッチの実測](PLUGIN_AUDIT_PATHS_AND_SPEED.md)
 
-**監査の `plugin_id` は文字列とは限らず、集計時は型を確認すること。** SQLite の `json_type(entry,'$.plugin_id')` は整数 `42` に `integer`、浮動小数 `42.0` に `real`、文字列 `"42"` に `text`、明示的な JSON の `null` に `null`（文字列）を返す。同じ登録簿で `json_extract(entry,'$.plugin_id') IN (42,'42')` を実行すると、`integer`・`real`・`text` が各6件、計18件にヒットした。整数42だけを数える条件は `json_type(entry,'$.plugin_id')='integer' AND json_extract(entry,'$.plugin_id')=42` で、同じ登録簿で6件だった。[型別集計のSQLと実測](PLUGIN_AUDIT_ID_TYPES.md#整数42を数える)
+**監査の `plugin_id` は文字列とは限らず、集計時は型を確認すること。** SQLite の `json_extract` はJSONの `true`・`false` をSQLの整数 `1`・`0` として返し、数値比較では `42.0` も `42` に一致する。整数IDだけを数えるには、値の条件に `json_type(entry,'$.plugin_id')='integer'` を併用する。明示的なJSONの `null` も `json_type` で識別でき、結果は文字列 `'null'` になる。
+
+- `json_extract(entry,'$.plugin_id') IN (1,0)` は `true` 6件・`false` 6件・`integer` 12件の計24件。整数型の条件を加えると `1` と `0` 各6件の計12件になった。同じ登録簿で `=42` は整数・浮動小数の計12件、整数型に絞ると6件だった。[真偽値・浮動小数と整数の検索SQL](PLUGIN_AUDIT_BOOL_INT.md#数値条件とjson型)
+- 文字列 `"42"` も含めた第28バッチの `IN (42,'42')` は、`integer`・`real`・`text` 各6件の計18件。整数42を数える条件は `json_type(entry,'$.plugin_id')='integer' AND json_extract(entry,'$.plugin_id')=42` で、6件だった。[第28バッチの型別集計](PLUGIN_AUDIT_ID_TYPES.md#整数42を数える)
 
 両指定子が記録された拒否では、IDと参照はそれぞれ要求から採った値で、別々の登録行を指す場合もある。[両指定子の検索結果](PLUGIN_AUDIT_EDGE_FORMS.md#監査の検索)
 

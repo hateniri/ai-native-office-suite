@@ -414,6 +414,35 @@ def audit_non_string_ids(h):
             assert count == expected_count, count
 
 
+def audit_bool_int_ids(h):
+    target = audit_edge_target(h)
+    for value in (True, False, 1, 0, 42, 42.0):
+        check_edge_selector(h, {"plugin_id": value}, target["confirmation_token"], audit_id=value,
+                            human_preview="validation_failed", human_confirm="validation_failed",
+                            human_details={"reason": "invalid_arguments"})
+    assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
+
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        removals = (" FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?"
+                    " AND json_extract(entry,'$.plugin_id') ")
+        # SQLite extracts JSON booleans as 1/0 and compares 42.0 equal to 42.
+        for predicate, expected_groups, expected_integers in (
+            ("IN (1,0)", {("true", 1, 6), ("false", 0, 6), ("integer", 1, 6), ("integer", 0, 6)}, {1: 6, 0: 6}),
+            ("=42", {("integer", 42, 6), ("real", 42.0, 6)}, {42: 6}),
+        ):
+            matching = removals + predicate
+            groups = set(db.execute(
+                "SELECT json_type(entry,'$.plugin_id'), json_extract(entry,'$.plugin_id'), COUNT(*)"
+                + matching + " GROUP BY 1,2", (REMOVE,)
+            ))
+            assert groups == expected_groups, groups
+            integers = dict(db.execute(
+                "SELECT json_extract(entry,'$.plugin_id'), COUNT(*)"
+                + matching + " AND json_type(entry,'$.plugin_id')='integer' GROUP BY 1", (REMOVE,)
+            ))
+            assert integers == expected_integers, integers
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]
