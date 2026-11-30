@@ -414,6 +414,11 @@ fn plugin_row_audit_numeric_search_matches_floats_and_excludes_numeric_strings()
 }
 
 #[test]
+fn plugin_row_audit_preserves_number_spellings_and_hashes_and_counts_negative_ids() {
+    scenario("rows/audit_number_spellings");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

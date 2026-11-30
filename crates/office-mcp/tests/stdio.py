@@ -50,8 +50,13 @@ class Client:
         self.p.stdin.flush()
 
     def request(self, method, params):
+        return self.request_json(method, json.dumps(params, ensure_ascii=False))
+
+    def request_json(self, method, params_json):
+        """Send pre-encoded params without changing JSON number spellings."""
         self.i += 1
-        self.send({"id": self.i, "method": method, "params": params})
+        self.p.stdin.write(f'{{"jsonrpc":"2.0","id":{self.i},"method":{json.dumps(method)},"params":{params_json}}}\n')
+        self.p.stdin.flush()
         response = json.loads(self.p.stdout.readline())
         assert response.get("id") == self.i and "result" in response, response
         return response["result"]

@@ -334,6 +334,19 @@ def audit_edge_target(h):
     return confirm_row(owner, diagnostic)
 
 
+def check_rejected_audit(db, last_seq, actor, status, token, args_json, *, audit_id, audit_ref=None):
+    (file, raw), = db.execute("SELECT file, entry FROM audit WHERE seq>?", (last_seq,)).fetchall()
+    event = json.loads(raw)
+    assert file == "plugin_registry" and event["tool"] == REMOVE and event["actor"]["id"] == actor, event
+    assert event["status"] == status and event["ok"] is False and event["confirmed"] is False, event
+    # JSON distinguishes true, 1, 1.0 and the sign of zero, including inside arrays and objects.
+    assert json.dumps(event["plugin_id"], sort_keys=True) == json.dumps(audit_id, sort_keys=True), event
+    assert ("row_ref" in event) == (audit_ref is not None) and event.get("row_ref") == audit_ref, event
+    assert event["arguments"] == {"sha256": hashlib.sha256(args_json.encode()).hexdigest()}, event
+    assert token not in raw
+    return raw
+
+
 def check_edge_selector(h, selector, token, *, audit_id, audit_ref=None,
                         human_preview, human_confirm, human_details):
     before = saved(h)
@@ -346,18 +359,9 @@ def check_edge_selector(h, selector, token, *, audit_id, audit_ref=None,
                 status = human_status if actor == OWNER else "permission_denied"
                 reply = request(c, REMOVE, args, status)
                 assert reply["error"]["details"] == (human_details if actor == OWNER else {}), reply
-                (raw,), = db.execute("SELECT entry FROM audit WHERE file='plugin_registry' AND seq>?",
-                                     (last_seq,)).fetchall()
-                event = json.loads(raw)
-                assert event["tool"] == REMOVE and event["actor"]["id"] == actor, event
-                assert event["status"] == reply["error"]["code"] and event["ok"] is False, event
-                assert event["confirmed"] is False, event
-                # JSON distinguishes true, 1 and 1.0 even inside arrays and objects.
-                assert json.dumps(event["plugin_id"], sort_keys=True) == json.dumps(audit_id, sort_keys=True), event
-                assert ("row_ref" in event) == (audit_ref is not None) and event.get("row_ref") == audit_ref, event
-                encoded = json.dumps(args, sort_keys=True, separators=(",", ":")).encode()
-                assert event["arguments"] == {"sha256": hashlib.sha256(encoded).hexdigest()}, event
-                assert token not in raw
+                args_json = json.dumps(args, sort_keys=True, separators=(",", ":"))
+                raw = check_rejected_audit(db, last_seq, actor, reply["error"]["code"], token, args_json,
+                                           audit_id=audit_id, audit_ref=audit_ref)
                 if "row_ref" in selector and audit_ref is None:
                     assert selector["row_ref"] not in raw
                 assert saved(h) == before
@@ -460,6 +464,45 @@ def audit_float_string_ids(h):
                                          ("real", 1.0, 6), ("real", 0.0, 6)}, {1: 6, 0: 6})
         check_id_counts(db, "IN ('1','0')", {("text", "1", 6), ("text", "0", 6)}, {})
         check_id_counts(db, "=42", {("integer", 42, 6), ("real", 42.0, 6)}, {42: 6})
+        check_id_counts(db, "= -1", {("integer", -1, 6)}, {-1: 6})
+        hits, = db.execute("SELECT COUNT(*) FROM audit WHERE instr(entry,?)>0", (token,)).fetchone()
+        assert hits == 0, hits
+
+
+def number_args(spelling, confirmation):
+    prefix = '"confirmation_token":' + json.dumps(confirmation) + ',' if confirmation is not None else ''
+    return '{' + prefix + '"plugin_id":' + spelling + '}'
+
+
+def audit_number_spellings(h):
+    target = audit_edge_target(h)
+    token = target["confirmation_token"]
+    before = saved(h)
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        for sent, stored in (("1e0", "1e+0"), ("0.10e1", "0.10e+1"), ("1.0", "1.0"),
+                             ("-0.0", "-0.0"), ("0.0", "0.0"), ("-1", "-1"), ("-1.0", "-1.0")):
+            value = json.loads(sent)
+            for actor in (AGENT, SERVICE, OWNER):
+                c = h.session(actor)
+                code = "validation_failed" if actor == OWNER else "permission_denied"
+                details = {"reason": "invalid_arguments"} if actor == OWNER else {}
+                for confirmation in (None, token):
+                    last_seq, = db.execute("SELECT MAX(seq) FROM audit").fetchone()
+                    reply = c.request_json(REMOVE, number_args(sent, confirmation))
+                    assert reply["ok"] is False and reply["error"]["code"] == code, reply
+                    assert reply["error"]["details"] == details, reply
+                    raw = check_rejected_audit(db, last_seq, actor, code, token, number_args(stored, confirmation),
+                                               audit_id=value)
+                    # The JSON decoder passes the original numeric token to these hooks.
+                    entry = json.loads(raw, parse_float=str, parse_int=str)
+                    assert entry["plugin_id"] == stored, (sent, entry["plugin_id"])
+                    if stored != json.dumps(value):
+                        normalized = number_args(json.dumps(value), confirmation)
+                        assert entry["arguments"]["sha256"] != hashlib.sha256(normalized.encode()).hexdigest(), sent
+                    assert saved(h) == before
+
+        assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
+        check_id_counts(db, "= -1", {("integer", -1, 6), ("real", -1.0, 6)}, {-1: 6})
         hits, = db.execute("SELECT COUNT(*) FROM audit WHERE instr(entry,?)>0", (token,)).fetchone()
         assert hits == 0, hits
 
