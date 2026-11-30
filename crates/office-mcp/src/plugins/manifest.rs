@@ -1,4 +1,4 @@
-use super::{Builtin, InstalledTool};
+use super::{Implementation, InstalledTool};
 use jsonschema::Validator;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -44,7 +44,8 @@ struct Manifest {
 struct Definition {
     name: String,
     description: String,
-    implementation: String,
+    implementation: Option<String>,
+    contract: Option<Contract>,
     read_only: bool,
     destructive: bool,
     #[serde(rename = "inputSchema")]
@@ -53,14 +54,24 @@ struct Definition {
     output: Option<Value>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Contract {
+    errors: String,
+    audit: String,
+    confirmation: String,
+    base_revision: String,
+}
+
 fn identifier(s: &str) -> bool {
-    !s.is_empty()
+    (1..=32).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 fn reserved(s: &str) -> bool {
-    RESERVED.iter().any(|prefix| s.starts_with(prefix))
+    let lower = s.to_ascii_lowercase();
+    RESERVED.iter().any(|prefix| lower.starts_with(prefix))
 }
 
 // An installed manifest describes both schemas inline. No resolution of a URI
@@ -90,7 +101,60 @@ fn compile_schema(schema: &Value, field: &str) -> Result<Validator, Rejection> {
     jsonschema::draft202012::new(schema).map_err(|e| invalid(&e.to_string()))
 }
 
-fn compile_tool(id: &str, raw: Value, core: &BTreeSet<String>) -> Result<InstalledTool, Rejection> {
+fn validate_contract(d: &Definition, bundled: bool) -> Result<Implementation, Rejection> {
+    if let Some(c) = &d.contract {
+        if c.errors != "mcp" || c.audit != "host" {
+            return Err(Rejection::new(
+                "invalid_contract",
+                "共通エラー形式とホストの監査記録が必要です。",
+            ));
+        }
+        if c.confirmation != (if d.destructive { "two_step" } else { "none" }) {
+            return Err(Rejection::new(
+                "invalid_confirmation",
+                "操作の種別と確認プロトコルが一致しません。",
+            ));
+        }
+        if c.base_revision != (if d.read_only { "none" } else { "required" }) {
+            return Err(Rejection::new(
+                "invalid_base_revision",
+                "変更系には base_revision の束縛が必要です。",
+            ));
+        }
+    } else if !bundled {
+        return Err(Rejection::new(
+            "missing_contract",
+            "共通規約の contract が必要です。",
+        ));
+    }
+    if d.destructive {
+        return Err(Rejection::new(
+            "confirmation_unavailable",
+            "権限仕様によりプラグインへの破壊的操作の付与はできません。",
+        ));
+    }
+    if bundled && !d.read_only {
+        return Err(Rejection::new(
+            "unsupported_access",
+            "この同梱実装は読み取り専用です。",
+        ));
+    }
+    match (bundled, d.implementation.as_deref()) {
+        (true, Some("document_block_count")) => Ok(Implementation::DocumentBlockCount),
+        (false, None | Some("definition_only")) => Ok(Implementation::DefinitionOnly),
+        _ => Err(Rejection::new(
+            "unknown_implementation",
+            "この登録経路で利用できない実装です。",
+        )),
+    }
+}
+
+fn compile_tool(
+    id: &str,
+    raw: Value,
+    core: &BTreeSet<String>,
+    bundled: bool,
+) -> Result<InstalledTool, Rejection> {
     let d: Definition =
         serde_json::from_value(raw).map_err(|e| Rejection::new("invalid_tool", e))?;
     if core.contains(&d.name) {
@@ -117,27 +181,7 @@ fn compile_tool(id: &str, raw: Value, core: &BTreeSet<String>) -> Result<Install
     if d.description.trim().is_empty() {
         return Err(Rejection::new("invalid_tool", "description が空です。"));
     }
-    if d.destructive {
-        return Err(Rejection::new(
-            "confirmation_unavailable",
-            "破壊的操作を確認できる同梱実装がありません。",
-        ));
-    }
-    if !d.read_only {
-        return Err(Rejection::new(
-            "unsupported_access",
-            "この同梱実装は読み取り専用です。",
-        ));
-    }
-    let builtin = match d.implementation.as_str() {
-        "document_block_count" => Builtin::DocumentBlockCount,
-        _ => {
-            return Err(Rejection::new(
-                "unknown_implementation",
-                "登録された同梱実装を指定してください。",
-            ));
-        }
-    };
+    let implementation = validate_contract(&d, bundled)?;
     let input = d
         .input
         .ok_or_else(|| Rejection::new("missing_input_schema", "inputSchema が必要です。"))?;
@@ -146,16 +190,37 @@ fn compile_tool(id: &str, raw: Value, core: &BTreeSet<String>) -> Result<Install
         .ok_or_else(|| Rejection::new("missing_output_schema", "outputSchema が必要です。"))?;
     let input_validator = compile_schema(&input, "inputSchema")?;
     let output_validator = compile_schema(&output, "outputSchema")?;
+    let requires_revision = input["required"]
+        .as_array()
+        .is_some_and(|required| required.iter().any(|v| v == "base_revision"));
+    if !bundled && d.read_only && requires_revision {
+        return Err(Rejection::new(
+            "invalid_base_revision",
+            "読み取り宣言で base_revision を必須にすることはできません。",
+        ));
+    }
+    if !d.read_only {
+        let rev = &input["properties"]["base_revision"];
+        if !requires_revision
+            || rev["type"] != "integer"
+            || !rev["minimum"].as_u64().is_some_and(|n| n >= 1)
+        {
+            return Err(Rejection::new(
+                "invalid_base_revision",
+                "入力に1以上の整数 base_revision を必須指定してください。",
+            ));
+        }
+    }
     let tool = serde_json::from_value(json!({
         "name":d.name, "description": d.description, "inputSchema":input, "outputSchema":output,
-        "annotations":{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}
+        "annotations":{"readOnlyHint":d.read_only,"destructiveHint":false,"idempotentHint":d.read_only,"openWorldHint":false}
     })).map_err(|e| Rejection::new("invalid_tool", e))?;
     Ok(InstalledTool {
         tool,
         plugin_id: id.to_owned(),
         input_validator,
         output_validator,
-        builtin,
+        implementation,
     })
 }
 
@@ -163,6 +228,7 @@ fn compile_tool(id: &str, raw: Value, core: &BTreeSet<String>) -> Result<Install
 pub(super) fn compile(
     raw: Value,
     core: &BTreeSet<String>,
+    bundled: bool,
 ) -> Result<(String, BTreeMap<String, InstalledTool>), Rejection> {
     let manifest: Manifest =
         serde_json::from_value(raw).map_err(|e| Rejection::new("invalid_manifest", e))?;
@@ -170,7 +236,7 @@ pub(super) fn compile(
     if !identifier(id) || reserved(id) {
         return Err(Rejection::new(
             "invalid_plugin_id",
-            "plugin_id に有効な名前を指定してください。",
+            "plugin_id には予約接頭辞を避け、1〜32文字の半角英数字・ハイフン・アンダースコアを指定してください。",
         ));
     }
     if manifest.version.trim().is_empty() || manifest.tools.is_empty() {
@@ -182,7 +248,8 @@ pub(super) fn compile(
     let mut tools = BTreeMap::new();
     for raw in manifest.tools {
         let name = raw["name"].as_str().map(str::to_owned);
-        let tool = compile_tool(id, raw, core).map_err(|e| Rejection { tool: name, ..e })?;
+        let tool =
+            compile_tool(id, raw, core, bundled).map_err(|e| Rejection { tool: name, ..e })?;
         let name = tool.tool.name.to_string();
         if tools.insert(name.clone(), tool).is_some() {
             return Err(Rejection {

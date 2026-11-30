@@ -3,6 +3,7 @@ use std::{path::Path, process::Command};
 fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
         Some(("plugin", case)) => ("plugin_stdio.py", case),
+        Some(("registry", case)) => ("plugin_registry_stdio.py", case),
         Some(("composite", case)) => ("composite_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
@@ -270,6 +271,39 @@ fn interrupted_signing_store_creation_preserves_existing_workflows() {
 #[test]
 fn plugin_discovery_and_document_block_count() {
     scenario("plugin/discovery");
+}
+
+#[test]
+fn plugin_registry_publishes_definitions_across_stdio_sessions() {
+    scenario("registry/publication");
+}
+#[test]
+fn plugin_registry_enforces_namespaces_and_identifier_limits() {
+    scenario("registry/namespaces");
+}
+#[test]
+fn plugin_registry_requires_common_contracts_and_revision_schema() {
+    scenario("registry/contracts");
+}
+#[test]
+fn plugin_registry_rejects_collisions_and_incomplete_manifests_atomically() {
+    scenario("registry/collisions");
+}
+#[test]
+fn plugin_registry_binds_registration_and_removal_to_humans() {
+    scenario("registry/authority");
+}
+#[test]
+fn plugin_registry_empty_discovery_matches_the_baseline() {
+    scenario("registry/empty");
+}
+#[test]
+fn plugin_registry_serializes_writers_and_rolls_back_with_audit() {
+    scenario("registry/concurrent");
+}
+#[test]
+fn plugin_registry_reads_only_explicit_local_manifests() {
+    scenario("registry/local_files");
 }
 
 #[test]

@@ -10,8 +10,9 @@ mod workspace;
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, CustomRequest, CustomResult,
+        ErrorCode, Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities,
+        ServerConfig, Tool,
     },
     service::RequestContext,
 };
@@ -37,7 +38,16 @@ impl ServerHandler for Stdio {
             registry::TOOLS
                 .values()
                 .map(|e| e.tool.clone())
-                .chain(self.0.plugins.tools.values().map(|e| e.tool.clone()))
+                .chain(
+                    self.0
+                        .plugins()
+                        .map_err(|e| {
+                            ErrorData::internal_error("登録簿を読み取れません。", Some(e))
+                        })?
+                        .tools
+                        .into_values()
+                        .map(|e| e.tool),
+                )
                 .collect(),
         ))
     }
@@ -45,7 +55,30 @@ impl ServerHandler for Stdio {
         registry::TOOLS
             .get(name)
             .map(|e| e.tool.clone())
-            .or_else(|| self.0.plugins.tools.get(name).map(|e| e.tool.clone()))
+            .or_else(|| self.0.plugins().ok()?.tools.remove(name).map(|e| e.tool))
+    }
+    async fn on_custom_request(
+        &self,
+        request: CustomRequest,
+        _: RequestContext<RoleServer>,
+    ) -> Result<CustomResult, ErrorData> {
+        if !matches!(
+            request.method.as_str(),
+            plugins::REGISTER | plugins::UNREGISTER
+        ) {
+            return Err(ErrorData::new(
+                ErrorCode::METHOD_NOT_FOUND,
+                request.method,
+                None,
+            ));
+        }
+        let app = Arc::clone(&self.0);
+        let reply = tokio::task::spawn_blocking(move || {
+            app.manage_plugins(&request.method, request.params.unwrap_or(Value::Null))
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        Ok(CustomResult::new(reply))
     }
     async fn call_tool(
         &self,

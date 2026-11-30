@@ -1,6 +1,6 @@
 use crate::{
     actor::{Actor, DocumentAccess},
-    plugins::{InstalledTool, Plugins},
+    plugins::{self, InstalledTool, Plugins},
     read,
     registry::TOOLS,
     workflow,
@@ -18,7 +18,6 @@ use uuid::Uuid;
 pub struct Server {
     workspace: Workspace,
     actor: Actor,
-    pub plugins: Plugins,
 }
 pub(super) fn failure(code: &str, message: impl ToString, details: Value) -> Value {
     json!({"ok":false,"error":{"code":code,"message":message.to_string(),
@@ -116,12 +115,14 @@ impl Server {
         if let Err(e) = workflow::recover(&workspace) {
             eprintln!("確定処理の復旧: {}", e["error"]["message"]);
         }
-        let plugins = Plugins::load(&workspace.root);
-        Ok(Self {
-            workspace,
-            actor,
-            plugins,
-        })
+        plugins::load_bundled(&workspace.root, &actor);
+        Ok(Self { workspace, actor })
+    }
+    pub fn plugins(&self) -> Result<Plugins, Value> {
+        plugins::published(&self.workspace.root)
+    }
+    pub fn manage_plugins(&self, method: &str, args: Value) -> Value {
+        plugins::manage(&self.workspace.root, &self.actor, method, args).unwrap_or_else(|e| e)
     }
     fn document_access(&self, read_only: bool) -> Result<(), Value> {
         if self.actor.document_access == DocumentAccess::None
@@ -155,7 +156,17 @@ impl Server {
             args,
             fingerprint: digest(args.to_string().as_bytes()),
         };
-        let (result, mut entry) = {
+        let (result, mut entry) = if tool.definition_only() {
+            let entry = req.audit_entry(None, "unsupported", false);
+            (
+                failure(
+                    "unsupported",
+                    "定義のみ公開しているツールです。",
+                    json!({"plugin_id":tool.plugin_id,"tool":name,"implemented":false}),
+                ),
+                entry,
+            )
+        } else {
             let snapshot = tool
                 .validate_input(args)
                 .and_then(|()| self.document_access(true))
@@ -220,8 +231,15 @@ impl Server {
     }
     pub fn call(&self, name: &str, args: Value) -> Value {
         let Some(entry) = TOOLS.get(name) else {
-            if let Some(tool) = self.plugins.tools.get(name) {
-                return self.call_plugin(tool, name, &args);
+            if name.starts_with("plugin.") {
+                match self.plugins() {
+                    Ok(plugins) => {
+                        if let Some(tool) = plugins.tools.get(name) {
+                            return self.call_plugin(tool, name, &args);
+                        }
+                    }
+                    Err(e) => return e,
+                }
             }
             return problem(Problem::unsupported("未対応ツールです。"));
         };
@@ -276,8 +294,12 @@ impl Server {
         if name == "office_get_capabilities" {
             let mut v = read::capabilities();
             v["actor"] = json!({"id":self.actor.id,"kind":crate::actor::kind(&self.actor.id)});
-            if !self.plugins.installed.is_empty() {
-                v["plugins"] = json!(self.plugins.installed);
+            match self.plugins() {
+                Ok(plugins) if !plugins.installed.is_empty() => {
+                    v["plugins"] = json!(plugins.installed)
+                }
+                Err(e) => return e,
+                _ => {}
             }
             return v;
         }

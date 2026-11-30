@@ -1,7 +1,9 @@
-//! Workspace-local manifests select host implementations at startup.
+//! Workspace-local manifests, validated before publication.
 mod manifest;
+mod store;
 
 use crate::{
+    actor::{Actor, human_id},
     registry,
     server::{problem, success},
 };
@@ -20,10 +22,17 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 
-enum Builtin {
+pub use store::{manage, published};
+pub const REGISTER: &str = "office/plugins/register";
+pub const UNREGISTER: &str = "office/plugins/unregister";
+
+#[derive(PartialEq)]
+enum Implementation {
     DocumentBlockCount,
+    DefinitionOnly,
 }
 
 pub struct InstalledTool {
@@ -31,10 +40,14 @@ pub struct InstalledTool {
     pub plugin_id: String,
     input_validator: Validator,
     output_validator: Validator,
-    builtin: Builtin,
+    implementation: Implementation,
 }
 
 impl InstalledTool {
+    pub fn definition_only(&self) -> bool {
+        self.implementation == Implementation::DefinitionOnly
+    }
+
     pub fn validate_input(&self, args: &Value) -> Result<(), Value> {
         self.input_validator.validate(args).map_err(|e| {
             problem(Problem::invalid(
@@ -53,8 +66,11 @@ impl InstalledTool {
     }
 
     pub fn run(&self, snapshot: &Snapshot) -> Result<Value, Value> {
-        let fields = match self.builtin {
-            Builtin::DocumentBlockCount => {
+        let fields = match self.implementation {
+            Implementation::DefinitionOnly => {
+                return Err(problem(Problem::unsupported("定義のみのツールです。")));
+            }
+            Implementation::DocumentBlockCount => {
                 let Document::Doc(doc) = &snapshot.document else {
                     return Err(problem(Problem::unsupported(
                         "この集計は .jmd 文書が対象です。",
@@ -76,6 +92,8 @@ pub struct PluginInfo {
     plugin_id: String,
     version: String,
     tools: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    definition_only: Vec<String>,
 }
 
 #[derive(Default)]
@@ -98,20 +116,33 @@ const MANIFEST_LIMIT: u64 = 256 * 1024;
 
 fn read_manifest(path: &Path) -> Result<Value, Rejection> {
     let read = || -> io::Result<Vec<u8>> {
-        if !path.symlink_metadata()?.is_file() {
-            return Err(io::Error::other(
-                "マニフェストは通常ファイルにしてください。",
-            ));
-        }
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
         #[cfg(unix)]
-        {
-            use rustix::fs::OFlags;
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
-        }
-        let file = options.open(path)?;
+        let file = {
+            use rustix::fs::{Mode, OFlags, open, openat};
+            let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+            let dir = open(
+                path.parent().unwrap(),
+                flags | OFlags::DIRECTORY,
+                Mode::empty(),
+            )?;
+            fs::File::from(openat(
+                dir,
+                path.file_name().unwrap(),
+                flags | OFlags::NONBLOCK,
+                Mode::empty(),
+            )?)
+        };
+        #[cfg(not(unix))]
+        let file = {
+            if !path.parent().unwrap().symlink_metadata()?.is_dir()
+                || !path.symlink_metadata()?.is_file()
+            {
+                return Err(io::Error::other(
+                    "通常のディレクトリとファイルを指定してください。",
+                ));
+            }
+            fs::File::open(path)?
+        };
         if !file.metadata()?.is_file() {
             return Err(io::Error::other(
                 "マニフェストは通常ファイルにしてください。",
@@ -156,66 +187,90 @@ fn manifest_paths(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+static CORE_NAMES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+    registry::catalog()["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+});
+
 impl Plugins {
-    pub fn load(root: &Path) -> Self {
-        let dir = root.join(".office-plugins");
-        let mut plugins = Self::default();
-        let paths = match manifest_paths(&dir) {
-            Ok(paths) if paths.is_empty() => return plugins,
-            Ok(paths) => paths,
-            Err(e) => {
-                log_rejection(&dir, None, Rejection::new("plugin_directory_error", e));
-                return plugins;
-            }
-        };
-        // Include planned core names in collision checks as well as public ones.
-        let core: BTreeSet<_> = registry::catalog()["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|tool| tool["name"].as_str().unwrap().to_owned())
-            .collect();
-        let mut groups = BTreeMap::<String, Vec<(PathBuf, Value)>>::new();
-        for path in paths {
-            match read_manifest(&path) {
-                Ok(raw) => match raw["plugin_id"].as_str() {
-                    Some(id) => groups.entry(id.to_owned()).or_default().push((path, raw)),
-                    None => log_rejection(
-                        &path,
-                        None,
-                        Rejection::new("invalid_plugin_id", "plugin_id が必要です。"),
+    fn add(&mut self, raw: Value, bundled: bool) -> Result<(), Rejection> {
+        let id = raw["plugin_id"].as_str().unwrap_or_default().to_owned();
+        let (version, tools) = manifest::compile(raw, &CORE_NAMES, bundled)?;
+        self.installed.push(PluginInfo {
+            plugin_id: id,
+            version,
+            definition_only: tools
+                .values()
+                .filter(|t| t.definition_only())
+                .map(|t| t.tool.name.to_string())
+                .collect(),
+            tools: tools.keys().cloned().collect(),
+        });
+        self.tools.extend(tools);
+        Ok(())
+    }
+}
+
+pub fn load_bundled(root: &Path, actor: &Actor) {
+    if !human_id(&actor.id) {
+        return;
+    }
+    let dir = root.join(".office-plugins");
+    let paths = match manifest_paths(&dir) {
+        Ok(paths) => paths,
+        Err(e) => {
+            log_rejection(&dir, None, Rejection::new("plugin_directory_error", e));
+            return;
+        }
+    };
+    let present = paths
+        .iter()
+        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    let mut accepted = Vec::new();
+    let mut groups = BTreeMap::<String, Vec<(PathBuf, Value)>>::new();
+    for path in paths {
+        match read_manifest(&path) {
+            Ok(raw) => match raw["plugin_id"].as_str() {
+                Some(id) => groups.entry(id.to_owned()).or_default().push((path, raw)),
+                None => log_rejection(
+                    &path,
+                    None,
+                    Rejection::new("invalid_plugin_id", "plugin_id が必要です。"),
+                ),
+            },
+            Err(e) => log_rejection(&path, None, e),
+        }
+    }
+    for (id, group) in groups {
+        let duplicate = group.len() > 1;
+        for (path, raw) in group {
+            if duplicate {
+                log_rejection(
+                    &path,
+                    Some(&id),
+                    Rejection::new(
+                        "duplicate_plugin",
+                        "plugin_id が別のマニフェストと重複しています。",
                     ),
-                },
-                Err(e) => log_rejection(&path, None, e),
+                );
+                continue;
+            }
+            match manifest::compile(raw.clone(), &CORE_NAMES, true) {
+                Ok(_) => accepted.push((path, id.clone(), raw)),
+                Err(e) => log_rejection(&path, Some(&id), e),
             }
         }
-        for (id, group) in groups {
-            let duplicate = group.len() > 1;
-            for (path, raw) in group {
-                if duplicate {
-                    log_rejection(
-                        &path,
-                        Some(&id),
-                        Rejection::new(
-                            "duplicate_plugin",
-                            "plugin_id が別のマニフェストと重複しています。",
-                        ),
-                    );
-                    continue;
-                }
-                match manifest::compile(raw, &core) {
-                    Ok((version, tools)) => {
-                        plugins.installed.push(PluginInfo {
-                            plugin_id: id.clone(),
-                            version,
-                            tools: tools.keys().cloned().collect(),
-                        });
-                        plugins.tools.extend(tools);
-                    }
-                    Err(e) => log_rejection(&path, Some(&id), e),
-                }
-            }
-        }
-        plugins
+    }
+    if let Err(err) = store::sync_bundled(root, actor, &present, accepted) {
+        log_rejection(
+            &dir,
+            None,
+            Rejection::new("registry_error", &err["error"]["message"]),
+        );
     }
 }
