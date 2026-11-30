@@ -1,9 +1,11 @@
 """Exercise row recovery over real stdio in a fresh, synthetic SQLite workspace."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from itertools import product
 from pathlib import Path
 import hashlib
 import json
+import math
 import sqlite3
 import sys
 import tempfile
@@ -474,21 +476,37 @@ def number_args(spelling, confirmation):
     return '{' + prefix + '"plugin_id":' + spelling + '}'
 
 
-def audit_number_spellings(h):
+def spaced_number_args(spelling, confirmation):
+    suffix = ',\t"confirmation_token" : ' + json.dumps(confirmation) if confirmation is not None else ''
+    return '{ "plugin_id" : ' + spelling + suffix + ' }'
+
+
+def check_spelling_counts(db, expected):
+    groups = set(db.execute(
+        "SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type, COUNT(*) "
+        "FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=? "
+        "AND json_extract(entry,'$.status') IN ('permission_denied','validation_failed') "
+        "GROUP BY spelling, id_type", (REMOVE,)
+    ))
+    assert groups == expected, groups
+
+
+def check_number_requests(h, cases, wire_formats=(number_args,)):
     target = audit_edge_target(h)
     token = target["confirmation_token"]
     before = saved(h)
     with closing(sqlite3.connect(h.root / DB)) as db:
-        for sent, stored in (("1e0", "1e+0"), ("0.10e1", "0.10e+1"), ("1.0", "1.0"),
-                             ("-0.0", "-0.0"), ("0.0", "0.0"), ("-1", "-1"), ("-1.0", "-1.0")):
+        for sent, stored in cases:
             value = json.loads(sent)
+            # Python floats can overflow even when the original token is a valid JSON number.
+            normalized = json.dumps(value, allow_nan=False) if math.isfinite(value) else None
             for actor in (AGENT, SERVICE, OWNER):
                 c = h.session(actor)
                 code = "validation_failed" if actor == OWNER else "permission_denied"
                 details = {"reason": "invalid_arguments"} if actor == OWNER else {}
-                for confirmation in (None, token):
+                for confirmation, encode in product((None, token), wire_formats):
                     last_seq, = db.execute("SELECT MAX(seq) FROM audit").fetchone()
-                    reply = c.request_json(REMOVE, number_args(sent, confirmation))
+                    reply = c.request_json(REMOVE, encode(sent, confirmation))
                     assert reply["ok"] is False and reply["error"]["code"] == code, reply
                     assert reply["error"]["details"] == details, reply
                     raw = check_rejected_audit(db, last_seq, actor, code, token, number_args(stored, confirmation),
@@ -496,15 +514,40 @@ def audit_number_spellings(h):
                     # The JSON decoder passes the original numeric token to these hooks.
                     entry = json.loads(raw, parse_float=str, parse_int=str)
                     assert entry["plugin_id"] == stored, (sent, entry["plugin_id"])
-                    if stored != json.dumps(value):
-                        normalized = number_args(json.dumps(value), confirmation)
-                        assert entry["arguments"]["sha256"] != hashlib.sha256(normalized.encode()).hexdigest(), sent
+                    if normalized is not None and stored != normalized:
+                        other_args = number_args(normalized, confirmation)
+                        assert entry["arguments"]["sha256"] != hashlib.sha256(other_args.encode()).hexdigest(), sent
                     assert saved(h) == before
 
         assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
-        check_id_counts(db, "= -1", {("integer", -1, 6), ("real", -1.0, 6)}, {-1: 6})
         hits, = db.execute("SELECT COUNT(*) FROM audit WHERE instr(entry,?)>0", (token,)).fetchone()
         assert hits == 0, hits
+
+
+def audit_number_spellings(h):
+    check_number_requests(h, (("1e0", "1e+0"), ("0.10e1", "0.10e+1"), ("1.0", "1.0"),
+                              ("-0.0", "-0.0"), ("0.0", "0.0"), ("-1", "-1"), ("-1.0", "-1.0")))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_id_counts(db, "= -1", {("integer", -1, 6), ("real", -1.0, 6)}, {-1: 6})
+        check_spelling_counts(db, {("1e+0", "real", 6), ("0.10e+1", "real", 6), ("1.0", "real", 6),
+                                   ("-0.0", "real", 6), ("0.0", "real", 6),
+                                   ("-1", "integer", 6), ("-1.0", "real", 6)})
+
+
+def audit_serialized_numbers(h):
+    check_number_requests(h, (("1E0", "1e+0"), ("1e0", "1e+0"), ("1.0", "1.0"), ("-0", "-0"),
+                              ("-0.0", "-0.0"), ("0.0", "0.0"), ("1e400", "1e+400")),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_spelling_counts(db, {("1e+0", "real", 24), ("1.0", "real", 12), ("-0", "integer", 12),
+                                   ("-0.0", "real", 12), ("0.0", "real", 12), ("1e+400", "real", 12)})
+        check_id_counts(db, "IN (1,0)", {("integer", 0, 12), ("real", 0.0, 24), ("real", 1.0, 36)}, {0: 12})
+        values = set(db.execute(
+            "SELECT entry -> '$.plugin_id', json_extract(entry,'$.plugin_id') FROM audit "
+            "WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=? "
+            "AND (entry -> '$.plugin_id') IN ('-0','1e+400')", (REMOVE,)
+        ))
+        assert values == {("-0", 0), ("1e+400", math.inf)}, values
 
 
 def audit_combined_selectors(h):

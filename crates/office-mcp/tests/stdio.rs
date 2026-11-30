@@ -419,6 +419,11 @@ fn plugin_row_audit_preserves_number_spellings_and_hashes_and_counts_negative_id
 }
 
 #[test]
+fn plugin_row_audit_groups_serialized_exponents_and_distinguishes_negative_zero() {
+    scenario("rows/audit_serialized_numbers");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }
