@@ -59,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, ValidationError) as exc:
             self.reply(400, {"error": str(exc)})
         except CoreError as exc:
-            self.reply(409, {"error": exc.reply["error"]})
+            self.reply(409, exc.reply)
         except (ConnectionError, RuntimeError) as exc:
             self.reply(503, {"error": str(exc)})
 

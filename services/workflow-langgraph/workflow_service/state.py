@@ -1,4 +1,4 @@
-"""Version 1 of the approval and finalize JSON state (WORKFLOW_SPEC §§2–7)."""
+"""Version 1 of the approval, finalize and composite JSON state (WORKFLOW_SPEC §§2–7)."""
 
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -18,6 +18,7 @@ VERSION = "1"
 SERVICE = "service:workflow"
 TERMINAL = {"completed", "rejected", "cancelled", "expired", "failed"}
 ACTIONS = {"approve": "approved", "reject": "rejected", "request_changes": "changes_requested"}
+COMPOSITE = "approval_to_signing"
 RESERVED = {"validate", "verify_hash", "pdf_finalize", "notify"}
 
 
@@ -46,8 +47,8 @@ def ulid():
     return "".join(alphabet[(value >> shift) & 31] for shift in range(125, -1, -5))
 
 
-def new_state(meta, initiator, graph_id, steps, overall_deadline, rule_set):
-    if graph_id not in {"approval", "finalize"} or rule_set not in (None, "invoice-jp"):
+def new_state(meta, initiator, graph_id, steps, overall_deadline, rule_set, signing=None):
+    if graph_id not in {"approval", "finalize", COMPOSITE} or rule_set not in (None, "invoice-jp"):
         raise ValueError("Unsupported graph or form rule")
     if graph_id == "approval" and rule_set:
         raise ValueError("Form rules apply to finalize workflows")
@@ -55,7 +56,7 @@ def new_state(meta, initiator, graph_id, steps, overall_deadline, rule_set):
         raise ValueError("Specify 1–100 approval steps")
     deadline(overall_deadline)
     review = []
-    ids = RESERVED.copy()
+    ids = RESERVED | ({"signing", "signing_request", "signing_sign"} if graph_id == COMPOSITE else set())
     for i, spec in enumerate(steps, 1):
         if not isinstance(spec, dict) or spec.keys() - {
             "step_id", "title", "kind", "assignees", "mode", "quorum", "deadline"
@@ -82,12 +83,14 @@ def new_state(meta, initiator, graph_id, steps, overall_deadline, rule_set):
         review.append({"step_id": step_id, "title": spec.get("title", step_id), "kind": "approval",
                        "mode": mode, "quorum": quorum, "assignees": people.copy(),
                        "deadline": spec.get("deadline"), "status": "pending", "decisions": []})
-    if graph_id == "finalize":
+    if graph_id in ("finalize", COMPOSITE):
         def auto(step_id, title, kind):
             return {"step_id": step_id, "title": title, "kind": kind, "status": "pending"}
         review = [auto("validate", "文書の検証", "check"), *review,
                   auto("verify_hash", "承認版の照合", "check"),
                   auto("pdf_finalize", "PDF の確定", "action"), auto("notify", "確定記録", "notify")]
+        if graph_id == COMPOSITE:
+            review.append(auto("signing", "L1 署名", "action"))
     at = now()
     state = {"workflow_id": ulid(), "graph_id": graph_id, "graph_version": VERSION,
              "document_id": meta["document_id"], "base_revision": meta["revision"],
@@ -97,6 +100,9 @@ def new_state(meta, initiator, graph_id, steps, overall_deadline, rule_set):
              "payload": {"revision": meta["revision"], "content_hash": meta["content_hash"],
                          "round": 1, "rule_set": rule_set, "last_approver": None,
                          "core_workflow_id": None}}
+    if graph_id == COMPOSITE:
+        state.update(current_stage="approval", result={})
+        state["payload"]["signing_plan"] = signing
     SCHEMA.validate(state)
     return state
 
@@ -119,6 +125,7 @@ class Turn:
         self.s["updated_at"] = at
         self.events.append({
             "workflow_id": self.s["workflow_id"], "seq": self.seq + len(self.events) + 1,
+            **({"stage": self.s["current_stage"]} if "current_stage" in self.s else {}),
             "at": at, "type": kind, "summary": summary, "actor": actor, "executor": SERVICE,
             "step_id": self.step["step_id"], "status": self.s["status"], "round": self.p["round"],
             "document_revision": self.p["revision"], "content_hash": self.p["content_hash"], **details,
@@ -160,27 +167,45 @@ class Turn:
         return (self.s["document_id"], self.p["revision"], self.p["content_hash"]) == (
             meta["document_id"], meta["revision"], meta["content_hash"])
 
-    def finish(self, status, outcome, actor=SERVICE, **details):
+    def stopped(self, code, actor, reason):
+        if self.s["graph_id"] == COMPOSITE:
+            self.s["stopped"] = {"stage": self.s["current_stage"], "code": code, "actor": actor, "reason": reason}
+
+    def finish(self, status, outcome, actor=SERVICE, *, stopped=None, **details):
         if self.step["status"] in {"active", "waiting"}:
             self.step["status"] = "failed" if status in {"rejected", "failed"} else "skipped"
         for step in self.s["steps"]:
             if step["status"] == "pending":
                 step["status"] = "skipped"
-        self.s.update(status=status, pending=None, result={"outcome": outcome, **details})
-        self.event(status, outcome, actor, **details)
+        result = {"outcome": outcome, **details}
+        if self.s["graph_id"] == COMPOSITE:
+            if stopped:
+                self.s.update(current_stage=stopped["stage"], stopped=stopped)
+            elif status != "completed":
+                self.stopped(details.get("code", outcome), actor, details.get("reason") or self.s["error"] or outcome)
+            result = {**self.s["result"], **result}
+        self.s.update(status=status, pending=None, result=result)
+        self.event(status, outcome, actor, **details, **({"stopped": self.s["stopped"]} if self.s.get("stopped") else {}))
 
     def fail(self, code, message):
         self.s["error"] = {"code": code, "message": message, "retryable": False}
         self.finish("failed", "failed", code=code)
 
-    def new_round(self, meta, diff):
+    def new_round(self, meta, diff, *, resubmitted=False):
+        if self.s["graph_id"] == COMPOSITE:
+            if resubmitted:
+                self.s.pop("stopped", None)
+            else:
+                self.stopped("revision_conflict", SERVICE,
+                             {"revision": meta["revision"], "content_hash": meta["content_hash"]})
+            self.s.update(current_stage="approval", result={})
         self.p.update(revision=meta["revision"], content_hash=meta["content_hash"],
                       round=self.p["round"] + 1, last_approver=None, core_workflow_id=None,
                       diff_summary=diff)
         self.s.update(approved_hash=None, current_step=0, pending=None, status="running", error=None)
         for step in self.s["steps"]:
             step["status"] = "pending"
-            if step["kind"] == "action":
+            if step["step_id"].split(".")[0] == "pdf_finalize":
                 # Different approved rounds are different MCP requests. A
                 # transport replay within a round must retain exactly one key.
                 step["step_id"] = f'pdf_finalize.r{self.p["round"]}'

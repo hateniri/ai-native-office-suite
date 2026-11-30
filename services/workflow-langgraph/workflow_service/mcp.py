@@ -13,6 +13,11 @@ def content_hash(canonical_bytes: bytes) -> str:
 
 
 class CoreError(Exception):
+    @classmethod
+    def error(cls, code, message, **details):
+        return cls({"ok": False, "error": {"code": code, "message": message, "details": details,
+                                            "retryable": False}})
+
     def __init__(self, reply):
         self.reply = reply
         self.code = reply["error"]["code"]

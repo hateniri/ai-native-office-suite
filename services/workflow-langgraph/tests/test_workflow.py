@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone
 import json
 import os
@@ -90,7 +91,7 @@ class WorkflowTests(Case):
         self.assertEqual(event["confirmed_by"], B)
         self.assertEqual(event["idempotency_key"], wf + ":pdf_finalize")
         self.assertEqual(event["core_action_key"], child["workflow_id"] + ":pdf_finalize")
-        with sqlite3.connect(self.root / ".office-state.sqlite3") as db:
+        with closing(sqlite3.connect(self.root / ".office-state.sqlite3")) as db:
             audit = [json.loads(r[0]) for r in db.execute("SELECT entry FROM audit")]
         action, = [e for e in audit if e["tool"] == "pdf_finalize" and e["status"] == "pdf_finalize"]
         self.assertEqual((action["actor"]["id"], action["confirmed_by"]), ("service:workflow", B))
@@ -245,7 +246,7 @@ class WorkflowTests(Case):
             self.svc.audit.execute("INSERT OR REPLACE INTO events SELECT * FROM events WHERE seq=1")
         self.svc.close()
         (self.directory / "checkpoints.sqlite3").unlink()
-        with sqlite3.connect(self.directory / "audit.sqlite3") as db:
+        with closing(sqlite3.connect(self.directory / "audit.sqlite3")) as db:
             self.assertEqual([json.loads(r[0]) for r in db.execute("SELECT entry FROM events ORDER BY seq")], events)
 
     def test_resume_detects_inconsistent_checkpoint(self):

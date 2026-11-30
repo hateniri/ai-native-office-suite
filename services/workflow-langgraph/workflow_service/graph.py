@@ -8,7 +8,8 @@ from langgraph.runtime import Runtime
 from langgraph.types import Overwrite, Send, interrupt
 
 from .mcp import CoreError, Office
-from .state import ACTIONS, SERVICE, TERMINAL, Turn, deadline, now
+from .signing import await_signing, child_status, sync_signing
+from .state import ACTIONS, COMPOSITE, SERVICE, TERMINAL, Turn, deadline, now
 
 
 class Frame(TypedDict):
@@ -23,6 +24,8 @@ class Context:
     caller: Office
     control: str | None = None
     as_of: datetime | None = None
+    request: dict | None = None
+    reason: str | None = None
 
 
 def close_then(t, outcome, **details):
@@ -40,10 +43,15 @@ def stop_if_due(t, ctx, signal=None):
         status, actor = "cancelled", ctx.caller.actor
     else:
         return False
+    details = {}
+    if status == "cancelled" and ctx.request:
+        t.event("cancel_requested", status, actor, request=ctx.request)
+    if status == "cancelled" and ctx.reason:
+        details["reason"] = ctx.reason
     if t.p["core_workflow_id"]:
-        close_then(t, status, actor=actor)
+        close_then(t, status, actor=actor, **details)
     else:
-        t.finish(status, status, actor)
+        t.finish(status, status, actor, **details)
     return True
 
 
@@ -96,6 +104,7 @@ def reviewer(branch):
 
 def record_vote(t, answer):
     actor, decision = answer["actor"], answer["decision"]
+    t.s.pop("stopped", None)
     vote = {"actor": actor, "decision": ACTIONS[decision], "comment": answer["comment"],
             "at": now(), "content_hash": t.p["content_hash"], "round": t.p["round"]}
     t.step["decisions"].append(vote)
@@ -104,6 +113,7 @@ def record_vote(t, answer):
         t.finish("rejected", "rejected", actor, reason=answer["comment"])
         return
     if decision == "request_changes":
+        t.stopped("changes_requested", actor, answer["comment"])
         t.wait(changes=True)
         return
     people = t.step["assignees"]
@@ -121,6 +131,9 @@ def record_vote(t, answer):
         t.wait()
         return
     t.s["approved_hash"] = t.p["content_hash"]
+    if t.s["graph_id"] == COMPOSITE:
+        t.s["current_stage"] = "finalize"
+        t.s["result"]["approved_hash"] = t.s["approved_hash"]
     t.p["last_approver"] = actor
     t.event("approved", "提示版の承認が成立", actor)
     if t.s["graph_id"] == "approval":
@@ -139,11 +152,12 @@ def aggregate(frame: Frame, runtime: Runtime[Context]):
             t.event("reminder", "手順の期限を超過", assignees=t.s["pending"]["assignees"])
         return {**t.output(), "responses": Overwrite([])}
     t.s.update(status="running", pending=None)
-    t.event("resumed", decision, answer["actor"])
+    receipt = {"request": answer["request"]} if answer.get("request") else {}
+    t.event("resumed", decision, answer["actor"], **receipt)
     if not stop_if_due(t, ctx, decision):
         meta = source(t, ctx)
         if meta and decision == "resubmit":
-            t.new_round(meta, "修正後に再提出")
+            t.new_round(meta, "修正後に再提出", resubmitted=True)
             enter_review(t, ctx, "修正後に再提出")
         elif meta:
             accepted = t.matches(meta) and answer["content_hash_seen"] == meta["content_hash"]
@@ -192,10 +206,12 @@ def open_core(frame: Frame, runtime: Runtime[Context]):
     t, ctx = Turn(frame), runtime.context
     params = {"steps": [{"step_id": "publish", "assignees": [t.p["last_approver"]]}],
               "deadline": t.s["deadline"]}
+    if t.s["graph_id"] == COMPOSITE:
+        params["signing"] = t.p["signing_plan"]
     if t.p["rule_set"]:
         params["rule_set"] = t.p["rule_set"]
     try:
-        child = ctx.owner.call("workflow_start", workflow="finalize", document_id=t.s["document_id"],
+        child = ctx.owner.call("workflow_start", workflow=t.s["graph_id"], document_id=t.s["document_id"],
                                base_revision=t.p["revision"], params=params,
                                idempotency_key=f'{t.s["workflow_id"]}:prepare:{t.p["round"]}')
     except CoreError as exc:
@@ -215,13 +231,18 @@ def open_core(frame: Frame, runtime: Runtime[Context]):
 
 
 def cancel_child(t, ctx, revision):
-    args = {"workflow_id": t.p["core_workflow_id"], "base_revision": revision}
+    args = {"workflow_id": t.p["core_workflow_id"], "base_revision": revision,
+            "idempotency_key": f'{t.s["workflow_id"]}:close:{t.p["round"]}'}
     try:
-        ctx.owner.call("workflow_cancel", **args)
+        return ctx.owner.call("workflow_cancel", **args)
     except CoreError as exc:
         if exc.code != "confirmation_required":
             raise
-        ctx.owner.call("workflow_cancel", **args, confirmation_token=exc.reply["confirmation_token"])
+        if t.s["graph_id"] == COMPOSITE and exc.reply["error"]["details"].get("signing_id"):
+            # The signed target won the race with an earlier review cancellation.
+            # The initiator must see a fresh preview of the actual signer progress.
+            return None
+        return ctx.owner.call("workflow_cancel", **args, confirmation_token=exc.reply["confirmation_token"])
 
 
 def close_core(frame: Frame, runtime: Runtime[Context]):
@@ -229,8 +250,8 @@ def close_core(frame: Frame, runtime: Runtime[Context]):
     intent = t.p.pop("close_child")
     child_id = t.p["core_workflow_id"]
     child = ctx.owner.call("workflow_get_status", workflow_id=child_id)
-    if child["status"] in TERMINAL - {"cancelled"}:
-        core_terminal(t, child)
+    if child["status"] in TERMINAL - {"cancelled"} or (child.get("result") or {}).get("signing_id"):
+        take_receipt(t, child)
         return t.output()
     if child["status"] != "cancelled":
         try:
@@ -239,7 +260,13 @@ def close_core(frame: Frame, runtime: Runtime[Context]):
             if exc.code not in ("not_found", "validation_failed"):
                 raise
             revision = child["revision"]
-        cancel_child(t, ctx, revision)
+        child = cancel_child(t, ctx, revision)
+        if child is None:
+            if not take_receipt(t, child_status(t.s, ctx.owner)):
+                raise RuntimeError("The product signing preview has no matching envelope")
+            return t.output()
+    if t.s["graph_id"] == COMPOSITE and (child.get("result") or {}).get("finalized_id"):
+        finalized(t, child)
     t.event("core_workflow_cancelled", "確定依頼を取り消し", core_workflow_id=child_id)
     t.p["core_workflow_id"] = None
     outcome = intent["outcome"]
@@ -251,50 +278,85 @@ def close_core(frame: Frame, runtime: Runtime[Context]):
     elif outcome == "failed":
         t.fail(intent["code"], intent["message"])
     else:
-        t.finish(outcome, outcome, intent["actor"])
+        t.finish(outcome, outcome, intent["actor"], **({"reason": intent["reason"]} if intent.get("reason") else {}))
     return t.output()
 
 
-def finalized(t, child):
+def record_pdf(t, child):
     result = child["result"]
-    if not t.matches(result) or result["content_hash"] != t.s["approved_hash"]:
+    if (child["workflow_id"] != t.p["core_workflow_id"] or not t.matches(result)
+            or result["content_hash"] != t.s["approved_hash"]):
         raise RuntimeError("Core finalized receipt disagrees with the approved checkpoint")
+    if t.s["graph_id"] == COMPOSITE:
+        receipt = t.s["result"]
+        if "finalized_id" in receipt:
+            if (receipt["finalized_id"], receipt["pdf_hash"]) != (result["finalized_id"], result["pdf_hash"]):
+                raise RuntimeError("Finalized PDF changed during recovery")
+            return
+        receipt.update({k: result[k] for k in ("finalized_id", "pdf_hash", "document_id", "revision",
+                                               "content_hash", "finalized_at", "path", "pages")})
+        receipt["outcome"] = "finalized"
     t.event("core_receipt_verified", "製品の確定版と承認版が一致", matched=True,
             current_hash=result["content_hash"], current_revision=result["revision"])
     t.event("pdf_finalize", "確定 PDF を受領", confirmed_by=t.p["last_approver"],
             core_workflow_id=child["workflow_id"], finalized_id=result["finalized_id"],
             idempotency_key=t.s["workflow_id"] + ":" + t.step["step_id"],
             core_action_key=child["workflow_id"] + ":pdf_finalize", pdf_hash=result["pdf_hash"])
+
+
+def finalized(t, child):
+    record_pdf(t, child)
     t.complete_step()
     t.start_step()
     t.event("notify", "確定結果を記録", recipient=t.s["initiator"])
     t.complete_step()
-    t.finish("completed", **result)
+    if t.s["graph_id"] != COMPOSITE:
+        t.finish("completed", **child["result"])
 
 
-def core_terminal(t, child):
+def take_receipt(t, child):
+    """Reconcile a core commit before consulting the mutable original."""
+    result = child.get("result") or {}
+    if t.s["graph_id"] == COMPOSITE and result.get("finalized_id"):
+        if result.get("signing_id"):
+            t.s["error"] = None
+            t.s.pop("stopped", None)
+            finalized(t, child)
+            return True
+        if child["status"] in TERMINAL:
+            finalized(t, child)
+        else:
+            record_pdf(t, child)
+    if child["status"] not in TERMINAL:
+        return False
     if child["status"] == "completed":
         finalized(t, child)
     else:
         t.s["error"] = child["error"]
-        t.finish(child["status"], child["result"]["outcome"], core_workflow_id=child["workflow_id"])
+        stopped = child.get("stopped", {})
+        if stopped.get("stage") == "approval" and t.s.get("current_stage") == "finalize":
+            # The product's single publish approver belongs to the service's
+            # finalization stage. Its local approval stage is already complete.
+            stopped = {**stopped, "stage": "finalize"}
+        t.finish(child["status"], result.get("outcome", child["status"]),
+                 stopped.get("actor", SERVICE), stopped=stopped, core_workflow_id=child["workflow_id"])
+    return True
 
 
 def publish_error(t, ctx, exc):
     child_id = t.p["core_workflow_id"]
     t.event("action_error", exc.code, core_workflow_id=child_id)
-    child = ctx.owner.call("workflow_get_status", workflow_id=child_id)
-    if child["status"] in TERMINAL:
-        core_terminal(t, child)
-    elif exc.code == "revision_conflict":
+    child = child_status(t.s, ctx.owner)
+    if take_receipt(t, child):
+        return
+    if exc.code == "revision_conflict" and not (t.s["result"] or {}).get("finalized_id"):
         current = source(t, ctx)
         if current:
             verify(t, current)
             close_then(t, "review")
     else:
-        # An uncertain/failed publication keeps the same child and action key.
-        # Recovery reads its receipt before making any further action request.
         t.s["error"] = {**exc.reply["error"], "retryable": True}
+        t.stopped(exc.code, SERVICE, t.s["error"])
 
 
 def await_retry(frame: Frame):
@@ -306,28 +368,29 @@ def publish(frame: Frame, runtime: Runtime[Context]):
     t, ctx = Turn(frame), runtime.context
     t.s["error"] = None
     child_id = t.p["core_workflow_id"]
-    child = ctx.owner.call("workflow_get_status", workflow_id=child_id)
-    # The core may have committed before the sidecar crashed. Its immutable
-    # receipt takes precedence even if the source changed or expired since.
-    if child["status"] in TERMINAL:
-        core_terminal(t, child)
+    child = child_status(t.s, ctx.owner)
+    if take_receipt(t, child) or stop_if_due(t, ctx):
         return t.output()
-    meta = source(t, ctx)
-    if meta is None or stop_if_due(t, ctx):
-        return t.output()
-    if not verify(t, meta):
-        close_then(t, "review")
-        return t.output()
+    if not (t.s["result"] or {}).get("finalized_id"):
+        meta = source(t, ctx)
+        if meta is None:
+            return t.output()
+        if not verify(t, meta):
+            close_then(t, "review")
+            return t.output()
+    # If the PDF is already committed, replay the original vote. The product
+    # rechecks the source before creating the envelope under its writer lock.
     if ctx.caller.actor != t.p["last_approver"]:
         raise PermissionError("The final reviewer must authenticate to resume publication")
     try:
         receipt = ctx.caller.call("workflow_approve", workflow_id=child_id, step_id="publish",
-                                  base_revision=meta["revision"], content_hash_seen=meta["content_hash"],
+                                  base_revision=t.p["revision"], content_hash_seen=t.s["approved_hash"],
                                   idempotency_key=t.s["workflow_id"] + ":" + t.step["step_id"])
     except CoreError as exc:
         publish_error(t, ctx, exc)
     else:
-        finalized(t, receipt)
+        if not take_receipt(t, receipt):
+            raise RuntimeError("Core publication returned without an action receipt")
     return t.output()
 
 
@@ -336,12 +399,16 @@ def dispatch(frame: Frame):
     if s["status"] in TERMINAL:
         return END
     if s["status"] == "waiting":
+        if s["pending"]["kind"] == "signing":
+            return "await_signing"
         return [Send("reviewer", {"assignee": actor, "pending": s["pending"]})
                 for actor in s["pending"]["assignees"]]
     if s["payload"].get("close_child"):
         return "close_core"
     if s["error"] and s["error"]["retryable"]:
         return "await_retry"
+    if s["graph_id"] == COMPOSITE and s["steps"][s["current_step"]]["step_id"] == "signing":
+        return "sync_signing"
     if s["steps"][s["current_step"]]["step_id"] == "verify_hash":
         return "verify_approval"
     return "publish" if s["payload"]["core_workflow_id"] else "open_core"
@@ -349,9 +416,11 @@ def dispatch(frame: Frame):
 
 def compile_graph(saver):
     graph = StateGraph(Frame, context_schema=Context)
-    for node in (begin, aggregate, verify_approval, open_core, publish, close_core):
+    for node in (begin, aggregate, verify_approval, open_core, publish, close_core, sync_signing):
         graph.add_node(node)
         graph.add_conditional_edges(node.__name__, dispatch)
+    graph.add_node(await_signing)
+    graph.add_edge("await_signing", "sync_signing")
     graph.add_node(reviewer)
     graph.add_node(await_retry)
     graph.add_edge("await_retry", "publish")
