@@ -4,14 +4,23 @@
 
 ## 保存IDの扱い
 
-| 対象行の SQLite 保存値 | 人間に表示する隔離診断 | 解除成功応答の `plugin_id` | 監査の `plugin_id` |
+`office/plugins/unregister` は対象として文字列の `plugin_id` または `row_ref` の一方を受け取る。下表の `null` は JSON のキーと値があり、「省略」はキー自体がないことを示す。入口拒否の記録はプレビューと確認トークン付きの要求に共通する。
+
+| 主体・対象指定 | 応答 | 監査の `plugin_id` | 監査の `row_ref` |
 |---|---|---|---|
-| `id` は UTF-8 の TEXT、世代列または取り込み元列が読めない | 保存された `plugin_id`、問題の列、`row_ref` | 保存された文字列 | プレビュー・確定とも同じ文字列 |
-| `id` が BLOB、非UTF-8の TEXT、または NULL | 問題の列 `id` と `row_ref` を表示し、`plugin_id` は省略 | 明示的な JSON の `null` | プレビュー・確定とも明示的な JSON の `null` |
+| 人間、`row_ref` で照合。IDは UTF-8 の TEXT、世代列や取り込み元列が読めない | 隔離診断に保存ID・問題の列・参照、解除成功応答にも保存ID | プレビュー・確定とも保存ID | 照合した参照 |
+| 人間、`row_ref` で照合。ID自体が BLOB、非UTF-8の TEXT、または NULL | 隔離診断は `plugin_id` を省略し、問題の列と参照を表示。解除成功応答のIDは `null` | プレビュー・確定とも `null` | 照合した参照 |
+| 人間、行は照合できたが `row_ref` の確認トークンが別の人間のもの | `confirmation_mismatch` | 読めた保存ID、読めなければ `null` | 照合した参照 |
+| 人間、形式は正しいが解除済みの `row_ref` | プレビューは `not_found`、確定は `confirmation_mismatch` | `null` | 引数の参照 |
+| 人間、`plugin_id` で登録行を照合 | 確認待ち、次いで解除成功 | 保存ID | 保存列の診断に参照があればその値、通常の登録行では省略 |
+| 人間、未登録の `plugin_id` | `not_found` | 引数のID | 省略 |
+| エージェント・サービス、`plugin_id` で入口拒否 | `permission_denied` | **引数のID**（未登録の値でも同じ） | **省略** |
+| エージェント・サービス、形式の正しい `row_ref` で入口拒否 | `permission_denied` | `null` | 引数の参照 |
+| 形式不正の `row_ref` だけを対象に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | **`null`** | **省略** |
 
-この表は、人間による要求で対象行を照合できた場合に適用する。エージェントやサービスが有効な `row_ref` で解除を試みると、主体の権限を入口で判定し、行を読む前に `permission_denied` を返す。この場合、保存IDが読める行でも監査の `plugin_id` は `null` で、対象を示すのは要求の `row_ref` だけである。通常はIDで監査を検索する運用でも、この拒否試行は `row_ref` で検索する。
+エージェント・サービスの要求は行を読む前に拒否する。ID指定の拒否をIDで検索するとき、その値は要求者が指定した綴りであり、行の存在は確認されていない。有効な `row_ref` 指定の拒否は、保存IDが読める行でも参照で検索する。不正な参照で両方の識別子が使えないときは、主体・操作・時刻・結果で監査を絞り込める。[第26バッチの実測](PLUGIN_AUDIT_PATHS_AND_SPEED.md)
 
-`office/plugins/unregister` は、書き込みトランザクション内で `row_ref` が指す行の行番号と内容を照合する。そこで得た隔離診断を保存IDの出所とした。マニフェストに別のIDが書かれていても、同じ綴りの公開行があっても、対象行の識別を保てる。成功応答は `ok=true`、`status="unregistered"`、`row_ref`、`plugin_id` を返す。監査には同じ `row_ref` を記録するため、IDが読めない行も参照に含まれる行番号で追跡できる。
+人間の `row_ref` 指定では、書き込みトランザクション内で行番号と内容を照合する。そこで得た隔離診断を保存IDの出所とした。マニフェストに別のIDが書かれていても、同じ綴りの公開行があっても、対象行の識別を保てる。この経路の成功応答は `ok=true`、`status="unregistered"`、`row_ref`、`plugin_id` を返す。同じ参照が監査にも残るため、IDが読めない行も参照に含まれる行番号で追跡できる。
 
 プレビューでは `quarantine` に表示した保存IDを監査にも使う。監査の `status` と `confirmed` はプレビューで `confirmation_required` と `false`、確定で `success` と `true` になる。確認トークンは操作・人間の主体・指定方法・行の参照に束縛される。確定時の対象行の `manifest` 更新、トークン消費、監査追記は同じトランザクションで行う。監査書き込みに失敗した試験では全行の保存値が元のままで、復旧後に同じトークンで解除できた。[実装](../crates/office-mcp/src/plugins/store.rs)・[実stdio試験](../crates/office-mcp/tests/plugin_row_stdio.py)
 

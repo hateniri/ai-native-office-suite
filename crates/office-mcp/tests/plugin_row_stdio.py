@@ -275,6 +275,55 @@ def audit_unreadable(h):
     assert view(c) == baseline
 
 
+def audit_denied_selectors(h):
+    owner = h.session(OWNER)
+    request(owner, REGISTER, stage(h, declaration("Keep")))
+    change(h, "INSERT INTO plugins(id,generation,manifest) VALUES('Gen-A',X'01','{}')")
+    q, = view(owner)[1]["plugins_quarantined"]
+    assert q["plugin_id"] == "Gen-A"
+    ref = q["row_ref"]
+    malformed = "1:not-a-fingerprint"
+    before = saved(h)
+    token = confirm_row(owner, q)
+    expected = [(OWNER, "confirmation_required", "Gen-A", ref)]
+    selectors = (
+        ({"plugin_id": "Gen-A"}, "Gen-A", None),
+        ({"plugin_id": "NeverRegistered"}, "NeverRegistered", None),
+        ({"row_ref": ref}, None, ref),
+        ({"row_ref": malformed}, None, None),
+    )
+    confirmations = ({}, {"confirmation_token": token["confirmation_token"]})
+    for actor in (AGENT, SERVICE):
+        c = h.session(actor)
+        for args, audited_id, audited_ref in selectors:
+            for confirmation in confirmations:
+                request(c, REMOVE, {**args, **confirmation}, "permission_denied")
+                expected.append((actor, "permission_denied", audited_id, audited_ref))
+    for confirmation in confirmations:
+        request(owner, REMOVE, {"row_ref": malformed, **confirmation}, "validation_failed", "invalid_arguments")
+        expected.append((OWNER, "validation_failed", None, None))
+    request(h.session(A), REMOVE, token, "confirmation_mismatch")
+    expected.append((A, "confirmation_mismatch", "Gen-A", ref))
+    assert saved(h) == before
+    assert request(owner, REMOVE, token)["plugin_id"] == "Gen-A"
+    expected.append((OWNER, "success", "Gen-A", ref))
+    request(owner, REMOVE, {"row_ref": ref}, "not_found")
+    request(owner, REMOVE, token, "confirmation_mismatch")
+    expected.extend([(OWNER, "not_found", None, ref), (OWNER, "confirmation_mismatch", None, ref)])
+
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        events = [json.loads(row[0]) for row in db.execute(
+            "SELECT entry FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=? ORDER BY seq",
+            (REMOVE,),
+        )]
+    assert len(events) == len(expected), events
+    for e, (actor, status, plugin_id, row_ref) in zip(events, expected):
+        assert (e["actor"]["id"], e["status"], e["plugin_id"]) == (actor, status, plugin_id), e
+        assert ("row_ref" in e) == (row_ref is not None) and e.get("row_ref") == row_ref, e
+        assert e["confirmed"] is (status == "success") and set(e["arguments"]) == {"sha256"}, e
+    assert malformed not in json.dumps(events) and token["confirmation_token"] not in json.dumps(events)
+
+
 def audit_empty(h):
     empty_workspace(h)  # Fresh registry bytes, discovery and all three document hashes.
     c = h.session(OWNER)

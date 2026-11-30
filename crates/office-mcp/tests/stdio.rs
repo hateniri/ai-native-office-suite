@@ -389,6 +389,11 @@ fn plugin_row_audit_keeps_unreadable_ids_null_and_tracks_each_reference() {
 }
 
 #[test]
+fn plugin_row_audit_records_denied_targets_by_argument_and_reference_format() {
+    scenario("rows/audit_denied_selectors");
+}
+
+#[test]
 fn plugin_row_audit_preserves_empty_discovery_and_fixture_hashes_after_restart() {
     scenario("rows/audit_empty");
 }

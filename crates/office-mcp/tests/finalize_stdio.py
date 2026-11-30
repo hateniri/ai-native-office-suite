@@ -387,7 +387,8 @@ def during_render(h):
         + sys.executable
         + "\nimport os, sys, time\nfrom pathlib import Path\n"
         + f"gate = Path({str(gate)!r})\nargs = {command!r} + sys.argv[1:]\n"
-        + "stamp = gate/'entering'\nstamp.write_text(str(time.time()))\nstamp.replace(gate/'entered')\n"
+        + "stamp = gate/'entering'\nstamp.write_text(f'{time.monotonic()} {time.time()}')\n"
+        + "stamp.replace(gate/'entered')\n"
         + "while not (gate/'release').exists(): time.sleep(0.02)\n"
         + "os.execv(args[0], args)\n"
     )
@@ -399,37 +400,43 @@ def during_render(h):
         h.session(A)
     finally:
         os.environ["PATH"] = original
-    entry_timeout = 60  # Liveness bound for the first conversion, which has no workflow deadline.
     entered = gate / "entered"
-    for condition in ("edit", "deadline"):
+
+    def run(phase, replacement, entry_timeout):
         meta = h.call(OWNER, "file_read_meta", {"path": PATH})
         args = request([{"assignees": [A]}], revision=meta["revision"])
         started = time.monotonic()
         entry_limit = started + entry_timeout
-        if condition == "deadline":
+        deadline = None
+        if replacement is None:
             # Even the last permitted converter entry precedes the workflow deadline.
             deadline = datetime.now(timezone.utc) + timedelta(seconds=entry_timeout + 1)
             args["params"]["deadline"] = deadline.isoformat()
-        wf = h.call(OWNER, "workflow_start", args)
-        assert wf["status"] == "waiting"
+
+        def approve():
+            wf = h.call(OWNER, "workflow_start", args)
+            assert wf["status"] == "waiting", wf["status"]
+            error = "revision_conflict" if deadline is None else "validation_failed"
+            return wf, h.vote(A, wf, error=error, idempotency_key=phase)
+
+        entry_error = f"{phase}: timed out waiting for converter entry ({entry_timeout:.3f}s)"
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
-            error = "revision_conflict" if condition == "edit" else "validation_failed"
-            result = pool.submit(h.vote, A, wf, error=error, idempotency_key=condition)
+            result = pool.submit(approve)
             try:
                 while not entered.exists():
                     if result.done():
-                        raise AssertionError(f"vote finished before converter entry: {result.result()}")
-                    assert time.monotonic() < entry_limit, "timed out waiting for converter entry"
+                        raise AssertionError(f"{phase}: vote finished before converter entry: {result.result()[1]}")
+                    if time.monotonic() >= entry_limit:
+                        stop_clients(h)
+                        raise AssertionError(entry_error)
                     time.sleep(0.025)
-                setup_seconds = time.monotonic() - started
-                if condition == "edit":
-                    # Budget the next start and final vote using this run's real converter setup.
-                    entry_timeout = max(15, 3 * setup_seconds)
-                    h.doc.write_bytes(
-                        h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode())
-                    )
+                entry_monotonic, entry_utc = map(float, entered.read_text().split())
+                setup_seconds = entry_monotonic - started
+                assert setup_seconds <= entry_timeout, entry_error
+                if deadline is None:
+                    h.doc.write_bytes(replacement)
                 else:
-                    entered_at = datetime.fromtimestamp(float(entered.read_text()), timezone.utc)
+                    entered_at = datetime.fromtimestamp(entry_utc, timezone.utc)
                     assert entered_at < deadline, (entered_at, deadline)
                     while (remaining := (deadline - datetime.now(timezone.utc)).total_seconds()) > 0:
                         time.sleep(remaining)
@@ -437,25 +444,36 @@ def during_render(h):
                     assert released_at >= deadline
             finally:
                 (gate / "release").touch()
-            reply = result.result(timeout=20)
+            try:
+                wf, reply = result.result(timeout=20)
+            except concurrent.futures.TimeoutError as exc:
+                stop_clients(h)
+                raise AssertionError(f"{phase}: timed out waiting for vote response after converter release (20s)") from exc
         assert not archive_rows(h) and not list(h.folder.glob("*.pdf"))
         state = h.status(wf)
         events = state["history"]
         assert not any(e["type"] == "pdf_finalize" for e in events)
-        if condition == "edit":
+        if deadline is None:
             assert state["status"] == "waiting" and state["pending"]["revision"] > wf["revision"]
             assert any(e["type"] == "verify_hash_conflict" for e in events)
-            print(f"edit: converter entry after {setup_seconds:.3f}s, revision_conflict, zero PDFs")
+            print(f"{phase}: converter entry after {setup_seconds:.3f}s, revision_conflict, zero PDFs")
         else:
             assert reply["error"]["details"] == {"workflow_id": wf["workflow_id"], "status": "expired"}
             assert state["status"] == "expired" and state["result"]["outcome"] == "expired"
             expired, = (e for e in events if e["type"] == "expired")
-            assert expired["actor"] == SERVICE and datetime.fromisoformat(expired["at"].replace("Z", "+00:00")) >= deadline
+            expired_at = datetime.fromisoformat(expired["at"].replace("Z", "+00:00"))
+            assert expired["actor"] == SERVICE and expired_at >= deadline
             print(f"deadline: setup {setup_seconds:.3f}s, budget {entry_timeout:.3f}s, "
                   f"entered {entered_at.isoformat()}, deadline {deadline.isoformat()}, "
                   f"released {released_at.isoformat()}, expired once, zero PDFs")
         for name in ("entered", "release"):
             (gate / name).unlink()
+        return setup_seconds
+
+    run("edit", h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode()), 60)
+    # Restoring the original is a second external edit and measures the warm path.
+    warm_entry = run("restore", h.raw, 60)
+    run("deadline", None, max(5, 4 * warm_entry))
 
 
 def structure(h):
