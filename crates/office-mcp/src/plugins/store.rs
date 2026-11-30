@@ -184,6 +184,7 @@ fn has_case_variant(db: &Connection, id: &str, source: Option<&str>) -> Result<b
 fn audit(db: &Connection, actor: &Actor, method: &str, args: &Value, result: &Value) -> Result<()> {
     let id = result
         .get("plugin_id")
+        .or(result["quarantine"].get("plugin_id"))
         .or(result["error"]["details"].get("plugin_id"))
         .or(args.get("plugin_id"));
     let mut entry = json!({"timestamp":now().to_rfc3339(),"actor":{"id":actor.id,"kind":kind(&actor.id)},
@@ -452,6 +453,9 @@ fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
         }
         return Ok(reply);
     };
+    if let Some(q) = removal.quarantine {
+        details["plugin_id"] = json!(q.plugin_id);
+    }
     if !snapshot::matches_confirmation(db, &removal.key, &removal.binding, &token, now)
         .map_err(store_error)?
     {

@@ -14,7 +14,7 @@
 
 同梱行の保存マニフェストだけが壊れていて、無変更の同梱ファイルが現行規則に適合する場合、次の人間の接続時にそのファイルから書き戻す。ファイルを削除すると従来どおり同梱行も削除されるため、人間の再接続後にもこの種の隔離が見えるのは、同梱ファイル自体が現行規則に合わなくなった場合に限られる。保存IDなどの列を読み取れない場合の扱いは第23バッチに記載した。[行単位の隔離](PLUGIN_ROW_ISOLATION.md)
 
-人間の `office_get_capabilities` 応答には、隔離中の行があるときだけ `plugins_quarantined` 配列が加わる。各項目に正確な保存ID、理由コード、メッセージを載せる。特定できたツール名は `tool`、大小違いで競合する公開IDは `conflicts_with` に載る。たとえば旧登録簿の `ReView` が公開中なら、同じIDと判定された `review` は次のように表示される。
+人間の `office_get_capabilities` 応答には、隔離中の行があるときだけ `plugins_quarantined` 配列が加わる。各項目に理由コードとメッセージを載せる。保存IDが UTF-8 の TEXT として読める場合は、その綴りを `plugin_id` に載せる。ID自体を読めない場合は `plugin_id` を省略し、`row_ref` で行を特定する。特定できたツール名は `tool`、大小違いで競合する公開IDは `conflicts_with` に載る。たとえば旧登録簿の `ReView` が公開中なら、同じIDと判定された `review` は次のように表示される。
 
 ```json
 {
@@ -25,7 +25,7 @@
 }
 ```
 
-人間はこの `plugin_id` を表示どおりに `office/plugins/unregister` に渡す。最初の応答の `ok=false` と `error.code="confirmation_required"` は確認待ちを示す。隔離中なら最上位の `quarantine` に同じ診断が入り、既に公開ツールがないため `diff.before` と `diff.after` はともに空配列になる。公開中の行を解除すると別の有効な旧定義が公開される場合は、`diff.becomes_public` にそのIDが入る。人間が差分を確認し、同じ主体・IDで `confirmation_token` を返すと解除される。プレビュー後に隔離行が公開に移った場合や次の公開対象が変わった場合は、再確認が必要になる。エージェント・サービスには公開分のみを提示し、解除権限は人間に限る。
+この例では、人間が表示どおりの `plugin_id` を `office/plugins/unregister` に渡す。IDを読めない行では `row_ref` を渡す。最初の応答の `ok=false` と `error.code="confirmation_required"` は確認待ちを示す。隔離中なら最上位の `quarantine` に同じ診断が入り、既に公開ツールがないため `diff.before` と `diff.after` はともに空配列になる。公開中の行を解除すると別の有効な旧定義が公開される場合は、`diff.becomes_public` にそのIDが入る。人間が差分を確認し、同じ主体で同じ `plugin_id` または `row_ref` と `confirmation_token` を渡すと解除される。プレビュー後に隔離行が公開に移った場合や次の公開対象が変わった場合は、再確認が必要になる。エージェント・サービスには公開分のみを提示し、解除権限は人間に限る。
 
 ## 実測
 

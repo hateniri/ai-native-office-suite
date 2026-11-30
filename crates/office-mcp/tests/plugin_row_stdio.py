@@ -74,7 +74,8 @@ def blob_id(h):
     request(c, REMOVE, token, "validation_failed")
     assert saved(h) == before
     change(h, "DROP TRIGGER fail_audit")
-    assert request(c, REMOVE, token) == {"ok": True, "row_ref": q["row_ref"], "status": "unregistered"}
+    assert request(c, REMOVE, token) == {"ok": True, "row_ref": q["row_ref"], "plugin_id": None,
+                                         "status": "unregistered"}
     after = saved(h)
     blob = next(n for n, values in before.items() if values[0] == b"blob")
     assert after == {**before, blob: (*before[blob][:-2], b"null", None)}
@@ -219,6 +220,72 @@ def empty_registry(h):
     assert view(c) == baseline and len(baseline[0]) == 34
     for name, digest in GOLDEN.items():
         assert c.call("file_read_meta", {"path": "team/" + name})["content_hash"] == "sha256:" + digest
+
+
+def check_audited_removal(h, c, diagnostic, expected_id):
+    ref = diagnostic["row_ref"]
+    rowid = int(ref.split(":")[0])
+    before = saved(h)
+    token = confirm_row(c, diagnostic)
+    assert saved(h) == before
+    result = request(c, REMOVE, token)
+    assert result == {"ok": True, "status": "unregistered", "row_ref": ref, "plugin_id": expected_id}, result
+    assert saved(h) == {**before, rowid: (*before[rowid][:-2], b"null", None)}
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        events = [json.loads(row[0]) for row in db.execute(
+            "SELECT entry FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.row_ref')=? ORDER BY seq",
+            (ref,),
+        )]
+    assert [(e["status"], e["confirmed"]) for e in events] == [("confirmation_required", False), ("success", True)]
+    assert all(e["plugin_id"] == expected_id and e["actor"]["id"] == OWNER and e["tool"] == REMOVE for e in events)
+    assert token["confirmation_token"] not in json.dumps(events)
+
+
+def audit_readable(h):
+    c = h.session(OWNER)
+    request(c, REGISTER, stage(h, declaration("Keep")))
+    baseline = view(c)
+    cases = {"Gen-A": ("generation", b"bad", None), "Src_9": ("source", "1", b"bad.json")}
+    for plugin_id, (_, generation, source) in cases.items():
+        change(h, "INSERT INTO plugins(id,generation,source,manifest) VALUES(?,?,?,?)",
+               (plugin_id, generation, source, json.dumps(declaration("Other"))))
+    tools, cap = view(c)
+    rows = cap.pop("plugins_quarantined")
+    assert (tools, cap) == baseline
+    assert {q["plugin_id"]: q["column"] for q in rows} == {key: case[0] for key, case in cases.items()}
+    for q in rows:
+        check_audited_removal(h, c, q, q["plugin_id"])
+    assert view(c) == baseline
+
+
+def audit_unreadable(h):
+    c = h.session(OWNER)
+    args = stage(h, declaration("Twin"))
+    request(c, REGISTER, args)
+    baseline = view(c)
+    change(h, "UPDATE plugins SET id=CAST(id AS BLOB) WHERE id='Twin'")
+    request(c, REGISTER, args)
+    change(h, "INSERT INTO plugins(id,generation,manifest) VALUES(CAST(X'ff' AS TEXT),'g','{}'),(NULL,'g','{}')")
+    tools, cap = view(c)
+    rows = cap.pop("plugins_quarantined")
+    assert (tools, cap) == baseline and len({q["row_ref"] for q in rows}) == len(rows) == 3
+    for q in rows:
+        assert q["column"] == "id" and "plugin_id" not in q
+        check_audited_removal(h, c, q, None)
+    assert view(c) == baseline
+
+
+def audit_empty(h):
+    empty_workspace(h)  # Fresh registry bytes, discovery and all three document hashes.
+    c = h.session(OWNER)
+    baseline = view(c)
+    change(h, "INSERT INTO plugins(id,generation,manifest) VALUES('AuditOnly',X'01','{}')")
+    q, = view(c)[1]["plugins_quarantined"]
+    check_audited_removal(h, c, q, "AuditOnly")
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as restarted:
+        assert view(restarted) == baseline and len(baseline[0]) == 34
+        for name, digest in GOLDEN.items():
+            assert restarted.call("file_read_meta", {"path": "team/" + name})["content_hash"] == "sha256:" + digest
 
 
 if __name__ == "__main__":

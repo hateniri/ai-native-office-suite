@@ -19,6 +19,8 @@ SQLite の保存型のまま行を読み、`id`・`generation` は UTF-8 の TEX
 
 `row_ref` は SQLite の行番号と、ID・登録世代・取り込み元・マニフェストの4列について保存型と値を含めて計算した SHA-256 を組み合わせる。クライアントは表示された文字列をそのまま使う。これにより、同じバイト列の TEXT と BLOB、内容が同じ複数の NULL 主キー行も区別できる。生のIDを文字列に変換する必要がなく、行番号が再利用された場合も元の参照を照合できる。
 
+SQLite では保存型が違うため、同じ綴りの TEXT 型IDと BLOB 型IDは別の行として共存できる。健全な TEXT 行は公開され、BLOB 行は公開対象から外れて `plugins_quarantined` に現れる。利用者には同じプラグインが公開と隔離の両方にあるように見える場合がある。隔離側の `row_ref` で解除すると、TEXT 行の公開は続く。
+
 ## 人間による解除
 
 1. 人間の接続で `office/plugins/unregister` を呼び、引数に隔離一覧の `row_ref` を1つ渡す。プレビューは `ok=false`、`error.code="confirmation_required"`。最上位の `quarantine` で列名と理由を確認する。隔離行には公開中のツールがないので、`diff.before` と `diff.after` は空配列になる。

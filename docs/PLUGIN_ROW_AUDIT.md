@@ -1,0 +1,71 @@
+# 第24バッチ　プラグイン隔離行の解除応答と監査記録
+
+指示書コミット `7b54e36` を起点に、第23バッチの独立判定で挙がった3件に対応した。人間が `row_ref` で隔離行を解除したとき、保存IDが読めれば、解除の成功応答と登録簿の監査に同じ綴りが残る。これにより、IDで監査を検索しても、この経路の解除をたどれる。[指示書](BATCH24_INSTRUCTIONS.md)・[第23バッチ独立判定](REVIEW_BATCH23.md#指摘留意判定を変えないもの)
+
+## 保存IDの扱い
+
+| 対象行の SQLite 保存値 | 人間に表示する隔離診断 | 解除成功応答の `plugin_id` | 監査の `plugin_id` |
+|---|---|---|---|
+| `id` は UTF-8 の TEXT、世代列または取り込み元列が読めない | 保存された `plugin_id`、問題の列、`row_ref` | 保存された文字列 | プレビュー・確定とも同じ文字列 |
+| `id` が BLOB、非UTF-8の TEXT、または NULL | 問題の列 `id` と `row_ref` を表示し、`plugin_id` は省略 | 明示的な JSON の `null` | プレビュー・確定とも明示的な JSON の `null` |
+
+`office/plugins/unregister` は、書き込みトランザクション内で `row_ref` が指す行の行番号と内容を照合する。そこで得た隔離診断を保存IDの出所とした。マニフェストに別のIDが書かれていても、同じ綴りの公開行があっても、対象行の識別を保てる。成功応答は `ok=true`、`status="unregistered"`、`row_ref`、`plugin_id` を返す。監査には同じ `row_ref` を記録するため、IDが読めない行も参照に含まれる行番号で追跡できる。
+
+プレビューでは `quarantine` に表示した保存IDを監査にも使う。監査の `status` と `confirmed` はプレビューで `confirmation_required` と `false`、確定で `success` と `true` になる。確認トークンは操作・人間の主体・指定方法・行の参照に束縛される。確定時の対象行の `manifest` 更新、トークン消費、監査追記は同じトランザクションで行う。監査書き込みに失敗した試験では全行の保存値が元のままで、復旧後に同じトークンで解除できた。[実装](../crates/office-mcp/src/plugins/store.rs)・[実stdio試験](../crates/office-mcp/tests/plugin_row_stdio.py)
+
+隔離一覧の説明を、IDを表示できる条件と `row_ref` を使う手順に合わせて修正した。同じ綴りの TEXT 行と BLOB 行が共存するとき、健全な TEXT 行は公開され、BLOB 行は人間の隔離一覧に現れることも記載した。[隔離状態の確認と解除](PLUGIN_HARDENING.md#隔離状態の確認と解除)・[行の検証と表示](PLUGIN_ROW_ISOLATION.md#行の検証と表示)
+
+## 自己検証
+
+2026-11-30 UTC、製品試験は既存197件と新規3件の **200件全件成功**、失敗0・無視0。内訳は office-core 77件、office-inspect 2件、office-mcp 単体3件・実stdio 95件、office-pdf 12件、office-web 11件。ワークスペースのビルド成功、`cargo fmt --check` は出力0 B、全ターゲットの Clippy は警告0。試験全件と子プロセスを `strace` で計測し、`connect` と `bind` は各0回、外部接続は0回だった。
+
+新規の実stdio試験では、実際の `office-mcp` を一時ワークスペースで起動した。隔離行は保存型を指定して用意し、監査は SQLite 登録簿の `audit` から読み戻した。
+
+| 実stdio試験 | 観測した結果 |
+|---|---|
+| 世代列・取り込み元列だけが読めない行 | マニフェストに `Other` と記載した2行で、成功応答とプレビュー・確定の監査に実際の保存ID `Gen-A` と `Src_9` が残った。各解除で対象行の `manifest` だけが NULL になった。 |
+| ID自体が読めない行 | BLOB 型の `Twin`、非UTF-8の TEXT、NULL を別々の `row_ref` で解除した。3行とも成功応答と監査に `plugin_id` キーがあり、値は `null`。同じ綴りの健全な TEXT 型の `Twin` は公開を続けた。 |
+| プラグイン無しの動作 | 初期状態と通常の解除後の一覧・capabilities、静的レジストリの全バイトを検証した。唯一の隔離行の解除後に新しいプロセスで接続しても、公開34ツール、capabilities、固定3原稿のハッシュが一致した。 |
+
+第23バッチのチェッカービルド（起点と製品コードが一致）にも同じ入力を送った。隔離中の一覧・capabilities・診断と、トークン値を除くプレビューが一致した。読めるIDの行は従来、成功応答の `plugin_id` が省略され、監査の値が `null` だった。今回の成功応答と監査には `Gen-A` が入り、行番号を含む `row_ref` は両版で一致した。別の人間が同じ行に他人のトークンを使ったときは `confirmation_mismatch` となり、照合済みの保存IDは `error.details` と監査に残った。エージェントの権限拒否と、解除後の古い参照での再試行では、監査のIDは `null` だった。
+
+最終製品バイナリを使った LangGraph サービス回帰は **39件全件成功**（621.760秒）、失敗・エラー・スキップ0。子プロセスを含む IP の `connect` 22回はすべて `127.0.0.1` 宛てだった。`bind` は `127.0.0.1` に4回、`::1` に18回。Unix ソケットへの接続試行8回はすべてローカルの `/var/run/nscd/socket` で `ENOENT`。サービスの外部接続は0回だった。
+
+静的レジストリの `--print-registry` 出力と `docs/schemas/mcp-tools.json` は **88,499 B 全バイト一致**。SHA-256 は `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`。プラグイン無しの起点版と最終版の実stdio応答6件（初期化、一覧、capabilities、原稿メタデータ3件）も33,478 B全バイト一致し、SHA-256 は `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396` だった。
+
+| 固定原稿 | 実stdioの `file_read_meta` と `office-inspect` で一致した正規化 SHA-256 |
+|---|---|
+| 週報 `weekly-report.jmd` | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| 請求書 `invoice.jsheet` | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| 提案書 `proposal.jslide` | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
+
+### 再実行
+
+リポジトリのルートから実行する。サービス試験は第18バッチの固定仮想環境を使う。[サービス試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
+
+```sh
+export CARGO_NET_OFFLINE=true
+cargo build --locked --workspace
+cargo fmt --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked -p office-mcp --test stdio plugin_row_audit_
+RUST_TEST_THREADS=2 strace -f -qq -e trace=connect,bind -o /tmp/office-b24-product.trace \
+  cargo test --locked --workspace
+target/debug/office-mcp --print-registry > /tmp/office-b24-registry.json
+cmp /tmp/office-b24-registry.json docs/schemas/mcp-tools.json
+wc -c /tmp/office-b24-registry.json
+sha256sum /tmp/office-b24-registry.json
+target/debug/office-inspect tests/fixtures/weekly-report.jmd
+target/debug/office-inspect tests/fixtures/invoice.jsheet
+target/debug/office-inspect tests/fixtures/proposal.jslide
+cd services/workflow-langgraph
+strace -f -qq -e trace=connect,bind -o /tmp/office-b24-service.trace \
+  ../../target/batch18/venv/bin/python -B -m unittest discover -v -s tests
+```
+
+## 継続事項
+
+- TSA・L2運営者証明書の選定と D-011・D-014・D-015 は本人判断待ち。現行の署名水準は L1。
+- プラグインの動的コードロード、CRDTの製品組み込み、PostgresSaverへの移行は後続。N2（差し戻し票の集約）と N3（原稿消失時の扱い）は継続検討とする。
+- 第20バッチから、サービス開始時の署名者重複検査、空の辞退理由の扱い、製品側の子の記録で承認段が二重に見え得る点の3件を引き継ぐ。[第20バッチ独立判定](REVIEW_BATCH20.md)
+- 第22バッチから、負荷下で締切に依存する既存試験（留意1）と、同梱取り込み・明示登録の同時競合で同梱側が先に確定する順序の観測（留意3）を引き継ぐ。[第22バッチ独立判定](REVIEW_BATCH22.md)

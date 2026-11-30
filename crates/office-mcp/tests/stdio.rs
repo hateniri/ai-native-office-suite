@@ -379,6 +379,21 @@ fn plugin_row_isolation_returns_to_empty_registry_and_golden_hashes() {
 }
 
 #[test]
+fn plugin_row_audit_records_readable_ids_from_generation_and_source_rows() {
+    scenario("rows/audit_readable");
+}
+
+#[test]
+fn plugin_row_audit_keeps_unreadable_ids_null_and_tracks_each_reference() {
+    scenario("rows/audit_unreadable");
+}
+
+#[test]
+fn plugin_row_audit_preserves_empty_discovery_and_fixture_hashes_after_restart() {
+    scenario("rows/audit_empty");
+}
+
+#[test]
 fn plugin_rejects_reserved_names_and_core_collisions() {
     scenario("plugin/namespaces");
 }
