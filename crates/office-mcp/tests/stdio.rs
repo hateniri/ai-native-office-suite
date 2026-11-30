@@ -409,6 +409,11 @@ fn plugin_row_audit_separates_boolean_ids_from_integers_in_numeric_searches() {
 }
 
 #[test]
+fn plugin_row_audit_numeric_search_matches_floats_and_excludes_numeric_strings() {
+    scenario("rows/audit_float_string_ids");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

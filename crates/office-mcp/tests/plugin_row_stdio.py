@@ -360,7 +360,7 @@ def check_edge_selector(h, selector, token, *, audit_id, audit_ref=None,
                 assert token not in raw
                 if "row_ref" in selector and audit_ref is None:
                     assert selector["row_ref"] not in raw
-    assert saved(h) == before
+                assert saved(h) == before
 
 
 def audit_numeric_ids(h):
@@ -381,15 +381,20 @@ def audit_numeric_ids(h):
                       ("text", "42", "permission_denied", 4), ("text", "42", "not_found", 2)}, counts
 
 
+def check_invalid_ids(h, token, values):
+    for value in values:
+        check_edge_selector(h, {"plugin_id": value}, token, audit_id=value,
+                            human_preview="validation_failed", human_confirm="validation_failed",
+                            human_details={"reason": "invalid_arguments"})
+
+
 def audit_non_string_ids(h):
     target = audit_edge_target(h)
     token = target["confirmation_token"]
     array_note, object_note = "array-note-28", "object-note-28"
     values = (42.0, True, [42, array_note], {"note": object_note, "values": [True, 1, 1.0]}, 42)
     invalid = {"reason": "invalid_arguments"}
-    for value in values:
-        check_edge_selector(h, {"plugin_id": value}, token, audit_id=value,
-                            human_preview="validation_failed", human_confirm="validation_failed", human_details=invalid)
+    check_invalid_ids(h, token, values)
     check_edge_selector(h, {"plugin_id": "42"}, token, audit_id="42",
                         human_preview="not_found", human_confirm="not_found", human_details={"plugin_id": "42"})
     malformed = "28:invalid-audit-reference"
@@ -414,33 +419,49 @@ def audit_non_string_ids(h):
             assert count == expected_count, count
 
 
+def check_id_counts(db, predicate, expected_groups, expected_integers):
+    matching = (" FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?"
+                " AND json_extract(entry,'$.plugin_id') " + predicate)
+    groups = set(db.execute(
+        "SELECT json_type(entry,'$.plugin_id'), json_extract(entry,'$.plugin_id'), COUNT(*)"
+        + matching + " GROUP BY 1,2", (REMOVE,)
+    ))
+    assert groups == expected_groups, (predicate, groups)
+    integers = dict(db.execute(
+        "SELECT json_extract(entry,'$.plugin_id'), COUNT(*)"
+        + matching + " AND json_type(entry,'$.plugin_id')='integer' GROUP BY 1", (REMOVE,)
+    ))
+    assert integers == expected_integers, (predicate, integers)
+
+
 def audit_bool_int_ids(h):
     target = audit_edge_target(h)
-    for value in (True, False, 1, 0, 42, 42.0):
-        check_edge_selector(h, {"plugin_id": value}, target["confirmation_token"], audit_id=value,
-                            human_preview="validation_failed", human_confirm="validation_failed",
-                            human_details={"reason": "invalid_arguments"})
+    check_invalid_ids(h, target["confirmation_token"], (True, False, 1, 0, 42, 42.0))
     assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
 
     with closing(sqlite3.connect(h.root / DB)) as db:
-        removals = (" FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?"
-                    " AND json_extract(entry,'$.plugin_id') ")
-        # SQLite extracts JSON booleans as 1/0 and compares 42.0 equal to 42.
-        for predicate, expected_groups, expected_integers in (
-            ("IN (1,0)", {("true", 1, 6), ("false", 0, 6), ("integer", 1, 6), ("integer", 0, 6)}, {1: 6, 0: 6}),
-            ("=42", {("integer", 42, 6), ("real", 42.0, 6)}, {42: 6}),
-        ):
-            matching = removals + predicate
-            groups = set(db.execute(
-                "SELECT json_type(entry,'$.plugin_id'), json_extract(entry,'$.plugin_id'), COUNT(*)"
-                + matching + " GROUP BY 1,2", (REMOVE,)
-            ))
-            assert groups == expected_groups, groups
-            integers = dict(db.execute(
-                "SELECT json_extract(entry,'$.plugin_id'), COUNT(*)"
-                + matching + " AND json_type(entry,'$.plugin_id')='integer' GROUP BY 1", (REMOVE,)
-            ))
-            assert integers == expected_integers, integers
+        check_id_counts(db, "IN (1,0)", {("true", 1, 6), ("false", 0, 6),
+                                         ("integer", 1, 6), ("integer", 0, 6)}, {1: 6, 0: 6})
+        check_id_counts(db, "=42", {("integer", 42, 6), ("real", 42.0, 6)}, {42: 6})
+
+
+def audit_float_string_ids(h):
+    target = audit_edge_target(h)
+    token = target["confirmation_token"]
+    check_invalid_ids(h, token, (True, False, 1, 0, 42, 42.0, 1.0, 0.0, -1, [True]))
+    for value in ("1", "0"):
+        check_edge_selector(h, {"plugin_id": value}, token, audit_id=value,
+                            human_preview="not_found", human_confirm="not_found", human_details={"plugin_id": value})
+    assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
+
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_id_counts(db, "IN (1,0)", {("true", 1, 6), ("false", 0, 6),
+                                         ("integer", 1, 6), ("integer", 0, 6),
+                                         ("real", 1.0, 6), ("real", 0.0, 6)}, {1: 6, 0: 6})
+        check_id_counts(db, "IN ('1','0')", {("text", "1", 6), ("text", "0", 6)}, {})
+        check_id_counts(db, "=42", {("integer", 42, 6), ("real", 42.0, 6)}, {42: 6})
+        hits, = db.execute("SELECT COUNT(*) FROM audit WHERE instr(entry,?)>0", (token,)).fetchone()
+        assert hits == 0, hits
 
 
 def audit_combined_selectors(h):
