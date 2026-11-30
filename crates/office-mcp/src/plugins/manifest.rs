@@ -1,6 +1,6 @@
 use super::{Implementation, InstalledTool};
 use jsonschema::Validator;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,8 +15,11 @@ const RESERVED: &[&str] = &[
     "search_",
 ];
 
+#[derive(Serialize)]
 pub(super) struct Rejection {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tool: Option<String>,
+    #[serde(rename = "reason")]
     pub code: &'static str,
     pub message: String,
 }
@@ -224,12 +227,18 @@ fn compile_tool(
     })
 }
 
+pub(super) struct CompiledManifest {
+    pub id: String,
+    pub version: String,
+    pub tools: BTreeMap<String, InstalledTool>,
+}
+
 /// Validate the entire manifest before exposing any of its tools.
 pub(super) fn compile(
     raw: Value,
     core: &BTreeSet<String>,
     bundled: bool,
-) -> Result<(String, BTreeMap<String, InstalledTool>), Rejection> {
+) -> Result<CompiledManifest, Rejection> {
     let manifest: Manifest =
         serde_json::from_value(raw).map_err(|e| Rejection::new("invalid_manifest", e))?;
     let id = &manifest.plugin_id;
@@ -246,20 +255,26 @@ pub(super) fn compile(
         ));
     }
     let mut tools = BTreeMap::new();
+    let mut names = BTreeSet::new();
     for raw in manifest.tools {
         let name = raw["name"].as_str().map(str::to_owned);
         let tool =
             compile_tool(id, raw, core, bundled).map_err(|e| Rejection { tool: name, ..e })?;
         let name = tool.tool.name.to_string();
-        if tools.insert(name.clone(), tool).is_some() {
+        if !names.insert(name.to_ascii_lowercase()) {
             return Err(Rejection {
                 tool: Some(name),
                 ..Rejection::new(
                     "duplicate_tool",
-                    "マニフェスト内でツール名が重複しています。",
+                    "マニフェスト内でツール名が重複しています（英字の大小は区別しません）。",
                 )
             });
         }
+        tools.insert(name, tool);
     }
-    Ok((manifest.version, tools))
+    Ok(CompiledManifest {
+        id: manifest.plugin_id,
+        version: manifest.version,
+        tools,
+    })
 }

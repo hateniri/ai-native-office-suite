@@ -1,4 +1,7 @@
-use super::{CORE_NAMES, Plugins, REGISTER, UNREGISTER, log_rejection, manifest, read_manifest};
+use super::{
+    CORE_NAMES, Plugins, QuarantinedPlugin, REGISTER, UNREGISTER, log_rejection, manifest,
+    read_manifest,
+};
 use crate::{
     actor::{Actor, human_id, kind},
     server::{failure, store_error},
@@ -8,7 +11,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -60,6 +63,7 @@ fn open(root: &Path, write: bool) -> Result<Option<Connection>> {
             .map_err(db_error)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS plugins (
                 id TEXT PRIMARY KEY, manifest TEXT, generation TEXT NOT NULL, source TEXT);
+            CREATE INDEX IF NOT EXISTS plugin_id_nocase ON plugins(id COLLATE NOCASE);
             CREATE UNIQUE INDEX IF NOT EXISTS bundled_file ON plugins(source) WHERE source IS NOT NULL;
             CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, file TEXT NOT NULL, entry TEXT NOT NULL);
             CREATE TRIGGER IF NOT EXISTS no_audit_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'append only'); END;
@@ -90,21 +94,85 @@ fn rejected(e: manifest::Rejection, id: Option<&str>) -> Value {
 }
 
 pub fn published(root: &Path) -> Result<Plugins> {
+    match open(root, false)? {
+        Some(db) => read_publication(&db, None),
+        None => Ok(Plugins::default()),
+    }
+}
+
+fn duplicate_plugin() -> manifest::Rejection {
+    manifest::Rejection::new(
+        "duplicate_plugin",
+        "この plugin_id は登録済みです（英字の大小は区別しません）。",
+    )
+}
+
+fn compile_stored(
+    id: &str,
+    bytes: &[u8],
+    bundled: bool,
+) -> std::result::Result<manifest::CompiledManifest, manifest::Rejection> {
+    let raw =
+        serde_json::from_slice(bytes).map_err(|e| manifest::Rejection::new("invalid_json", e))?;
+    let compiled = manifest::compile(raw, &CORE_NAMES, bundled)?;
+    if compiled.id != id {
+        return Err(manifest::Rejection::new(
+            "stored_id_mismatch",
+            "保存IDとマニフェストの plugin_id が一致しません。",
+        ));
+    }
+    Ok(compiled)
+}
+
+// A single SELECT gives a consistent snapshot. Legacy case variants stay on disk.
+// The first valid ID in binary order wins regardless of insertion order.
+fn read_publication(db: &Connection, family: Option<&str>) -> Result<Plugins> {
+    let mut stmt = db.prepare("SELECT id,CAST(manifest AS BLOB),source IS NOT NULL FROM plugins
+        WHERE manifest IS NOT NULL AND (?1 IS NULL OR id=?1 COLLATE NOCASE) ORDER BY id COLLATE BINARY")
+        .map_err(db_error)?;
+    let rows = stmt
+        .query_map([family], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, bool>(2)?,
+            ))
+        })
+        .map_err(db_error)?;
     let mut plugins = Plugins::default();
-    if let Some(db) = open(root, false)? {
-        let mut stmt = db.prepare("SELECT manifest,source IS NOT NULL FROM plugins WHERE manifest IS NOT NULL ORDER BY id")
-            .map_err(db_error)?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))
-            .map_err(db_error)?;
-        for row in rows {
-            let (raw, bundled) = row.map_err(db_error)?;
-            plugins
-                .add(serde_json::from_str(&raw).map_err(db_error)?, bundled)
-                .map_err(|e| rejected(e, None))?;
-        }
+    let mut owners = BTreeMap::<String, String>::new();
+    for row in rows {
+        let (id, bytes, bundled) = row.map_err(db_error)?;
+        let (rejection, conflicts_with) = match compile_stored(&id, &bytes, bundled) {
+            Err(e) => (e, None),
+            Ok(compiled) => match owners.entry(id.to_ascii_lowercase()) {
+                Entry::Vacant(entry) => {
+                    entry.insert(id);
+                    plugins.add(compiled);
+                    continue;
+                }
+                Entry::Occupied(entry) => (duplicate_plugin(), Some(entry.get().clone())),
+            },
+        };
+        plugins.quarantined.push(QuarantinedPlugin {
+            plugin_id: id,
+            rejection,
+            conflicts_with,
+        });
     }
     Ok(plugins)
+}
+
+// Both write paths hold BEGIN IMMEDIATE. Exact IDs keep their existing
+// replacement rules; a removed bundled source also retains its case variant guard.
+fn has_case_variant(db: &Connection, id: &str, source: Option<&str>) -> Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM plugins WHERE id=?1 COLLATE NOCASE
+        AND id<>?1 COLLATE BINARY AND (manifest IS NOT NULL OR source=?2))",
+        params![id, source],
+        |r| r.get(0),
+    )
+    .map_err(db_error)
 }
 
 fn audit(db: &Connection, actor: &Actor, method: &str, args: &Value, result: &Value) -> Result<()> {
@@ -161,20 +229,22 @@ fn register(db: &Connection, root: &Path, args: Value) -> Result<Value> {
     }
     let raw = read_manifest(&root.join(".office-plugin-inbox").join(file))
         .map_err(|e| rejected(e, None))?;
-    let id = raw["plugin_id"].as_str();
-    let (version, tools) =
-        manifest::compile(raw.clone(), &CORE_NAMES, false).map_err(|e| rejected(e, id))?;
+    let manifest = manifest::compile(raw.clone(), &CORE_NAMES, false)
+        .map_err(|e| rejected(e, raw["plugin_id"].as_str()))?;
+    let id = &manifest.id;
+    if has_case_variant(db, id, None)? {
+        return Err(rejected(duplicate_plugin(), Some(id)));
+    }
     let generation = Uuid::new_v4().to_string();
     let inserted = db.execute("INSERT INTO plugins(id,manifest,generation,source) VALUES(?1,?2,?3,NULL)
         ON CONFLICT(id) DO UPDATE SET manifest=excluded.manifest,generation=excluded.generation,source=NULL
         WHERE plugins.manifest IS NULL", params![id,raw.to_string(),generation]).map_err(db_error)?;
     if inserted == 0 {
-        return Err(rejected(
-            manifest::Rejection::new("duplicate_plugin", "この plugin_id は登録済みです。"),
-            id,
-        ));
+        return Err(rejected(duplicate_plugin(), Some(id)));
     }
-    Ok(json!({"ok":true,"plugin_id":id,"version":version,"tools":tools.keys().collect::<Vec<_>>()}))
+    Ok(
+        json!({"ok":true,"plugin_id":id,"version":manifest.version,"tools":manifest.tools.keys().collect::<Vec<_>>()}),
+    )
 }
 
 fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
@@ -182,38 +252,40 @@ fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
         plugin_id: id,
         confirmation_token,
     } = serde_json::from_value(args).map_err(invalid_args)?;
-    let target = db
+    let (generation, raw): (String, Vec<u8>) = db
         .query_row(
-            "SELECT manifest,generation FROM plugins WHERE id=?1 AND manifest IS NOT NULL",
+            "SELECT generation,CAST(manifest AS BLOB) FROM plugins WHERE id=?1 AND manifest IS NOT NULL",
             [&id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
-        .map_err(db_error)?;
-    let (raw, generation) = target.ok_or_else(|| {
-        failure(
-            "not_found",
-            "登録済みプラグインがありません。",
-            json!({"plugin_id":id}),
-        )
-    })?;
-    let binding = snapshot::digest(
-        json!([UNREGISTER, actor.id, id, generation])
-            .to_string()
-            .as_bytes(),
-    );
+        .map_err(db_error)?
+        .ok_or_else(|| {
+            failure(
+                "not_found",
+                "登録済みプラグインがありません。",
+                json!({"plugin_id":id}),
+            )
+        })?;
+    let family = read_publication(db, Some(&id))?;
+    let isolated = family.quarantined.iter().find(|q| q.plugin_id == id);
+    let successor = family
+        .quarantined
+        .iter()
+        .find(|q| q.conflicts_with.as_deref() == Some(&id))
+        .map(|q| &q.plugin_id);
+    let mut identity = json!([UNREGISTER, actor.id, id, generation]);
+    if isolated.is_some() || successor.is_some() {
+        // A token for a quarantined definition must not remove a newly published
+        // winner (or promote a different sibling) without a fresh preview.
+        identity = json!([identity, isolated, successor]);
+    }
+    let binding = snapshot::digest(identity.to_string().as_bytes());
     let now = now().timestamp_millis();
     let Some(token) = confirmation_token else {
         let (token, expires) =
             snapshot::issue_confirmation(db, &id, &binding, &Uuid::new_v4().to_string(), now)
                 .map_err(store_error)?;
-        let manifest: Value = serde_json::from_str(&raw).map_err(db_error)?;
-        let names: Vec<_> = manifest["tools"]
-            .as_array()
-            .ok_or_else(|| db_error("登録済みのツール一覧の形式が不正です。"))?
-            .iter()
-            .map(|t| &t["name"])
-            .collect();
         let mut reply = failure(
             "confirmation_required",
             "プラグインの公開解除には確認が必要です。",
@@ -222,8 +294,25 @@ fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
         reply["status"] = json!("confirmation_required");
         reply["confirmation_token"] = json!(token);
         reply["expires_in"] = json!((expires - now + 999) / 1000);
-        reply["summary"] = json!("このプラグインのツールをすべて公開解除します。");
-        reply["diff"] = json!({"plugin_id":id,"before":names,"after":[]});
+        reply["diff"] = json!({"plugin_id":id,"before":[],"after":[]});
+        if let Some(q) = isolated {
+            reply["summary"] = json!("隔離中のプラグインの登録を解除します。");
+            reply["quarantine"] = json!(q);
+        } else {
+            // Keep the declaration order in the existing removal preview.
+            let raw: Value = serde_json::from_slice(&raw).map_err(db_error)?;
+            let names: Vec<_> = raw["tools"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|t| &t["name"])
+                .collect();
+            reply["diff"]["before"] = json!(names);
+            reply["summary"] = json!("このプラグインのツールをすべて公開解除します。");
+        }
+        if let Some(next) = successor {
+            reply["diff"]["becomes_public"] = json!(next);
+        }
         return Ok(reply);
     };
     if !snapshot::matches_confirmation(db, &id, &binding, &token, now).map_err(store_error)? {
@@ -325,14 +414,18 @@ pub(super) fn sync_bundled(
     }
     for (path, id, raw) in accepted {
         let source = path.file_name().unwrap().to_string_lossy();
+        if has_case_variant(&tx, &id, Some(&source))? {
+            log_rejection(&path, Some(&id), duplicate_plugin());
+            continue;
+        }
         let previous = tx
             .query_row(
-                "SELECT source,manifest FROM plugins WHERE id=?1",
+                "SELECT source,CAST(manifest AS BLOB) FROM plugins WHERE id=?1",
                 [&id],
                 |r| {
                     Ok((
                         r.get::<_, Option<String>>(0)?,
-                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<Vec<u8>>>(1)?,
                     ))
                 },
             )
@@ -341,14 +434,10 @@ pub(super) fn sync_bundled(
         let raw = raw.to_string();
         if let Some((old_file, old_manifest)) = previous {
             if old_file.as_deref() != Some(source.as_ref()) {
-                log_rejection(
-                    &path,
-                    Some(&id),
-                    manifest::Rejection::new("duplicate_plugin", "この plugin_id は登録済みです。"),
-                );
+                log_rejection(&path, Some(&id), duplicate_plugin());
                 continue;
             }
-            if old_manifest.is_none() || old_manifest.as_deref() == Some(&raw) {
+            if old_manifest.is_none() || old_manifest.as_deref() == Some(raw.as_bytes()) {
                 continue;
             }
         }

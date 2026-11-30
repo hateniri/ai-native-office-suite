@@ -8,7 +8,7 @@ use crate::{
     server::{problem, success},
 };
 use jsonschema::Validator;
-use manifest::Rejection;
+use manifest::{CompiledManifest, Rejection};
 use office_core::{
     Document,
     operations::{Problem, count_blocks},
@@ -100,6 +100,16 @@ pub struct PluginInfo {
 pub struct Plugins {
     pub tools: BTreeMap<String, InstalledTool>,
     pub installed: Vec<PluginInfo>,
+    pub quarantined: Vec<QuarantinedPlugin>,
+}
+
+#[derive(Serialize)]
+pub struct QuarantinedPlugin {
+    plugin_id: String,
+    #[serde(flatten)]
+    rejection: Rejection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conflicts_with: Option<String>,
 }
 
 fn log_rejection(path: &Path, id: Option<&str>, error: Rejection) {
@@ -197,12 +207,11 @@ static CORE_NAMES: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
 });
 
 impl Plugins {
-    fn add(&mut self, raw: Value, bundled: bool) -> Result<(), Rejection> {
-        let id = raw["plugin_id"].as_str().unwrap_or_default().to_owned();
-        let (version, tools) = manifest::compile(raw, &CORE_NAMES, bundled)?;
+    fn add(&mut self, manifest: CompiledManifest) {
+        let tools = manifest.tools;
         self.installed.push(PluginInfo {
-            plugin_id: id,
-            version,
+            plugin_id: manifest.id,
+            version: manifest.version,
             definition_only: tools
                 .values()
                 .filter(|t| t.definition_only())
@@ -211,7 +220,6 @@ impl Plugins {
             tools: tools.keys().cloned().collect(),
         });
         self.tools.extend(tools);
-        Ok(())
     }
 }
 
@@ -236,7 +244,10 @@ pub fn load_bundled(root: &Path, actor: &Actor) {
     for path in paths {
         match read_manifest(&path) {
             Ok(raw) => match raw["plugin_id"].as_str() {
-                Some(id) => groups.entry(id.to_owned()).or_default().push((path, raw)),
+                Some(id) => groups
+                    .entry(id.to_ascii_lowercase())
+                    .or_default()
+                    .push((path, raw)),
                 None => log_rejection(
                     &path,
                     None,
@@ -246,13 +257,14 @@ pub fn load_bundled(root: &Path, actor: &Actor) {
             Err(e) => log_rejection(&path, None, e),
         }
     }
-    for (id, group) in groups {
+    for group in groups.into_values() {
         let duplicate = group.len() > 1;
         for (path, raw) in group {
+            let id = raw["plugin_id"].as_str();
             if duplicate {
                 log_rejection(
                     &path,
-                    Some(&id),
+                    id,
                     Rejection::new(
                         "duplicate_plugin",
                         "plugin_id が別のマニフェストと重複しています。",
@@ -261,8 +273,8 @@ pub fn load_bundled(root: &Path, actor: &Actor) {
                 continue;
             }
             match manifest::compile(raw.clone(), &CORE_NAMES, true) {
-                Ok(_) => accepted.push((path, id.clone(), raw)),
-                Err(e) => log_rejection(&path, Some(&id), e),
+                Ok(manifest) => accepted.push((path, manifest.id, raw)),
+                Err(e) => log_rejection(&path, id, e),
             }
         }
     }

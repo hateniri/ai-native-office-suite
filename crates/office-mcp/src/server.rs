@@ -295,11 +295,15 @@ impl Server {
             let mut v = read::capabilities();
             v["actor"] = json!({"id":self.actor.id,"kind":crate::actor::kind(&self.actor.id)});
             match self.plugins() {
-                Ok(plugins) if !plugins.installed.is_empty() => {
-                    v["plugins"] = json!(plugins.installed)
+                Ok(plugins) => {
+                    if !plugins.installed.is_empty() {
+                        v["plugins"] = json!(plugins.installed);
+                    }
+                    if crate::actor::human_id(&self.actor.id) && !plugins.quarantined.is_empty() {
+                        v["plugins_quarantined"] = json!(plugins.quarantined);
+                    }
                 }
                 Err(e) => return e,
-                _ => {}
             }
             return v;
         }

@@ -4,6 +4,7 @@ fn scenario(case: &str) {
     let (script, case) = match case.split_once('/') {
         Some(("plugin", case)) => ("plugin_stdio.py", case),
         Some(("registry", case)) => ("plugin_registry_stdio.py", case),
+        Some(("hardening", case)) => ("plugin_hardening_stdio.py", case),
         Some(("composite", case)) => ("composite_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
@@ -304,6 +305,46 @@ fn plugin_registry_serializes_writers_and_rolls_back_with_audit() {
 #[test]
 fn plugin_registry_reads_only_explicit_local_manifests() {
     scenario("registry/local_files");
+}
+
+#[test]
+fn plugin_hardening_preserves_spelling_and_rejects_case_duplicates_atomically() {
+    scenario("hardening/registered");
+}
+
+#[test]
+fn plugin_hardening_serializes_case_variant_registrations() {
+    scenario("hardening/concurrent");
+}
+
+#[test]
+fn plugin_hardening_rejects_case_conflicts_between_registration_and_bundles() {
+    scenario("hardening/both_sources");
+}
+
+#[test]
+fn plugin_hardening_checks_bundled_files_and_retains_removals() {
+    scenario("hardening/bundled_files");
+}
+
+#[test]
+fn plugin_hardening_keeps_core_and_healthy_plugins_callable_during_quarantine() {
+    scenario("hardening/quarantine");
+}
+
+#[test]
+fn plugin_hardening_recovers_even_from_unreadable_saved_manifests() {
+    scenario("hardening/malformed");
+}
+
+#[test]
+fn plugin_hardening_resolves_legacy_collisions_without_losing_rows() {
+    scenario("hardening/legacy");
+}
+
+#[test]
+fn plugin_hardening_preserves_empty_registry_and_three_fixture_hashes() {
+    scenario("hardening/empty_workspace");
 }
 
 #[test]
