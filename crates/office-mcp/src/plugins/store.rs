@@ -1,14 +1,17 @@
 use super::{
     CORE_NAMES, Plugins, QuarantinedPlugin, REGISTER, UNREGISTER, log_rejection, manifest,
     read_manifest,
+    row::{SELECT, StoredRow},
 };
 use crate::{
     actor::{Actor, human_id, kind},
     server::{failure, store_error},
 };
 use office_core::snapshot;
-use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use serde::Deserialize;
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, TransactionBehavior, params, types::Value as SqlValue,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
@@ -127,27 +130,28 @@ fn compile_stored(
 // A single SELECT gives a consistent snapshot. Legacy case variants stay on disk.
 // The first valid ID in binary order wins regardless of insertion order.
 fn read_publication(db: &Connection, family: Option<&str>) -> Result<Plugins> {
-    let mut stmt = db.prepare("SELECT id,CAST(manifest AS BLOB),source IS NOT NULL FROM plugins
-        WHERE manifest IS NOT NULL AND (?1 IS NULL OR id=?1 COLLATE NOCASE) ORDER BY id COLLATE BINARY")
+    let mut stmt = db.prepare(&format!("{SELECT}
+        WHERE manifest IS NOT NULL AND (?1 IS NULL OR id=?1 COLLATE NOCASE) ORDER BY id COLLATE BINARY,rowid"))
         .map_err(db_error)?;
-    let rows = stmt
-        .query_map([family], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Vec<u8>>(1)?,
-                r.get::<_, bool>(2)?,
-            ))
-        })
-        .map_err(db_error)?;
+    let mut rows = stmt.query([family]).map_err(db_error)?;
     let mut plugins = Plugins::default();
     let mut owners = BTreeMap::<String, String>::new();
-    for row in rows {
-        let (id, bytes, bundled) = row.map_err(db_error)?;
-        let (rejection, conflicts_with) = match compile_stored(&id, &bytes, bundled) {
+    while let Some(row) = rows.next().map_err(db_error)? {
+        let stored = StoredRow::read(row).map_err(db_error)?;
+        let fields = match stored.decode() {
+            Ok(fields) => fields,
+            Err(error) => {
+                plugins.quarantined.push(stored.quarantine(error));
+                continue;
+            }
+        };
+        let id = fields.id;
+        let bytes = fields.manifest.expect("SELECT excludes removed rows");
+        let (rejection, conflicts_with) = match compile_stored(id, bytes, fields.source.is_some()) {
             Err(e) => (e, None),
             Ok(compiled) => match owners.entry(id.to_ascii_lowercase()) {
                 Entry::Vacant(entry) => {
-                    entry.insert(id);
+                    entry.insert(id.to_owned());
                     plugins.add(compiled);
                     continue;
                 }
@@ -155,7 +159,9 @@ fn read_publication(db: &Connection, family: Option<&str>) -> Result<Plugins> {
             },
         };
         plugins.quarantined.push(QuarantinedPlugin {
-            plugin_id: id,
+            plugin_id: Some(id.to_owned()),
+            row_ref: None,
+            column: None,
             rejection,
             conflicts_with,
         });
@@ -180,9 +186,18 @@ fn audit(db: &Connection, actor: &Actor, method: &str, args: &Value, result: &Va
         .get("plugin_id")
         .or(result["error"]["details"].get("plugin_id"))
         .or(args.get("plugin_id"));
-    let entry = json!({"timestamp":now().to_rfc3339(),"actor":{"id":actor.id,"kind":kind(&actor.id)},
+    let mut entry = json!({"timestamp":now().to_rfc3339(),"actor":{"id":actor.id,"kind":kind(&actor.id)},
         "tool":method,"plugin_id":id,"ok":result["ok"],"status":result["error"]["code"].as_str().unwrap_or("success"),
         "confirmed":method==UNREGISTER && result["ok"]==true, "arguments":{"sha256":snapshot::digest(args.to_string().as_bytes())}});
+    if let Some(reference) = result
+        .get("row_ref")
+        .or(result["error"]["details"].get("row_ref"))
+        .or(args.get("row_ref"))
+        .and_then(Value::as_str)
+        .filter(|s| referenced_rowid(s).is_some())
+    {
+        entry["row_ref"] = json!(reference);
+    }
     snapshot::append_audit(db, "plugin_registry", &entry).map_err(|e| {
         let error = store_error(e);
         eprintln!(
@@ -203,7 +218,8 @@ struct Register {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Unregister {
-    plugin_id: String,
+    plugin_id: Option<String>,
+    row_ref: Option<String>,
     confirmation_token: Option<String>,
 }
 
@@ -247,88 +263,219 @@ fn register(db: &Connection, root: &Path, args: Value) -> Result<Value> {
     )
 }
 
-fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
-    let Unregister {
-        plugin_id: id,
-        confirmation_token,
-    } = serde_json::from_value(args).map_err(invalid_args)?;
-    let (generation, raw): (String, Vec<u8>) = db
-        .query_row(
-            "SELECT generation,CAST(manifest AS BLOB) FROM plugins WHERE id=?1 AND manifest IS NOT NULL",
-            [&id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(db_error)?
-        .ok_or_else(|| {
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RemovalTarget {
+    PluginId(String),
+    RowRef(String),
+}
+
+fn referenced_rowid(reference: &str) -> Option<i64> {
+    let (number, hash) = reference.split_once(':')?;
+    if number.len() > 20
+        || hash.len() != 64
+        || !hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        return None;
+    }
+    let rowid: i64 = number.parse().ok()?;
+    (number == rowid.to_string()).then_some(rowid)
+}
+
+impl RemovalTarget {
+    fn lookup(&self) -> Result<(&'static str, SqlValue)> {
+        match self {
+            Self::PluginId(id) => Ok(("id", SqlValue::Text(id.clone()))),
+            Self::RowRef(reference) => {
+                let rowid = referenced_rowid(reference).ok_or_else(|| {
+                    invalid_args("隔離一覧に表示された row_ref を指定してください。")
+                })?;
+                Ok(("rowid", SqlValue::Integer(rowid)))
+            }
+        }
+    }
+}
+
+struct Removal {
+    rowid: i64,
+    key: String,
+    binding: String,
+    quarantine: Option<QuarantinedPlugin>,
+    before: Vec<String>,
+    successor: Option<String>,
+}
+
+/// Resolve and validate the exact target under the same write transaction as confirmation.
+fn prepare_removal(
+    db: &Connection,
+    actor: &Actor,
+    target: &RemovalTarget,
+    preview: bool,
+) -> Result<Removal> {
+    let (column, value) = target.lookup()?;
+    let mut stmt = db
+        .prepare(&format!(
+            "{SELECT} WHERE {column}=?1 AND manifest IS NOT NULL"
+        ))
+        .map_err(db_error)?;
+    let mut rows = stmt.query([value]).map_err(db_error)?;
+    let missing = || {
+        if matches!(target, RemovalTarget::RowRef(_)) && !preview {
             failure(
-                "not_found",
-                "登録済みプラグインがありません。",
-                json!({"plugin_id":id}),
+                "confirmation_mismatch",
+                "確認した保存行が変わりました。",
+                json!(target),
             )
-        })?;
-    let family = read_publication(db, Some(&id))?;
-    let isolated = family.quarantined.iter().find(|q| q.plugin_id == id);
+        } else {
+            failure("not_found", "指定された登録がありません。", json!(target))
+        }
+    };
+    let row = rows.next().map_err(db_error)?.ok_or_else(missing)?;
+    let stored = StoredRow::read(row).map_err(db_error)?;
+    let fields = match stored.decode() {
+        Err(error) => {
+            let quarantine = stored.quarantine(error);
+            if let RemovalTarget::RowRef(reference) = target
+                && quarantine.row_ref.as_ref() != Some(reference)
+            {
+                return Err(missing());
+            }
+            let reference = quarantine
+                .row_ref
+                .as_deref()
+                .expect("unreadable column has a row reference");
+            let identity = json!([UNREGISTER, actor.id, target, reference]);
+            return Ok(Removal {
+                rowid: stored.rowid,
+                key: format!("row:{reference}"),
+                binding: snapshot::digest(identity.to_string().as_bytes()),
+                quarantine: Some(quarantine),
+                before: vec![],
+                successor: None,
+            });
+        }
+        Ok(_) if matches!(target, RemovalTarget::RowRef(_)) => return Err(missing()),
+        Ok(fields) => fields,
+    };
+    let id = fields.id;
+    let family = read_publication(db, Some(id))?;
     let successor = family
         .quarantined
         .iter()
-        .find(|q| q.conflicts_with.as_deref() == Some(&id))
-        .map(|q| &q.plugin_id);
-    let mut identity = json!([UNREGISTER, actor.id, id, generation]);
-    if isolated.is_some() || successor.is_some() {
-        // A token for a quarantined definition must not remove a newly published
-        // winner (or promote a different sibling) without a fresh preview.
-        identity = json!([identity, isolated, successor]);
+        .find(|q| q.conflicts_with.as_deref() == Some(id))
+        .and_then(|q| q.plugin_id.clone());
+    let quarantine = family
+        .quarantined
+        .into_iter()
+        .find(|q| q.plugin_id.as_deref() == Some(id));
+    let mut identity = json!([UNREGISTER, actor.id, id, fields.generation]);
+    if quarantine.is_some() || successor.is_some() {
+        identity = json!([identity, quarantine, successor]);
     }
-    let binding = snapshot::digest(identity.to_string().as_bytes());
+    let mut before = Vec::new();
+    if preview && quarantine.is_none() {
+        // Keep the declaration order in the existing removal preview.
+        let raw: Value =
+            serde_json::from_slice(fields.manifest.expect("SELECT excludes removed rows"))
+                .map_err(db_error)?;
+        before = raw["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t["name"].as_str().map(str::to_owned))
+            .collect();
+    }
+    Ok(Removal {
+        rowid: stored.rowid,
+        // Keep valid IDs' existing tokens and separate arbitrary stored text from row keys.
+        key: if id.contains(':') {
+            format!("id:{id}")
+        } else {
+            id.to_owned()
+        },
+        binding: snapshot::digest(identity.to_string().as_bytes()),
+        quarantine,
+        before,
+        successor,
+    })
+}
+
+fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
+    let Unregister {
+        plugin_id,
+        row_ref,
+        confirmation_token,
+    } = serde_json::from_value(args).map_err(invalid_args)?;
+    let target = match (plugin_id, row_ref) {
+        (Some(id), None) => RemovalTarget::PluginId(id),
+        (None, Some(reference)) => RemovalTarget::RowRef(reference),
+        _ => {
+            return Err(invalid_args(
+                "plugin_id または row_ref のどちらか一方を指定してください。",
+            ));
+        }
+    };
+    let removal = prepare_removal(db, actor, &target, confirmation_token.is_none())?;
+    let mut details = json!(target);
+    if let Some(reference) = removal.quarantine.as_ref().and_then(|q| q.row_ref.as_ref()) {
+        details["row_ref"] = json!(reference);
+    }
     let now = now().timestamp_millis();
     let Some(token) = confirmation_token else {
-        let (token, expires) =
-            snapshot::issue_confirmation(db, &id, &binding, &Uuid::new_v4().to_string(), now)
-                .map_err(store_error)?;
+        let (token, expires) = snapshot::issue_confirmation(
+            db,
+            &removal.key,
+            &removal.binding,
+            &Uuid::new_v4().to_string(),
+            now,
+        )
+        .map_err(store_error)?;
         let mut reply = failure(
             "confirmation_required",
             "プラグインの公開解除には確認が必要です。",
-            json!({"plugin_id":id}),
+            details.clone(),
         );
         reply["status"] = json!("confirmation_required");
         reply["confirmation_token"] = json!(token);
         reply["expires_in"] = json!((expires - now + 999) / 1000);
-        reply["diff"] = json!({"plugin_id":id,"before":[],"after":[]});
-        if let Some(q) = isolated {
+        reply["diff"] = details;
+        reply["diff"]["before"] = json!(removal.before);
+        reply["diff"]["after"] = json!([]);
+        if let Some(q) = removal.quarantine {
             reply["summary"] = json!("隔離中のプラグインの登録を解除します。");
             reply["quarantine"] = json!(q);
         } else {
-            // Keep the declaration order in the existing removal preview.
-            let raw: Value = serde_json::from_slice(&raw).map_err(db_error)?;
-            let names: Vec<_> = raw["tools"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|t| &t["name"])
-                .collect();
-            reply["diff"]["before"] = json!(names);
             reply["summary"] = json!("このプラグインのツールをすべて公開解除します。");
         }
-        if let Some(next) = successor {
+        if let Some(next) = removal.successor {
             reply["diff"]["becomes_public"] = json!(next);
         }
         return Ok(reply);
     };
-    if !snapshot::matches_confirmation(db, &id, &binding, &token, now).map_err(store_error)? {
+    if !snapshot::matches_confirmation(db, &removal.key, &removal.binding, &token, now)
+        .map_err(store_error)?
+    {
         return Err(failure(
             "confirmation_mismatch",
             "確認した登録・主体・期限が一致しません。",
-            json!({"plugin_id":id}),
+            details,
         ));
     }
-    // Retain a legacy source marker so its unchanged file cannot silently
-    // re-enable the plugin on the next human connection.
-    db.execute("UPDATE plugins SET manifest=NULL WHERE id=?1", [&id])
+    // Retain the bundled source marker and the original, possibly non-text ID.
+    let changed = db
+        .execute(
+            "UPDATE plugins SET manifest=NULL WHERE rowid=?1",
+            [removal.rowid],
+        )
         .map_err(db_error)?;
-    db.execute("DELETE FROM confirmations WHERE file=?1", [&id])
+    if changed != 1 {
+        return Err(db_error("対象行の解除を保存できませんでした。"));
+    }
+    db.execute("DELETE FROM confirmations WHERE file=?1", [&removal.key])
         .map_err(db_error)?;
-    Ok(json!({"ok":true,"plugin_id":id,"status":"unregistered"}))
+    details["ok"] = json!(true);
+    details["status"] = json!("unregistered");
+    Ok(details)
 }
 
 pub fn manage(root: &Path, actor: &Actor, method: &str, args: Value) -> Result<Value> {
@@ -392,28 +539,76 @@ pub(super) fn sync_bundled(
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(db_error)?;
-    let previous = tx
-        .prepare("SELECT id,source FROM plugins WHERE source IS NOT NULL")
-        .map_err(db_error)?
-        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        .map_err(db_error)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(db_error)?;
-    for (id, source) in previous {
-        if !present.contains(&source) {
-            tx.execute("DELETE FROM plugins WHERE id=?1", [&id])
-                .map_err(db_error)?;
-            audit(
-                &tx,
-                actor,
-                "bundled/remove",
-                &json!({"source":source}),
-                &json!({"ok":true,"plugin_id":id}),
-            )?;
+    let mut protected_ids = BTreeSet::new();
+    let mut protected_files = BTreeSet::new();
+    let mut missing = Vec::new();
+    {
+        let mut stmt = tx
+            .prepare(&format!("{SELECT} WHERE source IS NOT NULL"))
+            .map_err(db_error)?;
+        let mut rows = stmt.query([]).map_err(db_error)?;
+        while let Some(row) = rows.next().map_err(db_error)? {
+            let stored = StoredRow::read(row).map_err(db_error)?;
+            match stored.decode() {
+                Ok(fields) => {
+                    let source = fields.source.expect("SELECT excludes NULL sources");
+                    if !present.contains(source) {
+                        missing.push((
+                            stored.rowid,
+                            source.to_owned(),
+                            json!({"ok":true,"plugin_id":fields.id}),
+                        ));
+                    }
+                }
+                Err(error) => {
+                    let source = stored
+                        .source
+                        .as_bytes()
+                        .ok()
+                        .and_then(|s| std::str::from_utf8(s).ok());
+                    if let Some(source) = source {
+                        if stored.removed() && !present.contains(source) {
+                            let q = stored.quarantine(error);
+                            missing.push((
+                                stored.rowid,
+                                source.to_owned(),
+                                json!({"ok":true,"plugin_id":q.plugin_id,"row_ref":q.row_ref}),
+                            ));
+                            continue;
+                        }
+                        protected_files.insert(source.to_owned());
+                    }
+                    if let Ok(id) = stored.id.as_str() {
+                        protected_ids.insert(id.to_owned());
+                    }
+                }
+            }
         }
+    }
+    for (rowid, source, result) in missing {
+        tx.execute("DELETE FROM plugins WHERE rowid=?1", [rowid])
+            .map_err(db_error)?;
+        audit(
+            &tx,
+            actor,
+            "bundled/remove",
+            &json!({"source":source}),
+            &result,
+        )?;
     }
     for (path, id, raw) in accepted {
         let source = path.file_name().unwrap().to_string_lossy();
+        if protected_ids.contains(&id) || protected_files.contains(source.as_ref()) {
+            log_rejection(
+                &path,
+                Some(&id),
+                manifest::Rejection::new(
+                    "unreadable_column",
+                    "登録簿の列を読み取れないため、この同梱ファイルの反映を保留しました。",
+                ),
+            );
+            continue;
+        }
         if has_case_variant(&tx, &id, Some(&source))? {
             log_rejection(&path, Some(&id), duplicate_plugin());
             continue;

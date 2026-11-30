@@ -1,0 +1,229 @@
+"""Exercise row recovery over real stdio in a fresh, synthetic SQLite workspace."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+import json
+import sqlite3
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+from plugin_hardening_stdio import confirm_args, empty_workspace
+from plugin_registry_stdio import DB, REGISTER, REMOVE, declaration, request, stage, view
+from plugin_stdio import INFO, NAME, install, manifest
+from stdio import DOC, GOLDEN, TOOLS, client
+from workflow_stdio import A, AGENT, OWNER, SERVICE, Harness
+
+
+def change(h, sql, params=()):
+    with closing(sqlite3.connect(h.root / DB)) as db, db:
+        return db.execute(sql, params).lastrowid
+
+
+def saved(h):
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        # Python's default TEXT conversion also rejects invalid UTF-8.
+        db.text_factory = bytes
+        return {r[0]: r[1:] for r in db.execute(
+            "SELECT rowid,typeof(id),id,typeof(generation),generation,typeof(source),source,"
+            "typeof(manifest),manifest FROM plugins ORDER BY rowid"
+        )}
+
+
+def confirm_row(c, diagnostic):
+    target = {"row_ref": diagnostic["row_ref"]}
+    reply = request(c, REMOVE, target, "confirmation_required")
+    assert reply["quarantine"] == diagnostic and reply["diff"] == {**target, "before": [], "after": []}
+    assert 0 < reply["expires_in"] <= 600 and reply["summary"]
+    return {**target, "confirmation_token": reply["confirmation_token"]}
+
+
+def blob_id(h):
+    install(h.root, manifest())
+    c = h.session(OWNER)
+    baseline = view(c)
+    request(c, REGISTER, stage(h, declaration("Review")))
+    change(h, "UPDATE plugins SET id=? WHERE id='Review'", (b"document_stats",))
+    before = saved(h)
+    tools, cap = view(c)
+    q, = cap.pop("plugins_quarantined")
+    assert (tools, cap) == baseline and set(tools) == set(TOOLS) | {NAME}
+    assert q["column"] == "id" and q["reason"] == "unreadable_column" and q["message"]
+    assert "plugin_id" not in q and q["row_ref"]
+    path = {"path": "team/" + DOC}
+    assert c.call("file_read_meta", path)["content_hash"] == "sha256:" + GOLDEN[DOC]
+    assert c.call(NAME, path)["block_count"] == 26
+    c.call("plugin.Review.outline", {}, "unsupported")
+    token = confirm_row(c, q)
+    with client(h.binary, h.root, token=h.tokens[A]) as other:
+        assert view(other)[1]["plugins_quarantined"] == [q]
+        request(other, REMOVE, token, "confirmation_mismatch")
+    for actor in (AGENT, SERVICE):
+        other = h.session(actor)
+        listed, public = view(other)
+        assert listed == tools and "plugins_quarantined" not in public and public["plugins"] == [INFO]
+        for body in (token, {"row_ref": q["row_ref"]}):
+            request(other, REMOVE, body, "permission_denied")
+    malformed = {"row_ref": {"value": token["confirmation_token"]}}
+    request(h.session(AGENT), REMOVE, malformed, "permission_denied")
+    request(c, REMOVE, malformed, "validation_failed", "invalid_arguments")
+    request(c, REMOVE, {"plugin_id": "document_stats", "confirmation_token": token["confirmation_token"]},
+            "confirmation_mismatch")
+    request(c, REMOVE, {**token, "plugin_id": "document_stats"}, "validation_failed", "invalid_arguments")
+    change(h, "CREATE TRIGGER fail_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'fixture'); END")
+    request(c, REMOVE, token, "validation_failed")
+    assert saved(h) == before
+    change(h, "DROP TRIGGER fail_audit")
+    assert request(c, REMOVE, token) == {"ok": True, "row_ref": q["row_ref"], "status": "unregistered"}
+    after = saved(h)
+    blob = next(n for n, values in before.items() if values[0] == b"blob")
+    assert after == {**before, blob: (*before[blob][:-2], b"null", None)}
+    assert view(c) == baseline
+    request(c, REMOVE, token, "confirmation_mismatch")
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        events = [json.loads(r[0]) for r in db.execute("SELECT entry FROM audit ORDER BY seq")]
+    actions = [e for e in events if e.get("row_ref") == q["row_ref"]]
+    assert any(e["actor"]["id"] == OWNER and e["status"] == "confirmation_required" for e in actions)
+    assert [e["actor"]["id"] for e in actions if e["confirmed"]] == [OWNER]
+    assert {e["actor"]["id"] for e in actions if e["status"] == "permission_denied"} == {AGENT, SERVICE}
+    assert token["confirmation_token"] not in json.dumps(events)
+
+
+def confirmation_binding(h):
+    c = h.session(OWNER)
+    request(c, REGISTER, stage(h, declaration("Keep")))
+    baseline = view(c)
+    payload = json.dumps(declaration("Test"))
+    sql = "INSERT INTO plugins(id,generation,manifest) VALUES(NULL,'same',?)"
+    first = change(h, sql, (payload,))
+    change(h, sql, (payload,))
+    a, b = view(c)[1]["plugins_quarantined"]
+    assert a["row_ref"] != b["row_ref"]
+    original = confirm_row(c, a)
+    request(c, REMOVE, {**original, "row_ref": b["row_ref"]}, "confirmation_mismatch")
+    request(c, REMOVE, {"row_ref": str(first)}, "validation_failed", "invalid_arguments")
+    # A different storage class for identical bytes must invalidate the reference.
+    change(h, "UPDATE plugins SET manifest=CAST(manifest AS BLOB) WHERE rowid=?", (first,))
+    request(c, REMOVE, original, "confirmation_mismatch")
+    request(c, REMOVE, {"row_ref": a["row_ref"]}, "not_found")
+    new, same = view(c)[1]["plugins_quarantined"]
+    assert new["row_ref"] != a["row_ref"] and same == b
+    stale = confirm_row(c, new)
+    change(h, "DELETE FROM plugins WHERE rowid=?", (first,))
+    change(h, "INSERT INTO plugins(rowid,id,generation,manifest) VALUES(?,NULL,'new',?)", (first, payload))
+    request(c, REMOVE, stale, "confirmation_mismatch")
+    replacement, same = view(c)[1]["plugins_quarantined"]
+    assert same == b and replacement["row_ref"] not in {new["row_ref"], a["row_ref"]}
+    expired = confirm_row(c, replacement)
+    change(h, "UPDATE confirmations SET expires=0 WHERE token=?", (expired["confirmation_token"],))
+    request(c, REMOVE, expired, "confirmation_mismatch")
+    request(c, REMOVE, confirm_row(c, replacement))
+    sessions = [c, h.session(A)]
+    tokens = [confirm_row(other, b) for other in sessions]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        replies = list(pool.map(lambda other, token: other.request(REMOVE, token), sessions, tokens))
+    assert sorted(r["ok"] for r in replies) == [False, True]
+    assert next(r for r in replies if not r["ok"])["error"]["code"] == "confirmation_mismatch"
+    assert view(c) == baseline
+
+
+def columns(h):
+    c = h.session(OWNER)
+    request(c, REGISTER, stage(h, declaration("Good")))
+    baseline = view(c)
+    for assignment, column in (
+        ("id=CAST(X'ff' AS TEXT)", "id"),
+        ("generation=X'0102'", "generation"),
+        ("generation=CAST(X'ff' AS TEXT)", "generation"),
+        ("source=X'fe'", "source"),
+        ("source=CAST(X'fe' AS TEXT)", "source"),
+    ):
+        request(c, REGISTER, stage(h, declaration("Damaged")))
+        change(h, "UPDATE plugins SET " + assignment + " WHERE id='Damaged'")
+        before = saved(h)
+        with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+            tools, cap = view(other)
+            q, = cap.pop("plugins_quarantined")
+            assert (tools, cap) == baseline and q["column"] == column and q["reason"] == "unreadable_column"
+            assert q.get("plugin_id") == (None if column == "id" else "Damaged")
+            token = confirm_row(other, q)
+            assert saved(h) == before
+            if column == "generation":
+                # A readable ID can still be used, with its own preview.
+                request(other, REMOVE, {"plugin_id": "Damaged", "confirmation_token": token["confirmation_token"]},
+                        "confirmation_mismatch")
+                r = request(other, REMOVE, {"plugin_id": "Damaged"}, "confirmation_required")
+                token = {"plugin_id": "Damaged", "confirmation_token": r["confirmation_token"]}
+            assert request(other, REMOVE, token)["row_ref"] == q["row_ref"]
+        assert view(c) == baseline
+
+
+def bundled_columns(h):
+    install(h.root, manifest("Old"), "old.json")
+    install(h.root, manifest("Expired"), "expired.json")
+    c = h.session(OWNER)
+    change(h, "UPDATE plugins SET id=CAST(id AS BLOB) WHERE id='Old'")
+    before = saved(h)
+    damaged = next(n for n, values in before.items() if values[0] == b"blob")
+    (h.root / ".office-plugins/expired.json").unlink()
+    install(h.root, manifest("Fresh"))
+    with client(h.binary, h.root, token=h.tokens[A]) as other:
+        tools, cap = view(other)
+        q, = cap["plugins_quarantined"]
+        assert set(tools) == set(TOOLS) | {"plugin.Fresh.count_blocks"} and q["column"] == "id"
+        assert saved(h)[damaged] == before[damaged]
+    (h.root / ".office-plugins/old.json").unlink()
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        assert view(other)[1]["plugins_quarantined"] == [q] and saved(h)[damaged] == before[damaged]
+        request(other, REMOVE, confirm_row(other, q))
+    install(h.root, manifest("Old"), "old.json")
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        assert set(view(other)[0]) == set(TOOLS) | {"plugin.Fresh.count_blocks"}
+    (h.root / ".office-plugins/old.json").unlink()
+    with client(h.binary, h.root, token=h.tokens[OWNER]):
+        assert damaged not in saved(h)
+    install(h.root, manifest("Old"), "old.json")
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        assert set(view(other)[0]) == set(TOOLS) | {"plugin.Old.count_blocks", "plugin.Fresh.count_blocks"}
+    assert "plugins_quarantined" not in view(c)[1]
+
+
+def bundled_repair(h):
+    d = manifest()
+    install(h.root, d)
+    c = h.session(OWNER)
+    baseline = view(c)
+    change(h, "UPDATE plugins SET manifest='{' WHERE id='document_stats'")
+    assert view(c)[1]["plugins_quarantined"][0]["reason"] == "invalid_json"
+    _, token = confirm_args(c, "document_stats")
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        assert view(other) == baseline
+        request(other, REMOVE, token, "confirmation_mismatch")
+    d["tools"].append({**d["tools"][0], "name": "plugin.document_stats.COUNT_BLOCKS"})
+    install(h.root, d)
+    change(h, "UPDATE plugins SET manifest=? WHERE id='document_stats'", (json.dumps(d),))
+    with client(h.binary, h.root, token=h.tokens[OWNER]) as other:
+        tools, cap = view(other)
+        q, = cap["plugins_quarantined"]
+        assert set(tools) == set(TOOLS) and q["reason"] == "duplicate_tool" and "row_ref" not in q
+        request(other, REMOVE, confirm_args(other, "document_stats")[1])
+
+
+def empty_registry(h):
+    empty_workspace(h)
+    c = h.session(OWNER)
+    baseline = view(c)
+    change(h, "INSERT INTO plugins(id,generation,manifest) VALUES(X'61','g','{}')")
+    q, = view(c)[1]["plugins_quarantined"]
+    request(c, REMOVE, confirm_row(c, q))
+    assert view(c) == baseline and len(baseline[0]) == 34
+    for name, digest in GOLDEN.items():
+        assert c.call("file_read_meta", {"path": "team/" + name})["content_hash"] == "sha256:" + digest
+
+
+if __name__ == "__main__":
+    case, binary = sys.argv[1:]
+    with tempfile.TemporaryDirectory() as root:
+        h = Harness(binary, Path(root))
+        with h.stack:
+            globals()[case](h)

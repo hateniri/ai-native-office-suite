@@ -5,6 +5,7 @@ fn scenario(case: &str) {
         Some(("plugin", case)) => ("plugin_stdio.py", case),
         Some(("registry", case)) => ("plugin_registry_stdio.py", case),
         Some(("hardening", case)) => ("plugin_hardening_stdio.py", case),
+        Some(("rows", case)) => ("plugin_row_stdio.py", case),
         Some(("composite", case)) => ("composite_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
@@ -345,6 +346,36 @@ fn plugin_hardening_resolves_legacy_collisions_without_losing_rows() {
 #[test]
 fn plugin_hardening_preserves_empty_registry_and_three_fixture_hashes() {
     scenario("hardening/empty_workspace");
+}
+
+#[test]
+fn plugin_row_isolation_keeps_a_blob_id_separate_from_the_same_text_id() {
+    scenario("rows/blob_id");
+}
+
+#[test]
+fn plugin_row_isolation_binds_confirmation_to_the_exact_stored_row() {
+    scenario("rows/confirmation_binding");
+}
+
+#[test]
+fn plugin_row_isolation_handles_unreadable_text_generation_and_source() {
+    scenario("rows/columns");
+}
+
+#[test]
+fn plugin_row_isolation_preserves_damaged_bundled_rows_while_importing_others() {
+    scenario("rows/bundled_columns");
+}
+
+#[test]
+fn plugin_row_isolation_repairs_a_bundled_manifest_from_its_valid_file() {
+    scenario("rows/bundled_repair");
+}
+
+#[test]
+fn plugin_row_isolation_returns_to_empty_registry_and_golden_hashes() {
+    scenario("rows/empty_registry");
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Workspace-local manifests, validated before publication.
 mod manifest;
+mod row;
 mod store;
 
 use crate::{
@@ -105,7 +106,12 @@ pub struct Plugins {
 
 #[derive(Serialize)]
 pub struct QuarantinedPlugin {
-    plugin_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plugin_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    row_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    column: Option<&'static str>,
     #[serde(flatten)]
     rejection: Rejection,
     #[serde(skip_serializing_if = "Option::is_none")]
