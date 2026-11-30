@@ -1320,3 +1320,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 - 第26バッチ留意2は、PDF変換器の入口を待つ最小上限5秒と、復元が速く締切場面だけが遅れる場合の失敗。留意3に従い、並行するstdio応答はJSON-RPCの要求IDで対応付ける。[第26バッチ判定](docs/REVIEW_BATCH26.md)
 - 第27バッチ留意3に従い、変異はビルド先を分け、各バイナリのハッシュを確認する。第28バッチ留意3として、要求者がID欄に送った文字列や構造は監査に残る。確認トークンと形式不正の参照を所定の欄に送った場合、その原文は監査本文に含まれなかった。[第27バッチ判定](docs/REVIEW_BATCH27.md)・[第28バッチ判定](docs/REVIEW_BATCH28.md)
 - 製品とサービスには `/tank` 上に別々の一時領域を作り、サービスは製品試験・プローブの終了後に単独実行する。サービスの18秒の締切場面は高負荷時に準備中に期限を迎え得る。対話シェルでは `set -eo pipefail` を含む全手順をサブシェルで実行する。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
+
+### 第32バッチの GitHub 反映
+
+2026-11-30 18:37:19 UTC、第32バッチの試験・監査文書・自己検証結果のコミット `c2422f1bafa89cd6163aaed0ee26cb067fd0ebaa` を `git push origin main` で反映した（終了コード0、更新範囲 `89c1b80..c2422f1`）。`git ls-remote origin refs/heads/main`、`git rev-parse origin/main`、`git rev-parse HEAD` の完全ハッシュは一致した。`git status --porcelain=v1 --untracked-files=all` の出力は0行で、作業ツリーはクリーンだった。
