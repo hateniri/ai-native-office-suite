@@ -394,6 +394,21 @@ fn plugin_row_audit_records_denied_targets_by_argument_and_reference_format() {
 }
 
 #[test]
+fn plugin_row_audit_keeps_numeric_ids_distinct_from_text() {
+    scenario("rows/audit_numeric_ids");
+}
+
+#[test]
+fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
+    scenario("rows/audit_combined_selectors");
+}
+
+#[test]
+fn plugin_row_audit_tracks_a_missing_negative_row_reference() {
+    scenario("rows/audit_negative_row_ref");
+}
+
+#[test]
 fn plugin_row_audit_preserves_empty_discovery_and_fixture_hashes_after_restart() {
     scenario("rows/audit_empty");
 }

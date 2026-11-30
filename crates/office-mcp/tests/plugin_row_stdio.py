@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+import hashlib
 import json
 import sqlite3
 import sys
@@ -322,6 +323,84 @@ def audit_denied_selectors(h):
         assert ("row_ref" in e) == (row_ref is not None) and e.get("row_ref") == row_ref, e
         assert e["confirmed"] is (status == "success") and set(e["arguments"]) == {"sha256"}, e
     assert malformed not in json.dumps(events) and token["confirmation_token"] not in json.dumps(events)
+
+
+def audit_edge_target(h):
+    owner = h.session(OWNER)
+    request(owner, REGISTER, stage(h, declaration("Keep")))
+    change(h, "INSERT INTO plugins(id,generation,manifest) VALUES('Saved-A',X'01','{}')")
+    diagnostic, = view(owner)[1]["plugins_quarantined"]
+    assert diagnostic["plugin_id"] == "Saved-A"
+    return confirm_row(owner, diagnostic)
+
+
+def check_edge_selector(h, selector, token, *, audit_id, audit_ref=None,
+                        human_preview, human_confirm, human_details):
+    before = saved(h)
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        for actor in (AGENT, SERVICE, OWNER):
+            c = h.session(actor)
+            for args, human_status in ((selector, human_preview),
+                                       ({**selector, "confirmation_token": token}, human_confirm)):
+                last_seq, = db.execute("SELECT MAX(seq) FROM audit").fetchone()
+                status = human_status if actor == OWNER else "permission_denied"
+                reply = request(c, REMOVE, args, status)
+                assert reply["error"]["details"] == (human_details if actor == OWNER else {}), reply
+                (raw,), = db.execute("SELECT entry FROM audit WHERE file='plugin_registry' AND seq>?",
+                                     (last_seq,)).fetchall()
+                event = json.loads(raw)
+                assert event["tool"] == REMOVE and event["actor"]["id"] == actor, event
+                assert event["status"] == reply["error"]["code"] and event["ok"] is False, event
+                assert event["confirmed"] is False, event
+                assert type(event["plugin_id"]) is type(audit_id) and event["plugin_id"] == audit_id, event
+                assert ("row_ref" in event) == (audit_ref is not None) and event.get("row_ref") == audit_ref, event
+                encoded = json.dumps(args, sort_keys=True, separators=(",", ":")).encode()
+                assert event["arguments"] == {"sha256": hashlib.sha256(encoded).hexdigest()}, event
+                assert token not in raw
+                if "row_ref" in selector and audit_ref is None:
+                    assert selector["row_ref"] not in raw
+    assert saved(h) == before
+
+
+def audit_numeric_ids(h):
+    token = audit_edge_target(h)["confirmation_token"]
+    check_edge_selector(h, {"plugin_id": 42}, token, audit_id=42,
+                        human_preview="validation_failed", human_confirm="validation_failed",
+                        human_details={"reason": "invalid_arguments"})
+    check_edge_selector(h, {"plugin_id": "42"}, token, audit_id="42",
+                        human_preview="not_found", human_confirm="not_found", human_details={"plugin_id": "42"})
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        counts = set(db.execute(
+            "SELECT json_type(entry,'$.plugin_id'), json_extract(entry,'$.plugin_id'), "
+            "json_extract(entry,'$.status'), COUNT(*) FROM audit "
+            "WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=? "
+            "AND json_extract(entry,'$.plugin_id') IN (42,'42') GROUP BY 1,2,3", (REMOVE,)
+        ))
+    assert counts == {("integer", 42, "permission_denied", 4), ("integer", 42, "validation_failed", 2),
+                      ("text", "42", "permission_denied", 4), ("text", "42", "not_found", 2)}, counts
+
+
+def audit_combined_selectors(h):
+    target = audit_edge_target(h)
+    ref = target["row_ref"]
+    check_edge_selector(h, {"plugin_id": "Keep", "row_ref": ref}, target["confirmation_token"],
+                        audit_id="Keep", audit_ref=ref, human_preview="validation_failed",
+                        human_confirm="validation_failed", human_details={"reason": "invalid_arguments"})
+    assert request(h.session(OWNER), REMOVE, target) == {
+        "ok": True, "row_ref": ref, "plugin_id": "Saved-A", "status": "unregistered",
+    }
+
+
+def audit_negative_row_ref(h):
+    token = audit_edge_target(h)["confirmation_token"]
+    assert -5 not in saved(h)
+    ref = "-5:" + "a" * 64
+    check_edge_selector(h, {"row_ref": ref}, token, audit_id=None, audit_ref=ref,
+                        human_preview="not_found", human_confirm="confirmation_mismatch", human_details={"row_ref": ref})
+    malformed = "-05:" + "a" * 64
+    check_edge_selector(h, {"row_ref": malformed}, token, audit_id=None,
+                        human_preview="validation_failed", human_confirm="validation_failed",
+                        human_details={"reason": "invalid_arguments"})
 
 
 def audit_empty(h):

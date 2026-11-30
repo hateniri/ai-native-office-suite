@@ -4,7 +4,7 @@
 
 ## 保存IDの扱い
 
-`office/plugins/unregister` は対象として文字列の `plugin_id` または `row_ref` の一方を受け取る。下表の `null` は JSON のキーと値があり、「省略」はキー自体がないことを示す。入口拒否の記録はプレビューと確認トークン付きの要求に共通する。
+人間が `office/plugins/unregister` で解除するには、文字列の `plugin_id` または `row_ref` の一方を指定する。監査には入口で拒否した要求や引数エラーも残る。下表の `null` は JSON のキーと値があり、「省略」はキー自体がないことを示す。監査の `status` には応答のエラーコード、解除成功時には `success` が入る。入口拒否の記録はプレビューと確認トークン付きの要求に共通する。
 
 | 主体・対象指定 | 応答 | 監査の `plugin_id` | 監査の `row_ref` |
 |---|---|---|---|
@@ -13,12 +13,19 @@
 | 人間、行は照合できたが `row_ref` の確認トークンが別の人間のもの | `confirmation_mismatch` | 読めた保存ID、読めなければ `null` | 照合した参照 |
 | 人間、形式は正しいが解除済みの `row_ref` | プレビューは `not_found`、確定は `confirmation_mismatch` | `null` | 引数の参照 |
 | 人間、`plugin_id` で登録行を照合 | 確認待ち、次いで解除成功 | 保存ID | 保存列の診断に参照があればその値、通常の登録行では省略 |
-| 人間、未登録の `plugin_id` | `not_found` | 引数のID | 省略 |
-| エージェント・サービス、`plugin_id` で入口拒否 | `permission_denied` | **引数のID**（未登録の値でも同じ） | **省略** |
+| 人間、未登録の文字列 `plugin_id`（例 `"42"`） | `not_found` | 引数の文字列 | 省略 |
+| エージェント・サービス、文字列 `plugin_id` で入口拒否 | `permission_denied` | 引数の文字列（未登録の `"42"` も同じ） | 省略 |
 | エージェント・サービス、形式の正しい `row_ref` で入口拒否 | `permission_denied` | `null` | 引数の参照 |
 | 形式不正の `row_ref` だけを対象に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | **`null`** | **省略** |
+| 数値 `42` を `plugin_id` に指定 | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | JSON 数値 `42` | 省略 |
+| 文字列 `plugin_id` と形式の正しい `row_ref` を同時指定（プレビュー・トークン付き確定） | エージェント・サービスは `permission_denied`、人間は `validation_failed`（`invalid_arguments`） | 引数の文字列 | 引数の参照 |
+| `-5:` と小文字16進64桁で、存在しない行を指定 | エージェント・サービスは `permission_denied`。人間のプレビューは `not_found`、トークン付き確定は `confirmation_mismatch` | `null` | 引数の負の行番号を含む参照 |
 
-エージェント・サービスの要求は行を読む前に拒否する。ID指定の拒否をIDで検索するとき、その値は要求者が指定した綴りであり、行の存在は確認されていない。有効な `row_ref` 指定の拒否は、保存IDが読める行でも参照で検索する。不正な参照で両方の識別子が使えないときは、主体・操作・時刻・結果で監査を絞り込める。[第26バッチの実測](PLUGIN_AUDIT_PATHS_AND_SPEED.md)
+エージェント・サービスの要求は行を読む前に拒否する。ID指定の拒否を検索するときは、要求者が指定したJSONの型と値を使う。該当する行の存在は未確認である。形式の正しい `row_ref` だけを指定して拒否された要求は、保存IDが読める行でも参照で検索する。不正な参照で両方の識別子が使えないときは、主体・操作・時刻・結果で監査を絞り込める。[第26バッチの実測](PLUGIN_AUDIT_PATHS_AND_SPEED.md)
+
+**監査の `plugin_id` は文字列とは限らず、集計時は型を確認すること。** SQLite の `json_type(entry,'$.plugin_id')` は数値 `42` に `integer`、文字列 `"42"` に `text`、明示的な JSON の `null` に `null`（文字列）を返す。両指定子が記録された拒否では、IDと参照はそれぞれ要求から採った値で、別々の登録行を指す場合もある。[型を区別する検索と件数](PLUGIN_AUDIT_EDGE_FORMS.md#監査の検索)
+
+`row_ref` の行番号は符号付き64ビット整数の標準の十進表記で、コロンの後に小文字16進64桁が続く。`-5` は照合に進み、`-05` は形式不正になる。形式不正の参照を `row_ref` に送った際の文字列や、`confirmation_token` に送ったトークンの原文は監査本文に含まれず、`arguments` に残るのは引数全体の SHA-256 だけだった。[プレビュー・確定の実測](PLUGIN_AUDIT_EDGE_FORMS.md#解除要求と監査)
 
 人間の `row_ref` 指定では、書き込みトランザクション内で行番号と内容を照合する。そこで得た隔離診断を保存IDの出所とした。マニフェストに別のIDが書かれていても、同じ綴りの公開行があっても、対象行の識別を保てる。この経路の成功応答は `ok=true`、`status="unregistered"`、`row_ref`、`plugin_id` を返す。同じ参照が監査にも残るため、IDが読めない行も参照に含まれる行番号で追跡できる。
 
