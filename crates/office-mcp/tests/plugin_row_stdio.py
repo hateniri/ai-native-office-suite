@@ -352,7 +352,8 @@ def check_edge_selector(h, selector, token, *, audit_id, audit_ref=None,
                 assert event["tool"] == REMOVE and event["actor"]["id"] == actor, event
                 assert event["status"] == reply["error"]["code"] and event["ok"] is False, event
                 assert event["confirmed"] is False, event
-                assert type(event["plugin_id"]) is type(audit_id) and event["plugin_id"] == audit_id, event
+                # JSON distinguishes true, 1 and 1.0 even inside arrays and objects.
+                assert json.dumps(event["plugin_id"], sort_keys=True) == json.dumps(audit_id, sort_keys=True), event
                 assert ("row_ref" in event) == (audit_ref is not None) and event.get("row_ref") == audit_ref, event
                 encoded = json.dumps(args, sort_keys=True, separators=(",", ":")).encode()
                 assert event["arguments"] == {"sha256": hashlib.sha256(encoded).hexdigest()}, event
@@ -378,6 +379,39 @@ def audit_numeric_ids(h):
         ))
     assert counts == {("integer", 42, "permission_denied", 4), ("integer", 42, "validation_failed", 2),
                       ("text", "42", "permission_denied", 4), ("text", "42", "not_found", 2)}, counts
+
+
+def audit_non_string_ids(h):
+    target = audit_edge_target(h)
+    token = target["confirmation_token"]
+    array_note, object_note = "array-note-28", "object-note-28"
+    values = (42.0, True, [42, array_note], {"note": object_note, "values": [True, 1, 1.0]}, 42)
+    invalid = {"reason": "invalid_arguments"}
+    for value in values:
+        check_edge_selector(h, {"plugin_id": value}, token, audit_id=value,
+                            human_preview="validation_failed", human_confirm="validation_failed", human_details=invalid)
+    check_edge_selector(h, {"plugin_id": "42"}, token, audit_id="42",
+                        human_preview="not_found", human_confirm="not_found", human_details={"plugin_id": "42"})
+    malformed = "28:invalid-audit-reference"
+    check_edge_selector(h, {"row_ref": malformed}, token, audit_id=None,
+                        human_preview="validation_failed", human_confirm="validation_failed", human_details=invalid)
+    assert request(h.session(OWNER), REMOVE, target)["plugin_id"] == "Saved-A"
+
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        removals = " FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?"
+        groups = dict(db.execute(
+            "SELECT json_type(entry,'$.plugin_id'), COUNT(*)" + removals +
+            " AND json_extract(entry,'$.plugin_id') IN (42,'42') GROUP BY 1", (REMOVE,)
+        ))
+        assert groups == {"integer": 6, "real": 6, "text": 6}, groups
+        integers, = db.execute(
+            "SELECT COUNT(*)" + removals + " AND json_type(entry,'$.plugin_id')='integer'"
+            " AND json_extract(entry,'$.plugin_id')=42", (REMOVE,)
+        ).fetchone()
+        assert integers == 6, integers
+        for literal, expected_count in ((array_note, 6), (object_note, 6), (malformed, 0), (token, 0)):
+            count, = db.execute("SELECT COUNT(*) FROM audit WHERE instr(entry,?)>0", (literal,)).fetchone()
+            assert count == expected_count, count
 
 
 def audit_combined_selectors(h):

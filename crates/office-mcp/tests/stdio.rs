@@ -399,6 +399,11 @@ fn plugin_row_audit_keeps_numeric_ids_distinct_from_text() {
 }
 
 #[test]
+fn plugin_row_audit_preserves_json_id_types_and_counts_integers_separately() {
+    scenario("rows/audit_non_string_ids");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }
