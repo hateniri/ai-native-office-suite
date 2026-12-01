@@ -1514,3 +1514,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 - 第27バッチ留意3に従い、変異はビルド先を分けてバイナリのハッシュを確認する。第28バッチ留意3として、要求者がID欄に送った文字列や構造は監査に残る。確認トークン・形式不正の参照を所定の欄に送ったときは原文を監査本文から除く。[第27バッチ判定](docs/REVIEW_BATCH27.md)・[第28バッチ判定](docs/REVIEW_BATCH28.md)
 - 製品回帰・プローブ・起点比較・文書再実行は初回から直列に実施する。全工程の終了後に別の `/tank` 専用一時領域へ切り替え、サービス回帰をseccomp無効・有効の順に各回単独で実行する。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
 - 第39バッチのD-013独立判定は監督側が別途実施する。
+
+### 第39バッチの GitHub 反映
+
+2026-12-01 16:56:21 UTC、実stdio試験・監査文書・両方式の計測手順・自己検証を含むコミット `16ee673ea2f94a72b5236b05fdb99e10f7baff85` を `git push origin main` で反映した（終了コード0、更新範囲 `dfa65b7..16ee673`）。`git ls-remote origin refs/heads/main`、`git rev-parse origin/main`、`git rev-parse HEAD` の完全ハッシュが一致した。`git status --porcelain=v1 --untracked-files=all` の出力は0行で、作業ツリーはクリーンだった。[GitHubの実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/16ee673ea2f94a72b5236b05fdb99e10f7baff85)
