@@ -1,4 +1,4 @@
-# 第31〜39バッチ　解除監査の数値の綴りと引数ハッシュ
+# 第31〜40バッチ　解除監査の数値の綴りと引数ハッシュ
 
 解除監査の数値IDと引数のSHA-256には、製品がJSONに**直列化した後の綴り**を使う。指数記号を小文字の `e` に揃え、省略された指数符号を `+` で補うため、`1E0` と `1e0` の記録はどちらも `1e+0` になる。指数部の先頭0は保持される。引数のキーは整列し、キーや区切りの前後の空白を除く。同じトークンを使えば、キー順や空白を変えても両入力のハッシュは一致する。`0.10e1` の記録は `0.10e+1` で、SQLiteで取り出した数値が同じ1.0でも別のハッシュになる。[第32バッチの実測](#第32バッチの実測)・[指数部の先頭0](#指数部の先頭0)・[運用文書](PLUGIN_ROW_AUDIT.md#保存idの扱い)
 
@@ -653,23 +653,100 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 
 両回とも複合15件・障害回復6件・通常ワークフロー18件が成功し、失敗・エラー・スキップは0だった。子プロセスを含む `connect` の内訳は各回とも `127.0.0.1` 宛て22回、`/var/run/nscd/socket` 宛て8回（すべて `ENOENT`）。`bind` は `127.0.0.1` に4回、`::1` に18回だった。両方のトレースを同じ `awk` で集計した。
 
+## 第40バッチの自己検証
+
+### 文書再実行1回の通信
+
+掲載手順を `REPEAT_DOC_REPLAY=1` で実行し、1回目（`replay/`、20:54:25–20:56:24 UTC）と再現確認（`replay-check/`、20:56:25–20:58:19 UTC）で、それぞれ新しい登録簿13個を作った。serde_jsonの数値判定4行は本文の表に一致し、掲載SQL 18本の出力は検証ディレクトリ名を除いて両回とも第39バッチの保存出力に一致した。出力の照合には保存ログを使い、各回の `sqlite3` 起動は掲載SQLの18回だった。[数値判定の表](#serde_jsonの数値判定)・[再実行手順](#再実行)
+
+| 工程と各ディレクトリ内のトレース | nscd宛て `connect` 1回目 | nscd宛て `connect` 再現確認 | 宛先・戻り値 | `bind`（各回） | 名前なし行（各回） |
+|---|---:|---:|---|---:|---:|
+| 登録簿13個の作成 `registries.trace` | 0 | 0 | — | 0 | 0 |
+| 掲載SQL 18本 `sql.trace` | 36 | 36 | `AF_UNIX /var/run/nscd/socket`、全件 `-1 ENOENT` | 0 | 0 |
+| その他（Cargo・serde_jsonの数値判定） `flags.trace` | 0 | 0 | — | 0 | 0 |
+| 各回の合計 | **36** | **36** | 外部接続0回 | **0** | **0** |
+
+両方の `sql.trace` で、Pythonが受け取った `SIGCHLD` の子PID 18個が `connect` の接続元PID 18個と一致し、各PIDに2回ずつ記録されていた。SQLite CLI 3.46.1を文ごとに1回起動したため、1回の手順で **18起動 × 2回 = 36回**、再現確認を含む2回の合計は72回となる。子プロセスを含めてIP宛ての接続は両回とも0回。この検証機（glibc 2.43）ではnscdのソケットが存在しなかった。nscdの稼働状況や名前解決の設定によって、試行回数や戻り値は変わり得る。
+
+### 第39バッチの108回の内訳（補足）
+
+第39バッチの自己検証とWORKLOGの「`connect` 108回」は、当時の検証用 `replay.py` 全体を子プロセス込みで測った値である。保存された `target/batch39-check.i75TzeUD/replay.trace` では54個のPIDが各2回、すべて `AF_UNIX /var/run/nscd/socket` に接続を試みて `-1 ENOENT` となった。当時の再実行手順では登録簿作成とSQLをトレースの外で実行しており、手順末尾の集計にはこの108回が入らなかった。[第39バッチの自己検証](#第39バッチの自己検証)・[当時のWORKLOG](../WORKLOG.md#第39バッチの自己検証)
+
+| 第39バッチで検証用スクリプトが実行した工程 | `sqlite3` CLIの起動回数 | nscd宛ての `connect` |
+|---|---:|---:|
+| 登録簿13個の作成・serde_jsonの数値判定 | 0 | 0 |
+| 文書に掲載されたSQL 18本 | 18 | 36 |
+| 手順外で綴りを1種類に限定した検索（SQL 10〜16・18の各結果行） | 36 | 72 |
+| 全体 | 54 | 108 |
+
+保存トレースの `SIGCHLD` の `si_pid` を接続元PIDと突き合わせると、掲載SQLを回したPython（PID 926272）の子18個で36回、追加検索を回した親（PID 917476）の子36個で72回だった。第39バッチ判定は登録簿作成と掲載SQLをそれぞれ計測し、作成0回、SQL 18本で36回を観測した。両記録の差72回は、実装者が追加で実行した36検索の分である。[第39バッチ判定の留意1](REVIEW_BATCH39.md#指摘留意判定を変えないもの)
+
+### 新しいビルド先と製品回帰
+
+2026-12-01 UTC、専用ディレクトリ `target/batch40-check.bmexOKmY` に `target` が存在しないことをビルド前に確認した。`cargo build --locked --workspace` は依存関係とワークスペースの全5クレートをコンパイルし、216.87秒、`Compiling` 177行、終了コード0だった。fmtの出力は0バイト、全ターゲットのClippy警告は0件。以下の実行には同じビルド先を使い、ビルド・試験の並列数はともに1とした。[開始・終了と実行環境](../WORKLOG.md#第40バッチの自己検証)
+
+| 製品回帰 | 開始–終了（UTC） | strace込み（秒） | 成功 | 失敗 | 無視 | `connect` | `bind` | 名前なし行 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| seccomp有効 | 20:01:25–20:25:37 | 1,452.05 | 220 | 0 | 0 | 0 | 0 | 0 |
+| seccomp無効 | 20:25:39–20:47:45 | 1,326.09 | 220 | 0 | 0 | 0 | 0 | 0 |
+
+両回とも初回で既存220件が成功した。内訳はoffice-core 77件、office-inspect 2件、office-mcp単体3件・実stdio 115件、office-pdf 12件、office-web 11件。子プロセスを含めて外部接続は0回だった。
+
+製品回帰後に監査関連23件が全件成功した。起点 `ccbfad0` と今回の製品はいずれもプラグイン無しで公開34ツール。`--print-registry` の出力は両製品と `docs/schemas/mcp-tools.json` で88,499バイトすべてが一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。起点・今回の実stdioで6応答をすべて受け取ってからstdinを閉じ、要求ID順の生バイトを比較した。3回とも33,478バイト全バイト一致（SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`）。監査プローブ、固定出力、実stdio比較3回でも、子プロセスを含む `connect`・`bind`・名前なし行は各0だった。[比較に使ったコード](../crates/office-mcp/tests/compare_stdio.py)
+
+| 固定原稿 | 起点・今回の実stdioと `office-inspect` で一致したSHA-256 |
+|---|---|
+| `weekly-report.jmd` | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| `invoice.jsheet` | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| `proposal.jslide` | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
+
+### サービス回帰の両方式計測
+
+すべての製品試験・プローブ・起点比較と文書の再現確認が終わった20:58:19 UTCの後、サービス39件を無効、有効の順に単独実行した。両回とも `target/batch18/venv/bin/python` の `tempfile.gettempdir()` は検証ディレクトリの `service-tmp`（`/tank` のZFS）だった。
+
+| サービス回帰 | 開始–終了（UTC） | unittest（秒） | strace込み（秒） | 成功 | 名前付き `connect` | 名前付き `bind` | 名前なし行 | 外部接続 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| seccomp無効 | 20:58:20–21:07:49 | 565.794 | 568.79 | 39 | 30 | 22 | 0 | 0 |
+| seccomp有効 | 21:07:50–21:16:59 | 547.166 | 548.98 | 39 | 30 | 22 | 0 | 0 |
+
+両回とも複合15件、障害回復6件、通常ワークフロー18件が全件成功し、失敗・エラー・スキップは0件。子プロセスを含め、各回の `connect` は `127.0.0.1` 宛て22回（`-1 EINPROGRESS`）と `/var/run/nscd/socket` 宛て8回（`-1 ENOENT`）、`bind` は `127.0.0.1` に4回、`::1` に18回（すべて戻り値0）だった。開始時の1分 load average は順に2.61・2.88で、両回とも直前1秒の標本に他の重いプロセスは見られなかった。[負荷標本と直列実行の記録](../WORKLOG.md#第40バッチの自己検証)
+
 ## 再実行
 
-`/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。**初回から直列に**、製品回帰2回、監査プローブ、起点との比較、文書の登録簿作成とSQL、サービス回帰2回の順で、各工程の終了を待って次に進む。サービスは専用の一時領域に切り替えて単独で実行する。対話シェルでは先頭と末尾の丸括弧を含めて実行すると、`set -eo pipefail` と `TMPDIR` の設定がサブシェル内に適用される。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)・[第38バッチ判定の留意2・3](REVIEW_BATCH38.md#指摘留意判定を変えないもの)
+`/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。**初回から直列に**、新しいビルド先での全体ビルド、製品回帰2回、監査プローブ、起点との比較、文書再実行、サービス回帰2回の順で、各工程の終了を待って次に進む。開始・終了時刻と終了コードは `timeline`、所要秒数は各 `.time`、開始時の load average と稼働プロセスの1秒間のCPU使用率（`pidstat`）は各 `.load` に残る。先頭と末尾の丸括弧を含めて実行すると、各設定はサブシェル内に適用される。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)・[第39バッチ判定の留意事項](REVIEW_BATCH39.md#指摘留意判定を変えないもの)
+
+検証用ディレクトリの下に作る `target` の絶対パスを `CARGO_TARGET_DIR` に設定する。製品試験の内部から起動したCargoも、プローブ・文書・サービスが呼ぶバイナリもこのビルド先を使う。比較用の起点製品は判定記録 `ccbfad0` から展開し、同じ検証ディレクトリの `baseline-target` にビルドする。
 
 通信は `strace -f` で子プロセスまで追う。タスクの強制終了とトレース処理が競合すると、`--seccomp-bpf` の有無にかかわらず、呼び出し欄が `???(` で始まる名前なし行が出得る。第37バッチの独立判定では seccomp 有効時に `???( <detached ...>` が1行、無効時にも `???( <unfinished ...>` が2行あり、後者の各PIDは直後に `SIGKILL` で終了した。下の `awk` は両ログでこの接頭辞の行をすべて `unnamed` に数え、`connect`・`bind` の計数から除く。呼び出し名が付いた `connect(... <unfinished ...>` は開始行で1回と数える。同じ製品全件を両方式で測り、それぞれの名前付き呼び出し数を確認する。サービスでは宛先も確認する。[第37バッチ判定の留意1](REVIEW_BATCH37.md#指摘留意判定を変えないもの)
 
 サービス39件はseccomp無効（`plain`）、有効（`bpf`）の順に単独実行する。方式ごとに名前付きの `connect` と `bind`、名前なし行の件数を別々のログから数え、IPとUnixソケットの宛先を確認する。起点比較では常に6応答を受信してからstdinを閉じる。過去の即時EOFの分布も再現したい場合は `OBSERVE_STDIO_EOF=1` を指定すると、文書再実行の後に補助観測（直列と4並行）だけが走り、その終了後にサービスが始まる。[即時EOFの観測条件](#即時eofの応答数)
+
+文書再実行1回で、serde_jsonの数値判定、13個の登録簿作成、掲載SQL 18本をそれぞれ子プロセス込みで計測する。`replay/{flags,registries,sql}.trace` が対応する。SQLごとに `sqlite3 -readonly` を1回起動する。再現性も確かめるときは `REPEAT_DOC_REPLAY=1` を指定する。同じ3工程を新しい登録簿で繰り返し、2回目のログとトレースを `replay-check/` に残す。末尾の集計は実行回・工程ごとの値を表示する。
 
 ```sh
 (
   set -eo pipefail
   repo_dir=$(pwd -P)
   mkdir -p "$repo_dir/target"
-  run_dir=$(mktemp -d "$repo_dir/target/batch39-check.XXXXXXXX")
+  run_dir=$(mktemp -d "$repo_dir/target/batch40-check.XXXXXXXX")
+  echo "$run_dir"
   mkdir "$run_dir/product-tmp" "$run_dir/service-tmp"
   export TMPDIR="$run_dir/product-tmp" CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1
+  export CARGO_TARGET_DIR="$run_dir/target"
+  bin_dir="$CARGO_TARGET_DIR/debug"
+  base_bin_dir="$run_dir/baseline-target/debug"
   df -PT "$TMPDIR" "$run_dir/service-tmp"
+  record() (
+    label=$1
+    shift
+    { cat /proc/loadavg; LC_ALL=C pidstat -u -h 1 1; } > "$run_dir/$label.load"
+    printf 'START %s %s\n' "$label" "$(date -u '+%F %T.%N UTC')" | tee -a "$run_dir/timeline"
+    rc=0
+    /usr/bin/time -f '%e %x' -o "$run_dir/$label.time" "$@" > "$run_dir/$label.log" 2>&1 || rc=$?
+    printf 'END %s %d %s\n' "$label" "$rc" "$(date -u '+%F %T.%N UTC')" | tee -a "$run_dir/timeline"
+    if (( rc )); then tail -n 20 "$run_dir/$label.log" >&2; fi
+    return "$rc"
+  )
   check_tmpdir() {
     "$1" -B - <<'PY'
 import os
@@ -681,34 +758,48 @@ assert selected == Path(os.environ["TMPDIR"]) and selected.is_relative_to("/tank
 print(sys.executable, selected)
 PY
   }
-  check_tmpdir python3
-  cargo build --locked --workspace
-  cargo fmt --check
-  cargo clippy --locked --workspace --all-targets -- -D warnings
-  strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/product-bpf.trace" \
-    cargo test --locked --workspace 2>&1 | tee "$run_dir/product-bpf.log"
-  strace -f -qq -e trace=connect,bind -o "$run_dir/product-plain.trace" \
-    cargo test --locked --workspace 2>&1 | tee "$run_dir/product-plain.log"
-  strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/focused.trace" \
+  check_tmpdir python3 | tee "$run_dir/product-tmp.log"
+  test ! -e "$CARGO_TARGET_DIR"
+  printf 'absent %s %s\n' "$CARGO_TARGET_DIR" "$(date -u '+%F %T.%N UTC')" | tee "$run_dir/build-target.before"
+  record build cargo build --locked --workspace
+  awk '/^[[:space:]]*Compiling / {n++} END {print n+0, "Compiling"; exit !n}' "$run_dir/build.log"
+  record fmt cargo fmt --check
+  test ! -s "$run_dir/fmt.log"
+  record clippy cargo clippy --locked --workspace --all-targets -- -D warnings
+  record product-bpf strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/product-bpf.trace" \
+    cargo test --locked --workspace
+  record product-plain strace -f -qq -e trace=connect,bind -o "$run_dir/product-plain.trace" \
+    cargo test --locked --workspace
+  record focused strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/focused.trace" \
     cargo test --locked -p office-mcp --test stdio plugin_row_audit_
-  target/debug/office-mcp --print-registry > "$run_dir/registry.json"
-  cmp "$run_dir/registry.json" docs/schemas/mcp-tools.json
-  wc -c "$run_dir/registry.json"
 
   mkdir "$run_dir/baseline-src"
-  git archive 790666b | tar -x -C "$run_dir/baseline-src"
-  cargo build --locked --manifest-path "$run_dir/baseline-src/Cargo.toml" \
+  git archive ccbfad0 | tar -x -C "$run_dir/baseline-src"
+  record baseline-build cargo build --locked --manifest-path "$run_dir/baseline-src/Cargo.toml" \
     --target-dir "$run_dir/baseline-target" -p office-mcp -p office-inspect
-  "$run_dir/baseline-target/debug/office-mcp" --print-registry > "$run_dir/baseline-registry.json"
-  cmp "$run_dir/baseline-registry.json" "$run_dir/registry.json"
-  for name in weekly-report.jmd invoice.jsheet proposal.jslide; do
-    "$run_dir/baseline-target/debug/office-inspect" "tests/fixtures/$name"
-    target/debug/office-inspect "tests/fixtures/$name"
-  done
+  record fixed strace -f -qq -e trace=connect,bind -o "$run_dir/fixed.trace" \
+    python3 -B - "$run_dir" "$bin_dir" "$base_bin_dir" <<'PY'
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
+sys.path.insert(0, "crates/office-mcp/tests")
+from stdio import FIXTURES, GOLDEN
+
+schema = Path("docs/schemas/mcp-tools.json").read_bytes()
+for label, directory in zip(("current", "baseline"), map(Path, sys.argv[2:]), strict=True):
+    registry = subprocess.check_output([directory / "office-mcp", "--print-registry"])
+    (Path(sys.argv[1]) / f"{label}-registry.json").write_bytes(registry)
+    assert registry == schema and len(registry) == 88499
+    print(label, len(registry), hashlib.sha256(registry).hexdigest())
+    for name, digest in GOLDEN.items():
+        lines = subprocess.check_output([directory / "office-inspect", FIXTURES / name], text=True).splitlines()
+        assert f"content_hash: sha256:{digest}" in lines, (name, lines)
+        print(label, name, digest)
+PY
   for attempt in 1 2 3; do
-    strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/compare-$attempt.trace" \
-      python3 -B crates/office-mcp/tests/compare_stdio.py \
-        "$run_dir/baseline-target/debug/office-mcp" "$repo_dir/target/debug/office-mcp"
+    record "compare-$attempt" strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/compare-$attempt.trace" \
+      python3 -B crates/office-mcp/tests/compare_stdio.py "$base_bin_dir/office-mcp" "$bin_dir/office-mcp"
   done
   # 起点の一時コピーで、製品と同じCargo.lockと機能設定を使って3述語とas_f64の表を再現する。
   mkdir -p "$run_dir/baseline-src/crates/office-mcp/examples"
@@ -720,10 +811,16 @@ fn main() {
     }
 }
 RS
-  cargo run --quiet --locked --manifest-path "$run_dir/baseline-src/Cargo.toml" \
-    --target-dir "$run_dir/baseline-target" -p office-mcp --example audit_number_flags
+  replay_document() (
+    pass=$1
+    replay_dir="$run_dir/$pass"
+    mkdir "$replay_dir"
+    record "$pass/flags" strace -f -qq -e trace=connect,bind -o "$replay_dir/flags.trace" \
+      cargo run --quiet --locked --manifest-path "$run_dir/baseline-src/Cargo.toml" \
+        --target-dir "$run_dir/baseline-target" -p office-mcp --example audit_number_flags
 
-  python3 -B - "$run_dir" <<'PY'
+    record "$pass/registries" strace -f -qq -e trace=connect,bind -o "$replay_dir/registries.trace" \
+      python3 -B - "$replay_dir" "$bin_dir/office-mcp" <<'PY'
 from pathlib import Path
 import sys
 sys.path.insert(0, "crates/office-mcp/tests")
@@ -742,12 +839,13 @@ for name, scenario in (("ids", audit_number_spellings), ("serialized-ids", audit
                        ("exponent-leading-zero", audit_exponent_leading_zero)):
     root = Path(sys.argv[1]) / name
     root.mkdir()
-    h = Harness("target/debug/office-mcp", root)
+    h = Harness(sys.argv[2], root)
     with h.stack:
         scenario(h)
 PY
-  # 各節のSQLを掲載順に実行し、対応する登録簿の実測表と照合する。
-  python3 -B - "$run_dir" docs/PLUGIN_AUDIT_SPELLING.md <<'PY'
+    # 各節のSQLを掲載順に実行する。出力は同じディレクトリの sql.log に残る。
+    record "$pass/sql" strace -f -qq -e trace=connect,bind -o "$replay_dir/sql.trace" \
+      python3 -B - "$replay_dir" docs/PLUGIN_AUDIT_SPELLING.md <<'PY'
 from pathlib import Path
 import re
 import subprocess
@@ -762,39 +860,38 @@ for index, (name, query) in enumerate(zip(registries, queries, strict=True), 1):
     print(f"SQL {index} {db}", flush=True)
     subprocess.run(["sqlite3", "-readonly", db], input=query, text=True, check=True)
 PY
+  )
+  replay_document replay
+  if [[ ${REPEAT_DOC_REPLAY:-0} == 1 ]]; then replay_document replay-check; fi
 
   if [[ ${OBSERVE_STDIO_EOF:-0} == 1 ]]; then
-    strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/eof.trace" \
-      python3 -B crates/office-mcp/tests/observe_stdio_eof.py \
-        "$run_dir/baseline-target/debug/office-mcp" "$repo_dir/target/debug/office-mcp" \
-        > "$run_dir/eof.jsonl" 2> "$run_dir/eof.stderr" || \
+    record eof bash -c 'dir=$1; shift; exec "$@" > "$dir/eof.jsonl" 2> "$dir/eof.stderr"' bash "$run_dir" \
+      strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/eof.trace" python3 -B crates/office-mcp/tests/observe_stdio_eof.py \
+        "$base_bin_dir/office-mcp" "$bin_dir/office-mcp" || \
       printf '即時EOFの補助観測は終了コード%d。詳細は %s/eof.stderr を参照。\n' "$?" "$run_dir" >&2
     cat "$run_dir/eof.jsonl"
   fi
 
   cd "$repo_dir/services/workflow-langgraph"
   export TMPDIR="$run_dir/service-tmp"
-  export OFFICE_MCP_BIN="$repo_dir/target/debug/office-mcp"
-  export OFFICE_INSPECT_BIN="$repo_dir/target/debug/office-inspect"
+  export OFFICE_MCP_BIN="$bin_dir/office-mcp" OFFICE_INSPECT_BIN="$bin_dir/office-inspect"
   service_python="$repo_dir/target/batch18/venv/bin/python"
-  check_tmpdir "$service_python"
   for mode in plain bpf; do
+    check_tmpdir "$service_python" | tee "$run_dir/service-$mode-tmp.log"
     flags=()
     if [[ $mode == bpf ]]; then flags+=(--seccomp-bpf); fi
-    /usr/bin/time -f '%e %x' -o "$run_dir/service-$mode.time" \
-      strace -f -qq "${flags[@]}" -e trace=connect,bind -o "$run_dir/service-$mode.trace" \
-      "$service_python" -B -m unittest discover -v -s tests 2>&1 | tee "$run_dir/service-$mode.log"
-    cat "$run_dir/service-$mode.time"
+    record "service-$mode" strace -f -qq "${flags[@]}" -e trace=connect,bind -o "$run_dir/service-$mode.trace" \
+      "$service_python" -B -m unittest discover -v -s tests
   done
-  # 名前付き呼び出しだけを数える。名前なし行は別に表示し、サービスの宛先は原文で確認する。
-  for trace in "$run_dir"/*.trace; do
+  # サービスと文書再実行の宛先・戻り値を確認する。未完の呼び出しは同じPIDの resumed 行と組にして読む。
+  for trace in "$run_dir"/*.trace "$run_dir"/replay*/*.trace; do
     awk '/^[[:space:]]*([0-9]+[[:space:]]+)?connect\(/ {c++}
          /^[[:space:]]*([0-9]+[[:space:]]+)?bind\(/ {b++}
          /^[[:space:]]*([0-9]+[[:space:]]+)?\?\?\?\(/ {u++}
          END {printf "%s connect=%d bind=%d unnamed=%d\n", FILENAME,c,b,u}' "$trace"
   done
-  for trace in "$run_dir/service-plain.trace" "$run_dir/service-bpf.trace"; do
-    awk '/^[[:space:]]*([0-9]+[[:space:]]+)?(connect|bind)\(/ {print FILENAME, $0}
+  for trace in "$run_dir"/service-*.trace "$run_dir"/replay*/*.trace; do
+    awk '/^[[:space:]]*([0-9]+[[:space:]]+)?((connect|bind)\(|<\.\.\. (connect|bind) resumed>)/ {print FILENAME, $0}
          /^[[:space:]]*([0-9]+[[:space:]]+)?\?\?\?\(/ {print FILENAME, "unnamed", $0}' "$trace"
   done
 )
