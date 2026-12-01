@@ -1448,3 +1448,7 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 - 第27バッチ留意3に従い、変異はビルド先を分けてバイナリのハッシュを確認する。第28バッチ留意3として、要求者がID欄に送った文字列や構造は監査に残る。確認トークン・形式不正の参照を所定の欄に送ったときは原文を監査本文から除く。[第27バッチ判定](docs/REVIEW_BATCH27.md)・[第28バッチ判定](docs/REVIEW_BATCH28.md)
 - 製品とサービスは `/tank` 上の専用一時領域を別々に使い、製品試験・プローブの終了後にサービス回帰を単独実行する。サービスの18秒の締切場面は高負荷時に準備中に期限を迎え得る。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
 - 第37バッチのD-013独立判定は監督側が別途実施する。
+
+### 第37バッチの GitHub 反映
+
+2026-12-01 04:28:20 UTC、実stdio試験・結果文書・運用文書・自己検証のコミット `3dfba4b9f8468674ca5327bad34b0fcab2f77153` を `git push origin main` で反映した（終了コード0、更新範囲 `e89908f..3dfba4b`）。`git ls-remote origin refs/heads/main`、`git rev-parse origin/main`、`git rev-parse HEAD` の完全ハッシュが一致した。`git status --porcelain=v1 --untracked-files=all` の出力は0行で、作業ツリーはクリーンだった。
