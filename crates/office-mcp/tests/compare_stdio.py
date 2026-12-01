@@ -11,10 +11,14 @@ import tempfile
 from stdio import FIXTURES, GOLDEN, TOOLS
 
 
+def encode_message(message):
+    return (json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode()
+
+
 async def read_batch(process, messages):
     pending = {message["id"] for message in messages if "id" in message}
     for message in messages:
-        process.stdin.write((json.dumps({"jsonrpc": "2.0", **message}) + "\n").encode())
+        process.stdin.write(encode_message(message))
     await process.stdin.drain()
     replies = {}
     while pending:
@@ -29,7 +33,7 @@ async def read_batch(process, messages):
     return replies
 
 
-async def capture(binary):
+def prepare_session(root):
     initialize = {
         "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-11-25", "capabilities": {},
@@ -40,11 +44,16 @@ async def capture(binary):
         {"id": 2, "method": "tools/list", "params": {}},
         {"id": 3, "method": "tools/call", "params": {"name": "office_get_capabilities", "arguments": {}}},
     ]
+    for request_id, name in enumerate(GOLDEN, 4):
+        shutil.copyfile(FIXTURES / name, root / name)
+        requests.append({"id": request_id, "method": "tools/call",
+                         "params": {"name": "file_read_meta", "arguments": {"path": name}}})
+    return initialize, requests
+
+
+async def capture(binary):
     with tempfile.TemporaryDirectory() as tmp:
-        for request_id, name in enumerate(GOLDEN, 4):
-            shutil.copyfile(FIXTURES / name, Path(tmp) / name)
-            requests.append({"id": request_id, "method": "tools/call",
-                             "params": {"name": "file_read_meta", "arguments": {"path": name}}})
+        initialize, requests = prepare_session(Path(tmp))
         env = os.environ.copy()
         env.pop("OFFICE_MCP_TOKEN", None)
         process = await asyncio.create_subprocess_exec(

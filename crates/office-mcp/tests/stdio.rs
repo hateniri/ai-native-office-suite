@@ -434,6 +434,16 @@ fn plugin_row_audit_preserves_wide_integers_that_round_to_the_same_sql_value() {
 }
 
 #[test]
+fn plugin_row_audit_integer_search_at_i64_min_matches_rounded_neighbors() {
+    scenario("rows/audit_i64_min_search");
+}
+
+#[test]
+fn plugin_row_audit_numeric_search_at_two_to_the_64th_separates_real_spellings() {
+    scenario("rows/audit_u64_real_search");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

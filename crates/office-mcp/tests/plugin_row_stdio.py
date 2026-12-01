@@ -613,6 +613,56 @@ def audit_wide_integers(h):
         assert counts == (24, 12, 12), counts
 
 
+def check_exact_number_lookups(db, expected):
+    for spelling, json_kind, sql_kind, value, count in expected:
+        rows = db.execute("""
+            SELECT json_type(entry,'$.plugin_id'), typeof(json_extract(entry,'$.plugin_id')),
+                   json_extract(entry,'$.plugin_id'), COUNT(*)
+            FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?
+              AND (entry -> '$.plugin_id')=?
+            GROUP BY 1,2,3
+        """, (REMOVE, spelling)).fetchall()
+        assert rows == [(json_kind, sql_kind, value, count)], (spelling, rows)
+
+
+def audit_i64_min_search(h):
+    minimum = "-9223372036854775808"
+    one_below = "-9223372036854775809"
+    two_below = "-9223372036854775810"
+    check_number_requests(h, ((spelling, spelling) for spelling in (minimum, one_below, two_below)),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        boundary = -(2**63)
+        check_id_counts(db, "= -9223372036854775808", {("integer", boundary, 36)}, {boundary: 36})
+        check_exact_number_lookups(db, (
+            (minimum, "integer", "integer", boundary, 12),
+            (one_below, "integer", "real", float(boundary), 12),
+            (two_below, "integer", "real", float(boundary), 12),
+        ))
+
+
+def audit_u64_real_search(h):
+    u64_max = "18446744073709551615"
+    above_u64 = "18446744073709551616"
+    decimal = u64_max + ".0"
+    exponent = u64_max + "e+0"
+    scientific = "1.8446744073709552e+19"
+    check_number_requests(h, ((u64_max, u64_max), (above_u64, above_u64), (decimal, decimal),
+                              (u64_max + "e0", exponent), ("1.8446744073709552e19", scientific)),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        rounded = float(2**64)
+        check_id_counts(db, "= 18446744073709551616",
+                        {("integer", rounded, 24), ("real", rounded, 36)}, {rounded: 24})
+        check_exact_number_lookups(db, (
+            (u64_max, "integer", "real", rounded, 12),
+            (above_u64, "integer", "real", rounded, 12),
+            (decimal, "real", "real", rounded, 12),
+            (exponent, "real", "real", rounded, 12),
+            (scientific, "real", "real", rounded, 12),
+        ))
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]
