@@ -704,6 +704,49 @@ def audit_negative_two_to_64_search(h):
         ))
 
 
+def audit_i64_max_real_search(h):
+    maximum = "9223372036854775807"
+    one_above = "9223372036854775808"
+    decimal = maximum + ".0"
+    scientific = "9.223372036854775807e+18"
+    spellings = (maximum, one_above, decimal, scientific)
+    check_number_requests(h, ((s, s) for s in spellings), wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        max_value = 2**63 - 1
+        rounded = float(2**63)
+        check_id_counts(db, "= 9223372036854775807", {("integer", max_value, 12)}, {max_value: 12})
+        check_id_counts(db, "= 9223372036854775808",
+                        {("integer", rounded, 12), ("real", rounded, 24)}, {rounded: 12})
+        check_exact_number_lookups(db, (
+            (maximum, "integer", "integer", max_value, 12),
+            (one_above, "integer", "real", rounded, 12),
+            (decimal, "real", "real", rounded, 12),
+            (scientific, "real", "real", rounded, 12),
+        ))
+
+
+def audit_i64_min_real_search(h):
+    minimum = "-9223372036854775808"
+    one_below = "-9223372036854775809"
+    two_below = "-9223372036854775810"
+    decimal = minimum + ".0"
+    scientific = "-9.223372036854775808e+18"
+    spellings = (minimum, one_below, two_below, decimal, scientific)
+    check_number_requests(h, ((s, s) for s in spellings), wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        min_value = -(2**63)
+        rounded = float(min_value)
+        check_id_counts(db, "= -9223372036854775808",
+                        {("integer", min_value, 36), ("real", rounded, 24)}, {min_value: 36})
+        check_exact_number_lookups(db, (
+            (minimum, "integer", "integer", min_value, 12),
+            (one_below, "integer", "real", rounded, 12),
+            (two_below, "integer", "real", rounded, 12),
+            (decimal, "real", "real", rounded, 12),
+            (scientific, "real", "real", rounded, 12),
+        ))
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]

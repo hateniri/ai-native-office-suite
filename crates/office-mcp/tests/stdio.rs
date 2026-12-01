@@ -454,6 +454,16 @@ fn plugin_row_audit_separates_integer_and_real_spellings_at_negative_two_to_the_
 }
 
 #[test]
+fn plugin_row_audit_real_spellings_of_i64_max_match_two_to_the_63rd() {
+    scenario("rows/audit_i64_max_real_search");
+}
+
+#[test]
+fn plugin_row_audit_real_spellings_of_i64_min_match_the_minimum() {
+    scenario("rows/audit_i64_min_real_search");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }
