@@ -1,4 +1,4 @@
-# 第31〜35バッチ　解除監査の数値の綴りと引数ハッシュ
+# 第31〜36バッチ　解除監査の数値の綴りと引数ハッシュ
 
 解除監査の数値IDと引数のSHA-256には、製品がJSONに**直列化した後の綴り**を使う。指数記号を小文字の `e` に揃え、省略された指数符号を `+` で補うため、`1E0` と `1e0` の記録はどちらも `1e+0` になる。引数のキーは整列し、キーや区切りの前後の空白を除く。同じトークンを使えば、キー順や空白を変えても両入力のハッシュは一致する。`0.10e1` の記録は `0.10e+1` で、SQLiteで取り出した数値が同じ1.0でも別のハッシュになる。[第32バッチの実測](#第32バッチの実測)・[運用文書](PLUGIN_ROW_AUDIT.md#保存idの扱い)
 
@@ -352,6 +352,8 @@ GROUP BY spelling, id_type, typeof(value), value ORDER BY spelling;
 | 今回 | 直列30回 | 0 | 0 | 0 | 0 | 0 | 0 | 30 |
 | 今回 | 4並行×6組 | 0 | 0 | 0 | 0 | 0 | 0 | 24 |
 
+第35バッチの両製品は同じ製品コードを使っている。今回の54回すべてで6応答がそろった分布と起点の分布の違いは、共有マシンの負荷とスケジューリングによる揺らぎである。独立判定で製品回帰と並行して同じ観測を行うと、今回の製品でも並行24回中16回は `initialize` のみ、1回はID 1・2・3・6の4応答で正常終了した。[第35バッチ判定の留意1](REVIEW_BATCH35.md#指摘留意判定を変えないもの)
+
 起点の5応答の要求IDは `1, 2, 3, 5, 6` で、ID 4だけが欠けた。1応答の15回はいずれもID 1（`initialize`）だった。即時EOFで返る件数もIDの組み合わせも試行ごとに変わり得る。頻度は合否条件に使わず、起点との比較では6個すべての要求IDがそろうまでstdinを閉じない。[第34バッチ判定の3応答・4応答の観測](REVIEW_BATCH34.md#指摘留意判定を変えないもの)
 
 ### 第35バッチの自己検証
@@ -364,16 +366,87 @@ GROUP BY spelling, id_type, typeof(value), value ORDER BY spelling;
 
 2026-12-01、製品試験・プローブ・文書の再実行を終え、00:15:54–00:27:58 UTCにサービスを最終製品で単独実行した。仮想環境のPythonが選んだ一時領域は `/tank/userdata/projects/ai-native-office-suite/target/batch35-check.hIo09htQ/service-tmp`（ZFS）。複合15件・障害回復6件・通常ワークフロー18件の **39件全件成功**。失敗・エラー・スキップ0、unittest計719.876秒、strace込み723.69秒、終了コード0だった。子プロセスを含むIP接続22回はすべて `127.0.0.1` 宛て。待ち受けは `127.0.0.1` が4回、`::1` が18回、Unixソケット `/var/run/nscd/socket` への接続試行は8回で、サービスの外部接続は0回だった。
 
+## 第36バッチの実測
+
+起点 `28251ce` と今回の製品に対し、i64最大付近と −2^64 付近を別々の登録簿で検証した。各登録簿で4通りの数値をエージェント・サービス・人間がそれぞれプレビューと確認トークン付き確定で送った。空白・キー順を変えた2形式を使い、1綴りあたり12要求とした。各主体16要求のうち、エージェント・サービスの応答は `permission_denied`、人間の応答は `validation_failed`（`invalid_arguments`）だった。[指示書](BATCH36_INSTRUCTIONS.md)・[実stdio試験](../crates/office-mcp/tests/plugin_row_stdio.py)
+
+各要求に対応する監査1行で、主体・結果・IDのJSON型と綴り・引数ハッシュ・`row_ref` の省略を照合した。拒否の前後で保存行の値と型が一致し、元の確認トークンで正規解除に成功した。各登録簿の監査は登録1件・正規解除のプレビューと確定各1件・拒否48件の計51件で、確認トークンの原文は0件だった。
+
+### i64最大付近の整数
+
+SQLite 3.46.1 の `json_extract` で `= 9223372036854775808`（2^63）を検索すると36件だった。JSON整数に限定しても、`9223372036854775808` と `9223372036854775809` が同じSQLの実数 2^63 となり、計24件に一致する。これは第33バッチと同じ結果である。対照として加えたi64最大値はSQLの整数で正確に保持され、最大値そのものを指定したときだけ12件に一致した。[第33バッチの実測](#第33バッチの実測)
+
+| 監査に保存された綴り | JSON型 | 抽出後のSQL型 | 2^63に一致 | うちJSON整数 | i64最大値に一致 |
+|---|---|---|---:|---:|---:|
+| `9223372036854775807` | integer | integer | 0 | 0 | 12 |
+| `9223372036854775808` | integer | real | 12 | 12 | 0 |
+| `9223372036854775808.0` | real | real | 12 | 0 | 0 |
+| `9223372036854775809` | integer | real | 12 | 12 | 0 |
+
+```sql
+WITH ids AS (
+  SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+         json_extract(entry,'$.plugin_id') AS value
+  FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')='office/plugins/unregister'
+)
+SELECT spelling, id_type, typeof(value), COUNT(*) FILTER (WHERE value=9223372036854775808),
+       COUNT(*) FILTER (WHERE value=9223372036854775808 AND id_type='integer'),
+       COUNT(*) FILTER (WHERE value=9223372036854775807) FROM ids
+WHERE id_type IN ('integer','real')
+GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
+```
+
+### マイナス2の64乗付近の数値
+
+数値条件 `= -18446744073709551616` には整数2群と実数2群の計48件が一致した。抽出後のSQL値はすべて同じ実数 −2^64 だった。第35バッチの正側と同じく、JSON整数に限定すると実数群を除いた24件が残り、さらに保存された綴りを指定すると各12件に分かれる。指数表記の入力 `-1.8446744073709552e19` は監査で正の指数符号が補われる。[正側の2^64の実測](#2の64乗付近の実数)
+
+| 監査に保存された綴り | JSON型 | 抽出後のSQL型 | −2^64に一致 | うちJSON整数 |
+|---|---|---|---:|---:|
+| `-1.8446744073709552e+19` | real | real | 12 | 0 |
+| `-18446744073709551615` | integer | real | 12 | 12 |
+| `-18446744073709551616` | integer | real | 12 | 12 |
+| `-18446744073709551616.0` | real | real | 12 | 0 |
+
+```sql
+WITH ids AS (
+  SELECT entry -> '$.plugin_id' AS spelling, json_type(entry,'$.plugin_id') AS id_type,
+         json_extract(entry,'$.plugin_id') AS value
+  FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')='office/plugins/unregister'
+)
+SELECT spelling, id_type, typeof(value), printf('%!.17g',value), COUNT(*),
+       COUNT(*) FILTER (WHERE id_type='integer') FROM ids
+WHERE value=-18446744073709551616
+GROUP BY spelling, id_type, typeof(value), value ORDER BY spelling;
+```
+
+両方のSQLで `WHERE` に `AND spelling='…'` を追加すると、その綴りの1行だけを取り出せる。たとえば上限側の `'9223372036854775809'`、負側の `'-1.8446744073709552e+19'` はそれぞれ12件だった。[運用時の検索条件](PLUGIN_ROW_AUDIT.md#保存idの扱い)
+
+### 第36バッチの自己検証
+
+2026-12-01、製品用の一時領域をビルド前から `/tank/userdata/projects/ai-native-office-suite/target/batch36-check.jACK13np/product-tmp`（ZFS）に設定し、Pythonが同じ場所を選んだことを確認した。ワークスペースのビルド成功、fmt出力0バイト、全ターゲットのClippy警告0。監査関連の実stdio試験18件が成功した。製品全件は seccomp 有効（01:47:19–01:55:28 UTC、488.81秒）と無効（01:55:28–02:06:30 UTC、662.06秒）の2回とも **215件成功・失敗0・無視0**。内訳はoffice-core 77件、office-inspect 2件、office-mcp単体3件・実stdio 110件、office-pdf 12件、office-web 11件だった。
+
+製品全件の `connect`・`bind` は子プロセスを含め両計測とも各0回だった。名前なしの `<detached ...>` は両方0行。seccomp 無しのログには `???( <unfinished ...>` が1行あり、同じPIDは直後に `SIGKILL` で終了した。この行も名前なしとして別に数えた。第35バッチの独立判定では seccomp 有効時に名前なしの `<detached ...>` が3行あり、無効時の再計測でも通信0回だった。[第35バッチ判定の留意2](REVIEW_BATCH35.md#指摘留意判定を変えないもの)
+
+再ビルドした起点 `28251ce` と今回の製品は、プラグイン無しで公開34ツール、レジストリはスキーマと両製品で88,499バイト全バイト一致（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。固定3原稿は実stdioと `office-inspect` の双方で従来のハッシュに一致した。要求IDがすべてそろうまでstdinを開く比較を3回行い、各回とも6応答・33,478バイトが全バイト一致した（SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`）。[固定原稿表](#自己検証)
+
+即時EOFの観測では、直列30回のうち起点は全回で6応答、今回は2回がID 1（`initialize`）だけだった。4並行×6組では両製品とも4回がID 1だけで、残る各20回は6応答だった。全108セッションの終了コードは0。第35バッチの分布と同様、合否は応答を待つ手順で確認した。[即時EOFの分布表と高負荷での観測](#即時eofの応答数)
+
+再実行手順から8個の登録簿を作り直し、本文のSQL全13本の出力を照合した。第35・36バッチの4本は各綴りを指定して該当の1行だけになることも確認した。監査関連試験・起点との比較・即時EOF観測の `connect` と `bind` は各0回。文書の再実行ではローカルのUnixソケット `/var/run/nscd/socket` への接続試行が58回あり、外部接続は0回だった。
+
+製品・プローブ・SQL再実行の終了後、02:15:45–02:26:29 UTCにサービス回帰を単独実行し、**39件全件成功**（複合15件・障害回復6件・通常ワークフロー18件）、失敗・エラー・スキップ0だった。使用した `target/batch18/venv/bin/python` の `tempfile.gettempdir()` は `/tank/userdata/projects/ai-native-office-suite/target/batch36-check.jACK13np/service-tmp`（ZFS）。unittest計639.653秒、seccomp 無しのstrace込み643.67秒、終了コード0。子プロセスを含むIP接続22回はすべて `127.0.0.1` 宛て。待ち受けは `127.0.0.1` が4回、`::1` が18回で、Unixソケット `/var/run/nscd/socket` への接続試行が8回。外部接続は0回だった。
+
 ## 再実行
 
 `/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。対話シェルに貼る場合は、例の先頭と末尾の丸括弧を含めてサブシェルで実行する。`set -eo pipefail` による失敗時の終了と `TMPDIR` の設定はそのサブシェル内に適用される。サービスは製品試験・プローブの終了後に、別の専用一時領域で単独実行する。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
+
+通信は `strace -f` で子プロセスまで追い、システムコール名が `connect` または `bind` の呼び出しを数える。`--seccomp-bpf` を使うと強制終了したタスクに由来する名前なし行 `???( <detached ...>` が出ることがある。この行は通信の計数から除く。0回を機械的に確認する場合は、同じ製品全件を seccomp 無しでも計測し、両ログを個別に集計する。サービスにはローカル通信があるため、呼び出しの宛先も確認する。[第35バッチ判定の留意2](REVIEW_BATCH35.md#指摘留意判定を変えないもの)
 
 ```sh
 (
   set -eo pipefail
   repo_dir=$(pwd -P)
   mkdir -p "$repo_dir/target"
-  run_dir=$(mktemp -d "$repo_dir/target/batch35-check.XXXXXXXX")
+  run_dir=$(mktemp -d "$repo_dir/target/batch36-check.XXXXXXXX")
   mkdir "$run_dir/product-tmp" "$run_dir/service-tmp"
   export TMPDIR="$run_dir/product-tmp" CARGO_NET_OFFLINE=true
   df -PT "$TMPDIR" "$run_dir/service-tmp"
@@ -391,23 +464,31 @@ PY
   cargo build --locked --workspace
   cargo fmt --check
   cargo clippy --locked --workspace --all-targets -- -D warnings
-  cargo test --locked -p office-mcp --test stdio plugin_row_audit_
-  RUST_TEST_THREADS=4 strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/product.trace" \
-    cargo test --locked --workspace 2>&1 | tee "$run_dir/product.log"
+  export RUST_TEST_THREADS=4
+  strace -f -qq -e trace=connect,bind -o "$run_dir/focused.trace" \
+    cargo test --locked -p office-mcp --test stdio plugin_row_audit_
+  strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/product-bpf.trace" \
+    cargo test --locked --workspace 2>&1 | tee "$run_dir/product-bpf.log"
+  strace -f -qq -e trace=connect,bind -o "$run_dir/product-plain.trace" \
+    cargo test --locked --workspace 2>&1 | tee "$run_dir/product-plain.log"
   target/debug/office-mcp --print-registry > "$run_dir/registry.json"
   cmp "$run_dir/registry.json" docs/schemas/mcp-tools.json
   wc -c "$run_dir/registry.json"
-  for name in weekly-report.jmd invoice.jsheet proposal.jslide; do
-    target/debug/office-inspect "tests/fixtures/$name"
-  done
 
   mkdir "$run_dir/baseline-src"
-  git archive 71d1256 | tar -x -C "$run_dir/baseline-src"
+  git archive 28251ce | tar -x -C "$run_dir/baseline-src"
   cargo build --locked --manifest-path "$run_dir/baseline-src/Cargo.toml" \
     --target-dir "$run_dir/baseline-target" -p office-mcp -p office-inspect
-  python3 -B crates/office-mcp/tests/compare_stdio.py \
-    "$run_dir/baseline-target/debug/office-mcp" "$repo_dir/target/debug/office-mcp"
-  strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/eof.trace" \
+  "$run_dir/baseline-target/debug/office-mcp" --print-registry > "$run_dir/baseline-registry.json"
+  cmp "$run_dir/baseline-registry.json" "$run_dir/registry.json"
+  for name in weekly-report.jmd invoice.jsheet proposal.jslide; do
+    "$run_dir/baseline-target/debug/office-inspect" "tests/fixtures/$name"
+    target/debug/office-inspect "tests/fixtures/$name"
+  done
+  strace -f -qq -e trace=connect,bind -o "$run_dir/compare.trace" \
+    python3 -B crates/office-mcp/tests/compare_stdio.py \
+      "$run_dir/baseline-target/debug/office-mcp" "$repo_dir/target/debug/office-mcp"
+  strace -f -qq -e trace=connect,bind -o "$run_dir/eof.trace" \
     python3 -B crates/office-mcp/tests/observe_stdio_eof.py \
       "$run_dir/baseline-target/debug/office-mcp" "$repo_dir/target/debug/office-mcp" | tee "$run_dir/eof.jsonl"
 
@@ -428,24 +509,28 @@ RS
 from pathlib import Path
 import sys
 sys.path.insert(0, "crates/office-mcp/tests")
-from plugin_row_stdio import (Harness, audit_i64_min_search, audit_number_limits, audit_number_spellings,
+from plugin_row_stdio import (Harness, audit_i64_max_search, audit_i64_min_search,
+                              audit_negative_two_to_64_search, audit_number_limits, audit_number_spellings,
                               audit_serialized_numbers, audit_u64_real_search, audit_wide_integers)
 for name, scenario in (("ids", audit_number_spellings), ("serialized-ids", audit_serialized_numbers),
                        ("range-ids", audit_number_limits), ("wide-ids", audit_wide_integers),
-                       ("i64-min", audit_i64_min_search), ("u64-real", audit_u64_real_search)):
+                       ("i64-min", audit_i64_min_search), ("u64-real", audit_u64_real_search),
+                       ("i64-max", audit_i64_max_search), ("minus-two64", audit_negative_two_to_64_search)):
     root = Path(sys.argv[1]) / name
     root.mkdir()
     h = Harness("target/debug/office-mcp", root)
     with h.stack:
         scenario(h)
 PY
-  # 上のSQLは表示順の登録簿を sqlite3 -readonly で開いて実行する（第31〜34と第35の下限側・上限側）。
+  # 各節のSQLは対応する登録簿を sqlite3 -readonly で開いて実行する。
   echo "$run_dir/ids/.office-plugin-registry.sqlite3"
   echo "$run_dir/serialized-ids/.office-plugin-registry.sqlite3"
   echo "$run_dir/range-ids/.office-plugin-registry.sqlite3"
   echo "$run_dir/wide-ids/.office-plugin-registry.sqlite3"
   echo "$run_dir/i64-min/.office-plugin-registry.sqlite3"
   echo "$run_dir/u64-real/.office-plugin-registry.sqlite3"
+  echo "$run_dir/i64-max/.office-plugin-registry.sqlite3"
+  echo "$run_dir/minus-two64/.office-plugin-registry.sqlite3"
   cd "$repo_dir/services/workflow-langgraph"
   export TMPDIR="$run_dir/service-tmp"
   export OFFICE_MCP_BIN="$repo_dir/target/debug/office-mcp"
@@ -453,9 +538,16 @@ PY
   service_python="$repo_dir/target/batch18/venv/bin/python"
   check_tmpdir "$service_python"
   /usr/bin/time -f '%e %x' -o "$run_dir/service.time" \
-    strace -f -qq --seccomp-bpf -e trace=connect,bind -o "$run_dir/service.trace" \
+    strace -f -qq -e trace=connect,bind -o "$run_dir/service.trace" \
     "$service_python" -B -m unittest discover -v -s tests 2>&1 | tee "$run_dir/service.log"
   cat "$run_dir/service.time"
-  rg '(connect|bind)\(' "$run_dir/product.trace" "$run_dir/eof.trace" "$run_dir/service.trace"
+  # 名前付き呼び出しだけを数える。名前なし行は別に表示し、サービスの宛先は原文で確認する。
+  for trace in "$run_dir"/*.trace; do
+    awk '/^[[:space:]]*([0-9]+[[:space:]]+)?connect\(/ {c++}
+         /^[[:space:]]*([0-9]+[[:space:]]+)?bind\(/ {b++}
+         /^[[:space:]]*([0-9]+[[:space:]]+)?\?\?\?\(/ {u++}
+         END {printf "%s connect=%d bind=%d unnamed=%d\n", FILENAME,c,b,u}' "$trace"
+  done
+  awk '/^[[:space:]]*([0-9]+[[:space:]]+)?(connect|bind)\(/' "$run_dir/service.trace"
 )
 ```

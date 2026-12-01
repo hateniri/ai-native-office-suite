@@ -444,6 +444,16 @@ fn plugin_row_audit_numeric_search_at_two_to_the_64th_separates_real_spellings()
 }
 
 #[test]
+fn plugin_row_audit_keeps_i64_max_separate_from_rounded_integers_above_it() {
+    scenario("rows/audit_i64_max_search");
+}
+
+#[test]
+fn plugin_row_audit_separates_integer_and_real_spellings_at_negative_two_to_the_64th() {
+    scenario("rows/audit_negative_two_to_64_search");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

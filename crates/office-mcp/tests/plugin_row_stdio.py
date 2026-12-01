@@ -663,6 +663,47 @@ def audit_u64_real_search(h):
         ))
 
 
+def audit_i64_max_search(h):
+    maximum = "9223372036854775807"
+    one_above = "9223372036854775808"
+    two_above = "9223372036854775809"
+    decimal = one_above + ".0"
+    check_number_requests(h, ((spelling, spelling) for spelling in (maximum, one_above, two_above, decimal)),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        max_value = 2**63 - 1
+        rounded = float(2**63)
+        check_id_counts(db, "= 9223372036854775808",
+                        {("integer", rounded, 24), ("real", rounded, 12)}, {rounded: 24})
+        check_id_counts(db, "= 9223372036854775807", {("integer", max_value, 12)}, {max_value: 12})
+        check_exact_number_lookups(db, (
+            (maximum, "integer", "integer", max_value, 12),
+            (one_above, "integer", "real", rounded, 12),
+            (two_above, "integer", "real", rounded, 12),
+            (decimal, "real", "real", rounded, 12),
+        ))
+
+
+def audit_negative_two_to_64_search(h):
+    boundary = "-18446744073709551616"
+    neighbor = "-18446744073709551615"
+    decimal = boundary + ".0"
+    scientific = "-1.8446744073709552e+19"
+    check_number_requests(h, ((boundary, boundary), (neighbor, neighbor), (decimal, decimal),
+                              ("-1.8446744073709552e19", scientific)),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        rounded = -float(2**64)
+        check_id_counts(db, "= -18446744073709551616",
+                        {("integer", rounded, 24), ("real", rounded, 24)}, {rounded: 24})
+        check_exact_number_lookups(db, (
+            (boundary, "integer", "real", rounded, 12),
+            (neighbor, "integer", "real", rounded, 12),
+            (decimal, "real", "real", rounded, 12),
+            (scientific, "real", "real", rounded, 12),
+        ))
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]
