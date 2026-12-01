@@ -464,6 +464,16 @@ fn plugin_row_audit_real_spellings_of_i64_min_match_the_minimum() {
 }
 
 #[test]
+fn plugin_row_audit_rounds_nearby_real_ids_at_i64_limits() {
+    scenario("rows/audit_near_i64_real_search");
+}
+
+#[test]
+fn plugin_row_audit_finds_normalized_exponents_at_i64_limits() {
+    scenario("rows/audit_i64_exponent_normalization");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }

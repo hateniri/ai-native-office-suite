@@ -1452,3 +1452,37 @@ MuPDF 1.28.2 でも全5ページを読み戻し、描画画像、ページの範
 ### 第37バッチの GitHub 反映
 
 2026-12-01 04:28:20 UTC、実stdio試験・結果文書・運用文書・自己検証のコミット `3dfba4b9f8468674ca5327bad34b0fcab2f77153` を `git push origin main` で反映した（終了コード0、更新範囲 `e89908f..3dfba4b`）。`git ls-remote origin refs/heads/main`、`git rev-parse origin/main`、`git rev-parse HEAD` の完全ハッシュが一致した。`git status --porcelain=v1 --untracked-files=all` の出力は0行で、作業ツリーはクリーンだった。
+
+## 第38バッチ　i64境界近傍の実数、指数表記の正規化、seccomp両方式の名前なし行（2026-12-01 UTC）
+
+起点 `5b99c9d`（第37バッチ独立判定OKの記録）から指示書だけをコミットし、`git push origin main` で反映した（`5b99c9d..4a5f53a`）。06:27:31 UTCに `git ls-remote origin refs/heads/main`、`origin/main`、ローカルHEADが `4a5f53a168fc102b2c34663def03a4bf0027cd3a` で一致し、作業ツリーがクリーンであることを確認して実装に入った。[指示書](docs/BATCH38_INSTRUCTIONS.md)・[第37バッチ判定](docs/REVIEW_BATCH37.md)
+
+### 第38バッチの自己検証
+
+- 実stdio試験を2件追加した。境界近傍の7入力84要求、指数表記の8入力96要求を3主体・プレビューとトークン付き確定・2通りのJSON形式で検証した。登録簿の監査は各87行・99行。起点と今回の製品で、拒否ごとの監査1行・引数ハッシュ・保存行と、元の確認トークンでの正規解除を照合した。各登録簿の全監査にトークン原文は0件だった。[監査の実測](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの実測)
+- SQLiteの `json_extract` は `9223372036854775806.0` を 2^63 に、`-9223372036854775807.0` を −2^63 に丸めた。対照の `9223372036854774784.0` は 2^63−1024 にだけ一致した。3群は綴りで各12件、JSON整数限定では各0件だった。指数表記4組では、正負とも `E` は `e` に変わり、符号のない指数には `+` が付いた。各組の非正規形と正規形を12件ずつ送ったところ、非正規形の完全一致は0件、保存された綴りは24件だった。[丸めの検索SQL](docs/PLUGIN_AUDIT_SPELLING.md#i64境界近傍の小数表記)・[指数の検索SQL](docs/PLUGIN_AUDIT_SPELLING.md#境界での指数表記の正規化)
+- 両文書に、強制終了が競合するとseccomp無効時にも名前なし行が出ることを記録した。既存の `awk` で第37バッチの保存ログを再集計し、有効時は `<detached ...>` 1行、無効時は `<unfinished ...>` 2行、名前付きの `connect`・`bind` は両方式とも0回だった。[計測手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
+- 製品用 `TMPDIR` はビルド前から `/tank/userdata/projects/ai-native-office-suite/target/batch38-check.VBhVnLKv/product-tmp`（ZFS）で、Pythonの選択先も一致した。ワークスペースのビルド成功、fmt出力0バイト、全ターゲットのClippy警告0、監査関連の実stdio試験22件成功。[自己検証](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの自己検証)
+- 新しくビルドした起点と今回の製品で、プラグイン無しの公開34ツール、レジストリ88,499バイトの全バイト一致、固定3原稿の実stdio・`office-inspect` のハッシュ一致を確認した。6個すべての要求IDに対する応答を待つ比較は3回とも33,478バイト全バイト一致した。[固定出力の照合](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの自己検証)
+- 製品回帰はseccomp有効（09:41:50–10:28:06 UTC）・無効（10:28:06–11:40:00 UTC）の2回とも **219件全件成功**（既存217＋新規2、実stdio 114件）。各回とも失敗0・無視0、子プロセスを含む `connect`・`bind` は各0回。有効時の名前なし `<detached ...>` 1行は別に集計し、無効時の名前なし行は0だった。[経過時間と内訳](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの自己検証)
+- 文書の手順から12個の登録簿を作り直し、SQL全17本の出力とserde_jsonの数値判定4行が記載値に一致した。綴りで集計する7本は各綴りを指定した1行検索も照合した。文書の再実行は12:06:12 UTCに完了し、接続試行98回はすべてローカルのUnixソケット宛てだった。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
+- サービスの初回単独実行は12:28:25–12:51:28 UTC（seccomp無効）で39件中37件成功・エラー2件だった。12秒の署名期限を使う `test_signing_deadline_and_late_agreement` では送信準備時に `pending` が `None` で `step_id` を読めず、`test_cancel_running_after_restart` では子プロセスが40秒以内に `before_core_vote` に到達しなかった。ログと通信トレースを検証ディレクトリの `first-service/` に保存した。[署名の試験](services/workflow-langgraph/tests/test_composite.py)・[子プロセスの待機条件](services/workflow-langgraph/tests/process_support.py)
+- 製品試験・プローブは12:28:24 UTCまでに完了した。サービス回帰全体をseccomp有効で単独再実行し、12:55:48–13:08:23 UTCに **39件全件成功**（複合15・障害回復6・通常ワークフロー18、失敗・エラー・スキップ0）。`target/batch18/venv/bin/python` の選択先は専用の `/tank/userdata/projects/ai-native-office-suite/target/batch38-check.VBhVnLKv/service-tmp`（ZFS）で、unittestは752.413秒、strace込み755.07秒だった。子プロセスを含むIP接続22回はループバック宛てで、製品・サービスとも外部接続0回を確認した。[通信先と名前なし行の内訳](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの自己検証)
+
+### 初回に停止した2本の切り分け
+
+初回は06:36:13 UTCに起点比較・EOF観測のスクリプトが始まり、06:38:08 UTCに製品全件の計測を開始した。即時EOF観測は製品回帰の実行中にタイムアウトした。
+
+- `product.sh` はfmt・Clippy・監査22件を完了し、seccomp有効の製品回帰でCargoが101を返して停止した。実stdioは113件成功・1件失敗。失敗は `workflow_terminals_and_supported_graphs` の、2秒先の締切を指定した開始応答が `waiting` であることを調べる検査だった。初回ログは比較した状態値を出力していない。実stdio全体は6,632.53秒かかり、複数の既存試験が60秒を超えた。同じ製品・2秒の条件で当該試験を単独再実行すると成功した。[締切を検査する試験](crates/office-mcp/tests/workflow_stdio.py)
+- `probes.sh` は起点・今回の数値監査、固定出力、全応答を待つ比較3回を完了した。その後、即時EOF観測の最後の組（今回製品、4並行）で、子プロセスとの通信終了を待つPythonの `subprocess.run(timeout=60)` が `TimeoutExpired` となった。初回の `product-bpf.log`、`product-bpf.time`、`eof.stderr`、`eof.jsonl` と通信トレースは検証機の `target/batch38-check.VBhVnLKv/first-attempt/` に保存した。[即時EOFの観測](crates/office-mcp/tests/observe_stdio_eof.py)
+- 11:40:00 UTC、製品回帰2回が終わってからseccomp無効の即時EOF観測だけを再実行した。起点の直列30回は完了し、続く起点の4並行で同じ60秒の期限に達して11:46:39 UTCに終了コード1となった。このタイムアウトは製品回帰との重複がなくても再現した。完了分のJSONとトレース、例外は同じ検証ディレクトリの `second-eof/` に保存した。
+- 文書SQLの終了後、追跡を `strace -f --seccomp-bpf` に変えて、同じ製品・60秒の期限・並行数で即時EOFを再測定した。12:15:45–12:28:24 UTCに108セッションがすべて終了コード0で完了し、6応答がそろったのは45回、一部だけ届いたのは63回だった。子プロセスを含めて `connect`・`bind` は各0回。全応答を待つ比較では各回とも6件そろった。[即時EOFと全応答比較の実測](docs/PLUGIN_AUDIT_SPELLING.md#第38バッチの自己検証)
+
+### 第38バッチからの引き継ぎ
+
+- TSA・L2運営者証明書の選定と D-011・D-014・D-015 は本人判断待ち。署名水準は L1。プラグインの動的コードロード、CRDTの製品組み込み、PostgresSaver移行は後続。N2（差し戻し票の集約）・N3（原稿消失時の扱い）は継続検討とする。
+- 第20バッチ留意3件はサービス開始時の署名者重複検査、空の辞退理由、製品側の子の記録で承認段が二重に見え得る点。第22バッチ留意3は同梱取り込みと明示登録の競合で同梱側が先に確定する順序の観測。[第20バッチ判定](docs/REVIEW_BATCH20.md)・[第22バッチ判定](docs/REVIEW_BATCH22.md)
+- 第26バッチ留意2はPDF変換器の入口を待つ最小上限5秒と、復元が速く締切場面だけが遅れる場合の失敗。留意3に従い、並行するstdio応答は要求IDで対応付け、全応答を受け取ってからstdinを閉じる。[第26バッチ判定](docs/REVIEW_BATCH26.md)・[比較手順](docs/PLUGIN_AUDIT_SPELLING.md#stdinを閉じるタイミング)
+- 第27バッチ留意3に従い、変異はビルド先を分けてバイナリのハッシュを確認する。第28バッチ留意3として、要求者がID欄に送った文字列や構造は監査に残る。確認トークン・形式不正の参照を所定の欄に送ったときは原文を監査本文から除く。[第27バッチ判定](docs/REVIEW_BATCH27.md)・[第28バッチ判定](docs/REVIEW_BATCH28.md)
+- 製品とサービスには `/tank` 上の別々の専用一時領域を使い、製品試験・プローブの終了後にサービス回帰を単独実行する。サービスの18秒の締切場面は高負荷時に準備中に期限を迎え得る。[再実行手順](docs/PLUGIN_AUDIT_SPELLING.md#再実行)
+- 第38バッチのD-013独立判定は監督側が別途実施する。

@@ -747,6 +747,53 @@ def audit_i64_min_real_search(h):
         ))
 
 
+def audit_near_i64_real_search(h):
+    upper = 2**63
+    lower = -upper
+    previous_real = float(upper - 1024)
+    expected = (
+        ("9223372036854775807", "integer", "integer", upper - 1, 12),
+        ("9223372036854775807.0", "real", "real", float(upper), 12),
+        ("9223372036854775806.0", "real", "real", float(upper), 12),
+        ("9223372036854774784.0", "real", "real", previous_real, 12),
+        ("-9223372036854775808", "integer", "integer", lower, 12),
+        ("-9223372036854775808.0", "real", "real", float(lower), 12),
+        ("-9223372036854775807.0", "real", "real", float(lower), 12),
+    )
+    check_number_requests(h, ((spelling, spelling) for spelling, *_ in expected),
+                          wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_id_counts(db, "= 9223372036854775808", {("real", float(upper), 24)}, {})
+        check_id_counts(db, "= 9223372036854775807", {("integer", upper - 1, 12)}, {upper - 1: 12})
+        check_id_counts(db, "= 9223372036854774784", {("real", previous_real, 12)}, {})
+        check_id_counts(db, "= -9223372036854775808",
+                        {("integer", lower, 12), ("real", float(lower), 24)}, {lower: 12})
+        check_exact_number_lookups(db, expected)
+
+
+def audit_i64_exponent_normalization(h):
+    upper = float(2**63)
+    forms = (
+        ("9.223372036854775807E18", "9.223372036854775807e+18", upper),
+        ("9223372036854775807e0", "9223372036854775807e+0", upper),
+        ("-9.223372036854775808E+18", "-9.223372036854775808e+18", -upper),
+        ("-9223372036854775808e0", "-9223372036854775808e+0", -upper),
+    )
+    # Send both wire spellings to check that their audit records form a single group.
+    cases = ((spelling, stored) for sent, stored, _ in forms for spelling in (sent, stored))
+    check_number_requests(h, cases, wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_id_counts(db, "= 9223372036854775808", {("real", upper, 48)}, {})
+        check_id_counts(db, "= -9223372036854775808", {("real", -upper, 48)}, {})
+        check_exact_number_lookups(db, ((stored, "real", "real", value, 24) for _, stored, value in forms))
+        for sent, _, _ in forms:
+            hits, = db.execute("""
+                SELECT COUNT(*) FROM audit WHERE file='plugin_registry' AND json_extract(entry,'$.tool')=?
+                  AND (entry -> '$.plugin_id')=?
+            """, (REMOVE, sent)).fetchone()
+            assert hits == 0, (sent, hits)
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]
