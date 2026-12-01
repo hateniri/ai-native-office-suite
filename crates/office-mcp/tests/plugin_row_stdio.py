@@ -794,6 +794,23 @@ def audit_i64_exponent_normalization(h):
             assert hits == 0, (sent, hits)
 
 
+def audit_exponent_leading_zero(h):
+    boundary = float(2**63)
+    mantissas = (("9.223372036854775806", boundary), ("-9.223372036854775807", -boundary))
+    exponents = (("e+018", "e+018"), ("E+018", "e+018"), ("E018", "e+018"), ("e+18", "e+18"))
+    cases = ((mantissa + sent, mantissa + stored)
+             for mantissa, _ in mantissas for sent, stored in exponents)
+    check_number_requests(h, cases, wire_formats=(number_args, spaced_number_args))
+    with closing(sqlite3.connect(h.root / DB)) as db:
+        check_id_counts(db, "= 9223372036854775808", {("real", boundary, 48)}, {})
+        check_id_counts(db, "= -9223372036854775808", {("real", -boundary, 48)}, {})
+        for mantissa, value in mantissas:
+            check_exact_number_lookups(db, (
+                (mantissa + "e+018", "real", "real", value, 36),
+                (mantissa + "e+18", "real", "real", value, 12),
+            ))
+
+
 def audit_combined_selectors(h):
     target = audit_edge_target(h)
     ref = target["row_ref"]

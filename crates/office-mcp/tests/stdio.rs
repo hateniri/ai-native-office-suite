@@ -474,6 +474,11 @@ fn plugin_row_audit_finds_normalized_exponents_at_i64_limits() {
 }
 
 #[test]
+fn plugin_row_audit_preserves_leading_zeros_in_exponents() {
+    scenario("rows/audit_exponent_leading_zero");
+}
+
+#[test]
 fn plugin_row_audit_records_both_selectors_on_preview_and_confirm() {
     scenario("rows/audit_combined_selectors");
 }
