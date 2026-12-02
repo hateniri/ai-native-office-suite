@@ -696,6 +696,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 
 両回とも初回で既存220件が成功した。内訳はoffice-core 77件、office-inspect 2件、office-mcp単体3件・実stdio 115件、office-pdf 12件、office-web 11件。子プロセスを含めて外部接続は0回だった。
 
+seccomp有効時の製品トレースでは、名前なし行の数は実行ごとに変動する。第41バッチ判定では2行（`<detached ...>` と `<unfinished ...>` が各1行）、第42バッチ実装者の自己検証では1行（`<detached ...>`）、第42バッチ判定では0行だった。同じ3回のseccomp無効時は毎回0行だった。現行の手順どおり、`???(` で始まる行を `unnamed` として、名前付きの `connect`・`bind` とは別に数えて記録する。[第41バッチ判定の実測](REVIEW_BATCH41.md#受け入れ条件の実測)・[第42バッチの自己検証](../WORKLOG.md#第42バッチの自己検証)・[第42バッチ判定の留意3](REVIEW_BATCH42.md#指摘留意判定を変えないもの)
+
 製品回帰後に監査関連23件が全件成功した。起点 `ccbfad0` と今回の製品はいずれもプラグイン無しで公開34ツール。`--print-registry` の出力は両製品と `docs/schemas/mcp-tools.json` で88,499バイトすべてが一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。起点・今回の実stdioで6応答をすべて受け取ってからstdinを閉じ、要求ID順の生バイトを比較した。3回とも33,478バイト全バイト一致（SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`）。監査プローブ、固定出力、実stdio比較3回でも、子プロセスを含む `connect`・`bind`・名前なし行は各0だった。[比較に使ったコード](../crates/office-mcp/tests/compare_stdio.py)
 
 | 固定原稿 | 起点・今回の実stdioと `office-inspect` で一致したSHA-256 |
@@ -720,6 +722,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 サービス回帰には第18バッチのPython仮想環境 `target/batch18/venv` を使う。新しい複製では、このパスにvenvを作ってサービスの固定依存をローカルのwheelから導入する。同じマシンに準備済みの環境がある場合は、複製の `target/batch18` から既存の `target/batch18` へのシンボリックリンクでも実行できる。[サービスの試験環境と依存の導入手順](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
 
 この検証機では `/tmp` の容量割当のため、`python3 -m venv` の `ensurepip` が `Disk quota exceeded` で失敗し得る。venvを作る前に `/tank` 上に一時ディレクトリを作り、その絶対パスを `TMPDIR` に設定する。固定依存のwheelはGit追跡対象外で新しい複製には含まれないため、`pip install --no-index --find-links` には作業リポジトリ側のwheelディレクトリの絶対パス（この検証機では `/tank/userdata/projects/ai-native-office-suite/target/batch18/wheels`）を渡す。[第41バッチ判定の留意1](REVIEW_BATCH41.md#指摘留意判定を変えないもの)
+
+この検証機でvenvを新規作成するときは、失敗が再現するかどうかにかかわらず、毎回 `TMPDIR` に `/tank` 上の一時ディレクトリの絶対パスを設定してから `python3 -m venv` を実行する。一時領域を `/tmp` のままにした第41バッチ判定では `ensurepip` が `Disk quota exceeded` で失敗し、第42バッチ判定では同じ操作が成功した。`/tmp` はtmpfsで、作成の成否はその時点の使用状況に左右される。[第41バッチ判定の留意1](REVIEW_BATCH41.md#指摘留意判定を変えないもの)・[第42バッチ判定の留意1](REVIEW_BATCH42.md#指摘留意判定を変えないもの)
 
 `/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。**初回から直列に**、新しいビルド先での全体ビルド、製品回帰2回、監査プローブ、起点との比較、文書再実行、サービス回帰2回の順で、各工程の終了を待って次に進む。開始・終了時刻と終了コードは `timeline`、所要秒数は各 `.time`、開始時の load average と稼働プロセスの1秒間のCPU使用率（`pidstat`）は各 `.load` に残る。先頭と末尾の丸括弧を含めて実行すると、各設定はサブシェル内に適用される。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)・[第39バッチ判定の留意事項](REVIEW_BATCH39.md#指摘留意判定を変えないもの)
 
