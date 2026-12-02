@@ -670,6 +670,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 
 第40バッチ判定の単独 `strace` では、`sqlite3` が起動時に `~/.sqliterc` を探すためにパスワードデータベースを参照し（`/etc/nsswitch.conf` の `passwd: files systemd`）、その際にnscd宛ての `connect` が1起動につき2回発生した。`HOME` や `.sqliterc` の扱い、nscdの稼働状況によって、接続試行の回数や戻り値は変わり得る。[第40バッチ判定の留意3](REVIEW_BATCH40.md#指摘留意判定を変えないもの)
 
+第41バッチ判定の単独 `strace` では、この検証機のSQLite CLI 3.46.1が探す `.sqliterc` のパスは、パスワードデータベースに登録されたホームディレクトリから決まった。`HOME` を変更または未設定にしても、変更先の `.sqliterc` の有無によっても、nscd宛ての `connect` は1起動につき2回だった。`-init FILE` で初期化ファイルを明示した場合（実測は `-init /dev/null`）、このパスワードデータベース参照は起きず、nscd宛ては0回だった。通常起動の2回の試行は `/etc/nsswitch.conf` を開く前に起きており、`passwd: files systemd` はその後の検索順を指定する。[第41バッチ判定の単独計測](REVIEW_BATCH41.md#指摘留意判定を変えないもの)
+
 ### 第39バッチの108回の内訳（補足）
 
 第39バッチの自己検証とWORKLOGの「`connect` 108回」は、当時の検証用 `replay.py` 全体を子プロセス込みで測った値である。保存された `target/batch39-check.i75TzeUD/replay.trace` では54個のPIDが各2回、すべて `AF_UNIX /var/run/nscd/socket` に接続を試みて `-1 ENOENT` となった。当時の再実行手順では登録簿作成とSQLをトレースの外で実行しており、手順末尾の集計にはこの108回が入らなかった。[第39バッチの自己検証](#第39バッチの自己検証)・[当時のWORKLOG](../WORKLOG.md#第39バッチの自己検証)
@@ -716,6 +718,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 ## 再実行
 
 サービス回帰には第18バッチのPython仮想環境 `target/batch18/venv` を使う。新しい複製では、このパスにvenvを作ってサービスの固定依存をローカルのwheelから導入する。同じマシンに準備済みの環境がある場合は、複製の `target/batch18` から既存の `target/batch18` へのシンボリックリンクでも実行できる。[サービスの試験環境と依存の導入手順](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
+
+この検証機では `/tmp` の容量割当のため、`python3 -m venv` の `ensurepip` が `Disk quota exceeded` で失敗し得る。venvを作る前に `/tank` 上に一時ディレクトリを作り、その絶対パスを `TMPDIR` に設定する。固定依存のwheelはGit追跡対象外で新しい複製には含まれないため、`pip install --no-index --find-links` には作業リポジトリ側のwheelディレクトリの絶対パス（この検証機では `/tank/userdata/projects/ai-native-office-suite/target/batch18/wheels`）を渡す。[第41バッチ判定の留意1](REVIEW_BATCH41.md#指摘留意判定を変えないもの)
 
 `/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。**初回から直列に**、新しいビルド先での全体ビルド、製品回帰2回、監査プローブ、起点との比較、文書再実行、サービス回帰2回の順で、各工程の終了を待って次に進む。開始・終了時刻と終了コードは `timeline`、所要秒数は各 `.time`、開始時の load average と稼働プロセスの1秒間のCPU使用率（`pidstat`）は各 `.load` に残る。先頭と末尾の丸括弧を含めて実行すると、各設定はサブシェル内に適用される。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)・[第39バッチ判定の留意事項](REVIEW_BATCH39.md#指摘留意判定を変えないもの)
 
