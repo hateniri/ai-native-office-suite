@@ -668,6 +668,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 
 両方の `sql.trace` で、Pythonが受け取った `SIGCHLD` の子PID 18個が `connect` の接続元PID 18個と一致し、各PIDに2回ずつ記録されていた。SQLite CLI 3.46.1を文ごとに1回起動したため、1回の手順で **18起動 × 2回 = 36回**、再現確認を含む2回の合計は72回となる。子プロセスを含めてIP宛ての接続は両回とも0回。この検証機（glibc 2.43）ではnscdのソケットが存在しなかった。nscdの稼働状況や名前解決の設定によって、試行回数や戻り値は変わり得る。
 
+第40バッチ判定の単独 `strace` では、`sqlite3` が起動時に `~/.sqliterc` を探すためにパスワードデータベースを参照し（`/etc/nsswitch.conf` の `passwd: files systemd`）、その際にnscd宛ての `connect` が1起動につき2回発生した。`HOME` や `.sqliterc` の扱い、nscdの稼働状況によって、接続試行の回数や戻り値は変わり得る。[第40バッチ判定の留意3](REVIEW_BATCH40.md#指摘留意判定を変えないもの)
+
 ### 第39バッチの108回の内訳（補足）
 
 第39バッチの自己検証とWORKLOGの「`connect` 108回」は、当時の検証用 `replay.py` 全体を子プロセス込みで測った値である。保存された `target/batch39-check.i75TzeUD/replay.trace` では54個のPIDが各2回、すべて `AF_UNIX /var/run/nscd/socket` に接続を試みて `-1 ENOENT` となった。当時の再実行手順では登録簿作成とSQLをトレースの外で実行しており、手順末尾の集計にはこの108回が入らなかった。[第39バッチの自己検証](#第39バッチの自己検証)・[当時のWORKLOG](../WORKLOG.md#第39バッチの自己検証)
@@ -712,6 +714,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 両回とも複合15件、障害回復6件、通常ワークフロー18件が全件成功し、失敗・エラー・スキップは0件。子プロセスを含め、各回の `connect` は `127.0.0.1` 宛て22回（`-1 EINPROGRESS`）と `/var/run/nscd/socket` 宛て8回（`-1 ENOENT`）、`bind` は `127.0.0.1` に4回、`::1` に18回（すべて戻り値0）だった。開始時の1分 load average は順に2.61・2.88で、両回とも直前1秒の標本に他の重いプロセスは見られなかった。[負荷標本と直列実行の記録](../WORKLOG.md#第40バッチの自己検証)
 
 ## 再実行
+
+サービス回帰には第18バッチのPython仮想環境 `target/batch18/venv` を使う。新しい複製では、このパスにvenvを作ってサービスの固定依存をローカルのwheelから導入する。同じマシンに準備済みの環境がある場合は、複製の `target/batch18` から既存の `target/batch18` へのシンボリックリンクでも実行できる。[サービスの試験環境と依存の導入手順](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
 
 `/tank` 上のリポジトリルートで、以下をBashスクリプトとして実行する。**初回から直列に**、新しいビルド先での全体ビルド、製品回帰2回、監査プローブ、起点との比較、文書再実行、サービス回帰2回の順で、各工程の終了を待って次に進む。開始・終了時刻と終了コードは `timeline`、所要秒数は各 `.time`、開始時の load average と稼働プロセスの1秒間のCPU使用率（`pidstat`）は各 `.load` に残る。先頭と末尾の丸括弧を含めて実行すると、各設定はサブシェル内に適用される。[サービスの試験環境](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)・[第39バッチ判定の留意事項](REVIEW_BATCH39.md#指摘留意判定を変えないもの)
 
