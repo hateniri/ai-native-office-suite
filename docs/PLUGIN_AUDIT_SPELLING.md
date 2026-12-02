@@ -698,6 +698,8 @@ GROUP BY spelling, id_type, typeof(value) ORDER BY spelling;
 
 seccomp有効時の製品トレースでは、名前なし行の数は実行ごとに変動する。第41バッチ判定では2行（`<detached ...>` と `<unfinished ...>` が各1行）、第42バッチ実装者の自己検証では1行（`<detached ...>`）、第42バッチ判定では0行だった。同じ3回のseccomp無効時は毎回0行だった。現行の手順どおり、`???(` で始まる行を `unnamed` として、名前付きの `connect`・`bind` とは別に数えて記録する。[第41バッチ判定の実測](REVIEW_BATCH41.md#受け入れ条件の実測)・[第42バッチの自己検証](../WORKLOG.md#第42バッチの自己検証)・[第42バッチ判定の留意3](REVIEW_BATCH42.md#指摘留意判定を変えないもの)
 
+第43バッチ判定では、seccomp有効時の名前なし行は2行（`<unfinished ...>` と `<detached ...>` が各1行）だった。先の3回に今回を加えた4回の記録は順に2・1・0・2行で、実行ごとに件数が変わり得ることを改めて確認した。無効時はこの4回とも0行だったが、第37バッチ判定では無効時にも `<unfinished ...>` が2行あった。どちらの方式でも、現行の手順どおり名前なし行を `unnamed` として名前付きの `connect`・`bind` と別に数えればよい。[第43バッチ判定の留意2](REVIEW_BATCH43.md#指摘留意判定を変えないもの)・[第37バッチ判定の実測](REVIEW_BATCH37.md#受け入れ条件の実測)
+
 製品回帰後に監査関連23件が全件成功した。起点 `ccbfad0` と今回の製品はいずれもプラグイン無しで公開34ツール。`--print-registry` の出力は両製品と `docs/schemas/mcp-tools.json` で88,499バイトすべてが一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。起点・今回の実stdioで6応答をすべて受け取ってからstdinを閉じ、要求ID順の生バイトを比較した。3回とも33,478バイト全バイト一致（SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`）。監査プローブ、固定出力、実stdio比較3回でも、子プロセスを含む `connect`・`bind`・名前なし行は各0だった。[比較に使ったコード](../crates/office-mcp/tests/compare_stdio.py)
 
 | 固定原稿 | 起点・今回の実stdioと `office-inspect` で一致したSHA-256 |
