@@ -47,7 +47,7 @@
 | 固定3ハッシュ | 手順の `fixed` 工程が、最終・起点の両方の `office-inspect` で照合した（終了コード0）。<br>手順後に、最終製品の `office-inspect` 出力を直接読んでも一致した。<br>実 stdio の `file_read_meta` でも、手順の比較と独自比較の両方で一致した。<br>週報 `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110`<br>請求書 `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`<br>提案書 `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
 | 公開ツール・レジストリ | プラグイン無しの `tools/list` は **34件**。最終・起点とも、手順と独自比較の両方で確認した。レジストリ全60項目のうち `x_implemented` が真のものも34件だった。<br>`--print-registry` の出力は、最終・起点とも **88,499 B**、SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`。<br>複製の `docs/schemas/mcp-tools.json` と `cmp` で全バイト一致した。 |
 | 起点との応答比較 | 手順の `compare-1..3` は、3回とも `6 replies, 34 tools, 3 fixture hashes, 33478 bytes`、SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`、終了コード0だった。<br>手順の後に、独自の `compare39.py` で同じ2バイナリを3回比較した。これは ID 2〜6 がそろってから stdin を閉じる同期実装である。3回とも6応答 **33,478 B** が全バイト一致し、SHA-256 も同じだった。トレースの `connect`・`bind`・名前なし行は0。 |
-| GitHub 反映 | 判定開始時（12:39 UTC 頃）と手順終了後（14:44 UTC）のどちらでも、次の3つが `fe0b43e1f98772ef7d60397d8dd7fe05d6a32caa` で一致した。<br>・`git ls-remote origin refs/heads/main`<br>・`origin/main`<br>・ローカル `HEAD`<br>作業ツリーは両時点ともクリーンだった（本ファイル作成前）。<br>WORKLOG の push 記録（`5e54fac..69d2245`、12:36:09 UTC）とも矛盾しない。 |
+| GitHub 反映 | 判定開始時（12:40 UTC）と手順終了後（14:44 UTC）のどちらでも、次の3つが `fe0b43e1f98772ef7d60397d8dd7fe05d6a32caa` で一致した。<br>・`git ls-remote origin refs/heads/main`<br>・`origin/main`<br>・ローカル `HEAD`<br>作業ツリーは両時点ともクリーンだった（本ファイル作成前）。<br>WORKLOG の push 記録（`5e54fac..69d2245`、12:36:09 UTC）とも矛盾しない。 |
 
 ## 本バッチの中身
 
