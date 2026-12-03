@@ -729,6 +729,8 @@ seccomp有効時の製品トレースでは、名前なし行の数は実行ご�
 
 ## 再実行
 
+第48バッチ以降は「第48バッチ以降の再実行」の起動コマンドを使う。文書再実行とサービス回帰の間でvenvを作成し、サービス各試行のUnixソケットの宛先を確認する手順を含む。[第48バッチ以降の再実行](#第48バッチ以降の再実行)
+
 第47バッチ以降は、末尾の「サービス回帰の初回と再実行」にある組み立てコマンドから全工程を起動する。[実行コマンドと試行記録](#サービス回帰の初回と再実行)
 
 サービス回帰には第18バッチのPython仮想環境 `target/batch18/venv` を使う。新しい複製では、このパスにvenvを作ってサービスの固定依存をローカルのwheelから導入する。同じマシンに準備済みの環境がある場合は、複製の `target/batch18` から既存の `target/batch18` へのシンボリックリンクでも実行できる。[サービスの試験環境と依存の導入手順](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
@@ -1061,6 +1063,76 @@ tail = original[end:]
 assert tail.endswith(")\n")
 Path(sys.argv[1]).write_text(original[:start] + service + tail[:-2] + '  exit "$service_status"\n)\n')
 PY
+  bash -n "$driver"
+  REPEAT_DOC_REPLAY=1 bash "$driver"
+)
+```
+
+### 第48バッチ以降の再実行
+
+**宛先の確認。** 第47バッチの `summarize_service` は、`AF_INET`・`AF_INET6` のループバック以外への名前付き `connect` を `external` に数える。`AF_UNIX` の呼び出しは `external` への加算対象外で、全宛先を各試行の `result.json` の `destinations` に残す。外部接続の確定時は、無効・有効の初回と再実行をすべて対象に、この一覧を同じ試行の `network.trace` と照合する。`/var/run/nscd/socket`（nscd）以外のUnixソケットがあれば、人がパスまたは抽象ソケット名と利用元を調べ、どのローカルサービスのものかを特定する。方式・試行番号・宛先・呼び出し・件数・確認根拠を `WORKLOG.md` に記録してから「外部接続0回」を確定する。未特定なら確認中と記録する。文書再実行についても、各組の数値判定・登録簿作成・SQLの生トレースでUnixソケットの宛先を確認する。`network_ok` はこの人手確認を含まない。名前なし行は合否に使わず、各方式・各試行で別に数える。分割された名前付き `connect` は開始行で1回と数え、同じPIDの再開行で戻り値を確認する。[第47バッチ判定の留意1・2](REVIEW_BATCH47.md#指摘留意判定を変えないもの)
+
+**venvを作る時点。** 標準は文書再実行の終了後（2組なら `replay-check/sql` の終了後）、サービス回帰の初回開始前とする。「再実行」冒頭の既存環境へのリンクと、「サービス回帰の初回と再実行」冒頭の「上記の手順で……新規作成する」は過去の手順である。第47バッチ判定では組み立て前に作成し、同バッチの実装者は文書2組目の後に作成した。以降は下のコマンドが後者の位置で新規作成する。作業リポジトリのwheelディレクトリを絶対パスで指定し、作成・導入時の `TMPDIR` とサービスの方式別 `TMPDIR` はいずれも `/tank` 上に置く。[第47バッチ判定の留意3](REVIEW_BATCH47.md#指摘留意判定を変えないもの)
+
+**実行用コピー。** 原則として1回ごとに新しい複製を使う。同じ複製を使うときは、実行前に既存の `target/plugin-audit.XXXXXXXX` の個数を数えて記録する。下のコマンドはどちらの場合も作成前の個数と今回のパスを `$driver.before` に保存する。各回でコピーが1個増える。複製の `target/` はGitの管理外なので、コピーが残っていても作業ツリーのクリーンさには影響しない。[第47バッチ判定の留意4](REVIEW_BATCH47.md#指摘留意判定を変えないもの)
+
+次の区間を、第47バッチのサービス区間の直前に組み込む。新しい複製では `target/batch18/venv` を使う。複製を再利用し、そこにvenvや共有環境へのリンクがある場合は、今回の検証ディレクトリに新規作成する。両方式とその再実行は同じPythonを使う。
+
+```bash
+  # 第48バッチのサービス用venv
+  venv_dir="$repo_dir/target/batch18/venv"
+  if [[ -L $repo_dir/target/batch18 || -e $venv_dir || -L $venv_dir ]]; then
+    venv_dir="$run_dir/venv"
+  fi
+  service_python="$venv_dir/bin/python"
+  (
+    export TMPDIR="$run_dir/venv-tmp"
+    mkdir "$TMPDIR" "$run_dir/venv-setup"
+    [[ ! -e $venv_dir && ! -L $venv_dir ]]
+    {
+      printf 'absent %s %s\n' "$venv_dir" "$(date -u '+%F %T.%N UTC')"
+      printf 'wheels %s\n' "$OFFICE_AUDIT_WHEELS"
+      df -PT "$TMPDIR"
+      check_tmpdir python3
+    } > "$run_dir/venv-setup/inputs.log"
+    trace=(strace -f -qq --seccomp-bpf -e trace=connect,bind)
+    record venv-create "${trace[@]}" -o "$run_dir/venv-setup/create.trace" python3 -m venv "$venv_dir"
+    pip=("$service_python" -m pip --isolated --disable-pip-version-check --no-cache-dir)
+    record venv-install "${trace[@]}" -o "$run_dir/venv-setup/install.trace" "${pip[@]}" install \
+      --no-index --find-links "$OFFICE_AUDIT_WHEELS" --only-binary=:all: \
+      --report "$run_dir/venv-setup/install.json" -r requirements.txt
+    record venv-check "${trace[@]}" -o "$run_dir/venv-setup/check.trace" "${pip[@]}" check
+  )
+```
+
+以下がリポジトリルートから1回実行する起動コマンドである。`OFFICE_AUDIT_WHEELS` の既定値はこの検証機の作業リポジトリを指す。他の場所では固定wheelを保存した作業リポジトリ側の絶対パスを渡す。第47バッチの組み立て処理を使い、生成したコピーに上のvenv区間を追加してから全工程を起動する。
+
+```bash
+(
+  set -e
+  export OFFICE_AUDIT_WHEELS="${OFFICE_AUDIT_WHEELS:-/tank/userdata/projects/ai-native-office-suite/target/batch18/wheels}"
+  [[ $OFFICE_AUDIT_WHEELS == /* && -d $OFFICE_AUDIT_WHEELS ]]
+  mkdir -p target
+  shopt -s nullglob
+  copies=(target/plugin-audit.????????)
+  driver=$(mktemp "$PWD/target/plugin-audit.XXXXXXXX")
+  printf 'before=%d\ncopy=%s\n' "${#copies[@]}" "$driver" > "$driver.before"
+  python3 - "$driver" <<'ASSEMBLE48'
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+doc = Path("docs/PLUGIN_AUDIT_SPELLING.md").read_text()
+driver = Path(sys.argv[1])
+previous, = re.findall(r"""^  python3 - "\$driver" <<'PY'\n(.*?)^PY$""", doc, re.M | re.S)
+subprocess.run([sys.executable, "-", str(driver)], input=previous, text=True, check=True)
+setup, = re.findall(r"^```bash\n(  # 第48バッチのサービス用venv\n.*?)^```$", doc, re.M | re.S)
+script = driver.read_text()
+start = "  # 第47バッチのサービス区間\n"
+assert script.count(start) == 1
+driver.write_text(script.replace(start, setup + start, 1))
+ASSEMBLE48
   bash -n "$driver"
   REPEAT_DOC_REPLAY=1 bash "$driver"
 )
