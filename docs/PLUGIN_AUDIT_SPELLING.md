@@ -723,7 +723,13 @@ seccomp有効時の製品トレースでは、名前なし行の数は実行ご�
 
 第45バッチ実装者のseccomp無効時の `service-plain.trace` では、85行目のPID 2962853（fd 4）と86行目のPID 2962852（fd 7）が、それぞれ `127.0.0.1:36377` 宛ての `connect` を `<unfinished ...>` で開始した。87行目と88行目の `<... connect resumed>` は同じPID順で、どちらも `-1 EINPROGRESS` を返した。名前付きの呼び出しは開始行で各1回と数え、再開行で戻り値を確認する。名前なし行 `???( <unfinished ...>` は別に数える。この規則で同トレースの `connect` は30回、うち `EINPROGRESS` は22回だった。第45バッチ判定のseccomp無効時にも、同じ85〜88行でPID 3395276・3395275の `127.0.0.1:44717` 宛ての2回が同じ形で分かれた。同判定の製品・サービス回帰4回の開始時の1分 load average は2.04〜3.35であり、第26バッチ留意2・第38バッチ判定留意1の高負荷時の締切試験は引き続き確認事項とする。[第45バッチ判定の留意1・2](REVIEW_BATCH45.md#指摘留意判定を変えないもの)
 
+第47バッチ以降は、サービス回帰39件をseccomp無効（`plain`）、有効（`bpf`）の順に単独で測る。初回は片方が失敗しても両方式を実行する。全件成功しなかった方式だけを、同じ製品・同じ新規venv・同じ方式専用の `/tank` 上の `TMPDIR` で、初回の後に最大2回まで単独再実行できる。各試行の開始時の1・5・15分 load average、成功・失敗・エラー・スキップ件数、失敗・エラーの試験名と例外、終了コード、通信トレースの保存先を残す。初回と再実行の記録をすべて保持し、両方式それぞれでいずれか1回が39件全件成功（失敗・エラー・スキップ0）、かつ全試行で子プロセスを含む外部接続が0回であることを受け入れ条件とする。負荷とエラーの因果関係を特定できないときは、その旨も記録する。
+
+第46バッチ判定では、seccomp無効の初回（開始時の1分 load average 11.17）に `test_loopback_kill_restart_approve_and_reject` の同時承認中にHTTP読み取りが25秒で `TimeoutError: timed out` となり、同じ製品・venvでの単独再実行では39件すべてが成功した。子の到達待ち40秒、署名期限12秒、親期限18秒に加え、HTTP読み取り25秒も時間に依存する試験の観測例として扱う。第47バッチはこれらの期限値を維持する。高負荷時の締切・応答期限は後続の確認事項とし、期限値の見直しは複数バッチの再実行記録がそろってから別途判断する。[第46バッチ判定の留意1〜3](REVIEW_BATCH46.md#指摘留意判定を変えないもの)
+
 ## 再実行
+
+第47バッチ以降は、末尾の「サービス回帰の初回と再実行」にある組み立てコマンドから全工程を起動する。[実行コマンドと試行記録](#サービス回帰の初回と再実行)
 
 サービス回帰には第18バッチのPython仮想環境 `target/batch18/venv` を使う。新しい複製では、このパスにvenvを作ってサービスの固定依存をローカルのwheelから導入する。同じマシンに準備済みの環境がある場合は、複製の `target/batch18` から既存の `target/batch18` へのシンボリックリンクでも実行できる。[サービスの試験環境と依存の導入手順](WORKFLOW_LANGGRAPH_COMPOSITE.md#再実行)
 
@@ -912,5 +918,150 @@ PY
     awk '/^[[:space:]]*([0-9]+[[:space:]]+)?((connect|bind)\(|<\.\.\. (connect|bind) resumed>)/ {print FILENAME, $0}
          /^[[:space:]]*([0-9]+[[:space:]]+)?\?\?\?\(/ {print FILENAME, "unnamed", $0}' "$trace"
   done
+)
+```
+
+### サービス回帰の初回と再実行
+
+リポジトリルートを `/tank` 上に置き、上記の手順で `target/batch18/venv` を新規作成する。以下のサービス区間は掲載Bashの `record` と `check_tmpdir` を使う。初回は無効・有効の両方式を順に実行し、その後は39件全件成功した方式を飛ばす。試行番号1が初回、2・3が再実行に当たる。各方式の `TMPDIR` は `$run_dir/service-tmp/{plain,bpf}`。同じ方式は再実行でも同じ一時ディレクトリを使う。
+
+`$run_dir/service-attempts/<方式>/<試行番号>/` に、Pythonと一時領域の選択先（`python.log`）、開始時負荷と稼働プロセス（`tests.load`）、unittestの全出力（`tests.log`）、所要秒と終了コード（`tests.time`・`exit`）、子プロセス込みの生トレース（`network.trace`）を保存する。`result.json` は件数、例外、宛先・戻り値の内訳を収録する。試験の集約行まで到達しなかったときは `ran` が `null` となり、件数はログで確認できた分を示す。記録の読み取りに失敗した場合は `summary.stderr` に診断が残る。時刻は全工程と同じ `timeline` で追える。
+
+```bash
+  # 第47バッチのサービス区間
+  summarize_service() {
+    python3 -B - "$1" <<'PY'
+from collections import Counter
+from ipaddress import ip_address
+from pathlib import Path
+import json
+import re
+import sys
+
+trial = Path(sys.argv[1])
+rc = int((trial / "exit").read_text())
+log = (trial / "tests.log").read_text(errors="replace")
+footer = re.search(r"^Ran (\d+) tests? in [\d.]+s\n\n(OK|FAILED)(?: \(([^)\n]+)\))?$", log, re.M)
+counts = Counter()
+if footer:
+    counts = Counter({name.strip(): int(n) for name, n in re.findall(r"([\w ]+)=(\d+)", footer[3] or "")})
+    ran = int(footer[1])
+    passed = ran - sum(counts.values())
+else:
+    ran = None
+    passed = len(re.findall(r"^(?:ok|test_.* \.\.\. ok)$", log, re.M))
+    for field, tag in (("failures", "FAIL"), ("errors", "ERROR")):
+        counts[field] = len(re.findall(rf"^{tag}: ", log, re.M))
+details = re.findall(r"^(?:ERROR|FAIL): .*?^[-]{60,}\n.*?(?=\n[=-]{60,}\n|\Z)", log, re.M | re.S)
+tests_ok = bool(footer and footer[2] == "OK" and rc == 0 and ran == passed == 39)
+
+trace = trial / "network.trace"
+calls, destinations = Counter(), Counter()
+external = unresolved = 0
+pending = {}
+for line in trace.read_text(errors="replace").splitlines() if trace.is_file() else ():
+    start = re.match(r"^\s*(?:(\d+)\s+)?(connect|bind|\?\?\?)\(", line)
+    resumed = re.match(r"^\s*(?:(\d+)\s+)?<\.\.\. (connect|bind) resumed>", line)
+    if start:
+        pid, name = start.groups()
+        calls[name] += 1
+        if name == "???":
+            continue
+        if "<unfinished ...>" in line:
+            unresolved += int((pid, name) in pending)
+            pending[pid, name] = line
+            continue
+    elif resumed:
+        pid, name = resumed.groups()
+        if (pid, name) not in pending:
+            unresolved += 1
+            continue
+        line = pending.pop((pid, name)) + line
+    else:
+        continue
+    unix = re.search(r'sun_path=(@?"[^"]*")', line)
+    addr = re.search(r'inet_addr\("([^"]+)"\)|inet_pton\(AF_INET6, "([^"]+)"', line)
+    result = re.search(r"\)\s+=\s+(-1 \w+|\d+)", line)
+    if "sa_family=AF_UNIX" in line:
+        address = unix[1] if unix else "AF_UNIX"
+    elif addr:
+        address = addr[1] or addr[2]
+        external += int(name == "connect" and not ip_address(address).is_loopback)
+    else:
+        address = "unknown"
+        unresolved += 1
+    unresolved += int(result is None)
+    destinations[name, address, result[1] if result else "?"] += 1
+unresolved += len(pending)
+network_ok = trace.is_file() and external == unresolved == 0
+report = dict(ran=ran, passed=passed, failures=counts["failures"], errors=counts["errors"],
+              skipped=counts["skipped"], details=details, exit_code=rc, tests_ok=tests_ok,
+              loadavg=(trial / "tests.load").read_text().split()[:3], trace=str(trace),
+              connect=calls["connect"], bind=calls["bind"], unnamed=calls["???"], external=external,
+              unresolved=unresolved, network_ok=network_ok,
+              destinations=[[*key, n] for key, n in sorted(destinations.items())])
+(trial / "result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+print(int(tests_ok), int(network_ok))
+PY
+  }
+
+  mkdir "$run_dir/service-attempts" "$run_dir/service-tmp"/{plain,bpf}
+  mkdir "$run_dir/service-attempts"/{plain,bpf}
+  declare -A passed=([plain]=0 [bpf]=0)
+  service_status=0
+  for attempt in 1 2 3; do
+    for mode in plain bpf; do
+      if (( passed[$mode] )); then continue; fi
+      label="service-attempts/$mode/$attempt"
+      trial="$run_dir/$label"
+      mkdir "$trial"
+      export TMPDIR="$run_dir/service-tmp/$mode"
+      flags=()
+      if [[ $mode == bpf ]]; then flags+=(--seccomp-bpf); fi
+      command=(strace -f -qq "${flags[@]}" -e trace=connect,bind -o "$trial/network.trace"
+               "$service_python" -B -m unittest discover -v -s tests)
+      if ! check_tmpdir "$service_python" > "$trial/python.log" 2>&1; then command=(false); fi
+      rc=0
+      record "$label/tests" "${command[@]}" || rc=$?
+      printf '%s\n' "$rc" > "$trial/exit"
+      if [[ -f $trial/network.trace ]]; then
+        ln -s "$trial/network.trace" "$run_dir/service-$mode-$attempt.trace"
+      fi
+      if summarize_service "$trial" > "$trial/status" 2> "$trial/summary.stderr" &&
+         read -r tests_ok network_ok < "$trial/status"; then
+        passed[$mode]=$tests_ok
+        if (( !network_ok )); then service_status=1; fi
+      else
+        service_status=1
+      fi
+    done
+  done
+  if (( !passed[plain] || !passed[bpf] )); then service_status=1; fi
+  shopt -s nullglob
+```
+
+次のコマンドをリポジトリルートから1回実行する。掲載Bashのサービス用ループを上の区間に差し替え、元の末尾の集計2本を残した実行用コピーを `target/` に作る。各試行の `network.trace` は `service-<方式>-<試行番号>.trace` からも参照できるため、末尾の集計が全試行を拾う。試験終了コード0でも、未実行やスキップを含む方式は再実行の対象になる。どちらかの方式が上限までに39件成功に達しなかった場合や、いずれかの試行に外部接続・未解決の宛先・計測不備があった場合は、集計後に非ゼロで終了する。
+
+```bash
+(
+  set -e
+  mkdir -p target
+  driver=$(mktemp "$PWD/target/plugin-audit.XXXXXXXX")
+  python3 - "$driver" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+doc = Path("docs/PLUGIN_AUDIT_SPELLING.md").read_text()
+original, = re.findall(r"^```sh\n(.*?)^```$", doc, re.M | re.S)
+service, = re.findall(r"^```bash\n(  # 第47バッチのサービス区間\n.*?)^```$", doc, re.M | re.S)
+start = original.index("  for mode in plain bpf; do\n")
+end = original.index("  # サービスと文書再実行の宛先", start)
+tail = original[end:]
+assert tail.endswith(")\n")
+Path(sys.argv[1]).write_text(original[:start] + service + tail[:-2] + '  exit "$service_status"\n)\n')
+PY
+  bash -n "$driver"
+  REPEAT_DOC_REPLAY=1 bash "$driver"
 )
 ```
