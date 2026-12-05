@@ -3796,3 +3796,226 @@ fmtの5点の観測は、掲載のfmt 1工程で同じ呼び出しを測った�
 結果文書の追記だけを含む実装コミット `0b94edac9ef9a51f8f9ccbb3ca91d749b971f9be` を `git push origin main` で反映した（終了コード0、更新範囲 `522e972..0b94eda`）。2026-12-04 22:05:48 UTC に `git ls-remote origin refs/heads/main`・`origin/main`・ローカルHEADがその完全ハッシュで一致し、`git status --porcelain=v1 --untracked-files=all` の出力は0行だった。[GitHubの実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/0b94edac9ef9a51f8f9ccbb3ca91d749b971f9be)
 
 このWORKLOG追記を含む反映記録コミットが判定対象となる。そのpush後の最終HEADの完全ハッシュ・三者照合・クリーン確認とUTC時刻は、Git管理外の `target/batch56/push-verification.json` と完了報告に記録する。
+
+## 第57バッチ　ツールチェーンの起動前確認と全生トレースの名前なし行（2026-12-05 UTC）
+
+指定起点は第56バッチ判定記録 `49398153b98b9a17375bf8c7d0774a57afcafd46`。第57バッチ指示書だけをコミット `fd90cf5b298e38962aa1c02b15deb4c83f58922e` として最初に `main` にpushした。2026-12-05 03:05:57 UTCに `git ls-remote origin refs/heads/main`、`origin/main`、ローカルHEADがこの指示書コミットと一致し、`git status --porcelain=v1 --untracked-files=all` の出力が0行であることを確認してから実装に入った。[第57バッチ指示書](docs/BATCH57_INSTRUCTIONS.md)
+
+第56バッチ判定の初回は00:50:55 UTCに駆動を開始した。PATHに `~/.cargo/bin` がなく、00:50:56 UTCにbuildが終了コード127で終わった（成功0工程・失敗1工程）。生ログは `/usr/bin/time: cannot run cargo: No such file or directory`。失敗した試行は `target/checker56/attempt1/src/target/batch40-check.sysL8Z7H` に保存された。判定側はPATHを補い、新しい複製の `target/checker56/src/target/batch40-check.Eweq02d4` で00:51:24 UTCに再開した。判定の実測はすべて掲載22工程を完走した2回目による。今回の新節に、監督側が判定依頼前に設定済みシェルで実行ファイルの解決先と各ツールの版・終了コードを記録し、そのシェルからセッションを起動する手順を追記した。[第56バッチ判定の留意1](docs/REVIEW_BATCH56.md#指摘留意判定を変えないもの)
+
+前回の実装側・判定側の生トレースを数え直した。製品両方式と監査プローブの全6試行は名前付き `connect`・`bind` も名前なし行も各0件だった。判定側のサービス無効・初回は217行目、PID 1027478、`???( <unfinished ...>` が1行で、218行目の同じPIDの `+++ killed by SIGKILL +++` を根拠にSIGKILL型とした。判定側のvenv作成は `venv-setup/create.trace` 18行目（PID 973714）・19行目（PID 973712）が `???( <unfinished ...>`、20行目（PID 973711）が `???( <detached ...>`。3行とも同じPIDの後続記録がなかった。サービス開始時1分負荷は無効・有効の順で判定側13.13・16.98、実装側23.48・13.98。両側とも各39件が初回で成功した。照合元と原文を `target/batch57/history.json` に記録した。[第56バッチ判定の留意2〜4](docs/REVIEW_BATCH56.md#指摘留意判定を変えないもの)
+
+### 第57バッチの自己検証
+
+実装側も、駆動と同じシェルで全体ビルド前の 2026-12-05T03:36:02.356915568Z にPATHの解決先と版を採取した。解決先は `/tank/apps/tools/cargo/bin/cargo`、`/tank/apps/tools/cargo/bin/rustc`、`/tank/apps/tools/cargo/bin/rustfmt`、`/tank/apps/tools/cargo/bin/cargo-clippy`。順に `cargo 1.100.0 (3acc79c0c 2026-11-05)`、`rustc 1.100.0 (0ef1bc386 2026-11-09)`、`rustfmt 1.11.0-stable (0ef1bc3860 2026-11-09)`、`clippy 0.1.100 (0ef1bc3860 2026-11-09)` で、4つの版確認の終了コードはすべて0だった。生ログは `target/batch57/lifecycle/toolchain.log` にある。
+
+`d3c7fd9a98e585c400c4081dd0fcc608fcc2763e` のpushと三者照合を終えた後、GitHubから `target/batch57/src` へ新しく複製し、完全ハッシュを指定してチェックアウトした。03:26:09.208 UTCに複製のHEADが `d3c7fd9a98e585c400c4081dd0fcc608fcc2763e`、ツリーが `de49e6b29855db2b98883cfcda5ba53161ff40fb` であることを確認した。実装コミットに対する `git diff --exit-code` と `git diff --cached --exit-code` はともに出力0・終了0、未追跡ファイル込みのporcelainは0行だった。次の7ファイルでは、複製の実ファイル・複製のHEADのblob・作業リポジトリの実装コミットのblobが全バイト一致した。下表のWORKLOGは実装コミット時点の内容。全体の照合記録は `target/batch57/source-verification.json` にある。
+
+| 照合対象 | バイト数 | 実装コミットと複製で一致したSHA-256 |
+|---|---:|---|
+| `docs/PLUGIN_AUDIT_SPELLING.md` | 162,003 | `afd5a167384c7d10e259b8a96928bf93bbff3cc9f74c081f4c43e5885afd3400` |
+| `WORKLOG.md` | 641,617 | `5c572a6186665e9fa02fab561874b33027c93d3975b46db2a30be8ad962e8408` |
+| `docs/BATCH57_INSTRUCTIONS.md` | 8,664 | `3f7c84c0aeedb45a30c6e742b832d2a633d4fc212008270cb885f7ffbe3466cb` |
+| `services/workflow-langgraph/requirements.txt` | 4,691 | `23c2529196c4a0b46a44cfbafff5ecbdddf073a2d0c55fd4881bbaddb38cebf1` |
+| `docs/schemas/mcp-tools.json` | 88,499 | `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d` |
+| `Cargo.toml` | 227 | `5dd957b5fe41ac647ebcfa6ced24c279ad3b346de0c15e5cd34c9c2825e1f0f4` |
+| `Cargo.lock` | 46,939 | `df719cf7990138b10ffc3eaed68d707d69f3f84bc40dee867b333f781f76ea54` |
+
+検証場所は `$run_dir=target/batch57/src/target/batch40-check.vaEHQNBs`。組み立て前の複製に `target`、標準venv、wheelはなかった。掲載コマンドで作るコピーは0個から1個となり、`plugin-audit.xX3RiudE.before` と `target/batch57/assembly.log` に記録した。結果文書の既存部分と掲載されたsh 1本・bash 4本・SQL 18本は指定起点と全バイト一致した。掲載の起点 `ccbfad0` と指定起点 `4939815` にはそれぞれ別のビルド先を用いた。今回の実測はすべて上記の新しい複製における最初の通し実行から採った。`driver.exit`、`pip-cases.exit`、`launcher.exit`、`exit` の終了コードはすべて0だった。
+
+#### 起動側・駆動側と終了後の確認
+
+| 記録主体 | PID / PGID | 確認した結果 |
+|---|---|---|
+| tmuxを呼んだ起動側 | 1361372 / 1361372 | `tmux new-session -d` の即時戻り値0、2026-12-05 03:36:01 UTC（`lifecycle/caller.json`） |
+| 掲載駆動に指定起点比較を足した `run.sh` | 1361703 / 1361484 | 開始 2026-12-05T03:36:04.400494590Z。本体の終了コード0。戻り直後に書いた `driver.exit` の更新時刻は 2026-12-05T06:11:07.487586890Z（PIDは `lifecycle/driver.identity`） |
+| 直列の起動スクリプト `launch.sh` | 1361484 / 1361484 | 本体終了後の追加pip工程も完了。親が `wait` で回収した終了コード0、2026-12-05 06:11:17 UTC（`lifecycle/launcher-wait.json`） |
+
+- **外部終了。** 駆動本体と起動スクリプトのTERM・HUPトラップの受信記録は0行（`lifecycle/signals.tsv`）。`launcher.log` にもTERM・HUPの受信記録は0行だった。初回の通し実行に中断はなく、全30工程の開始・終了を照合した。
+- **容量・書き込み。** 出力先 `/tank` は開始時と終了時の使用率が 6%・6%、inode使用率は 1%・1%。両時点とも専用領域への書き込み・`fsync`・読み戻しに成功した。駆動・各工程の標準出力と標準エラーを含む38ファイルで容量・クォータ・I/O・書き込みエラーの該当記録は0件（`lifecycle/verification.json`）。容量とinodeの元表は `lifecycle/start-*.txt` と `end-*.txt` に保存した。
+- **子プロセスの残存。** 実行中のプロセス表1147標本で、専用PGID・セッションとその子孫のPID・開始tickを1558組記録した。駆動終了後、これらの識別値・PGID・セッションと生トレースで確認した1472個のPIDを照合した。2026-12-05 06:11:17 UTC と 2026-12-05 06:11:18 UTC の残存はともに0件、最後の2標本で読み取り権限により判別不能だったプロセスは0件だった。再計算用の記録は `target/batch57/lifecycle/seen-processes.tsv`・`completion.json` にある。
+
+03:36:04.559 UTC、`build-target.before` に新規の `CARGO_TARGET_DIR=$run_dir/target` の事前不在を記録した。`cargo build --locked --workspace` は 03:36:05.938–03:42:12.686 UTC、366.71秒、終了コード0。依存と製品5クレートを含む `Compiling` は177行だった。製品試験内でビルドした `http_stdio` も同じビルド先に生成された。`cargo fmt --check` は出力0バイト、全ターゲットのClippyは警告0件。新規venvの作成・導入・依存確認とサービス全試行のPython・pipの警告も0件だった。製品の `TMPDIR` は `$run_dir/product-tmp`（`/tank` のZFS）で、`/usr/bin/python3` による `tempfile.gettempdir()` の確認結果も一致した。
+
+| 製品回帰 | 成功 | 失敗 | 無視 | strace込み（秒） | 名前付き `connect` | 名前付き `bind` | 名前なし行 | 外部接続 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| seccomp有効 | 220 | 0 | 0 | 2,472.63 | 0 | 0 | 0 | 0 |
+| seccomp無効 | 220 | 0 | 0 | 2,643.32 | 0 | 0 | 0 | 0 |
+
+各回はoffice-core 77件、office-inspect 2件、office-mcp単体3件・実stdio 115件、office-pdf 12件、office-web 11件。表の通信は子プロセスを含む。
+
+#### 全生トレースの名前付き呼び出しと名前なし行
+
+| 対象 | 方式 | 試行 | 生トレース（実行先からの相対パス） | 名前付き `connect` | 名前付き `bind` | 名前なし計 | SIGKILL型 | その他 | 後続なし・判別不能 |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| 製品回帰 | seccomp有効 | 1 | `product-bpf.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 製品回帰 | seccomp無効 | 1 | `product-plain.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 監査プローブ | seccomp有効 | 1 | `focused.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| ccbfad0・固定出力 | seccomp無効 | 1 | `fixed.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| ccbfad0・実stdio比較 | seccomp有効 | 1 | `compare-1.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| ccbfad0・実stdio比較 | seccomp有効 | 2 | `compare-2.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| ccbfad0・実stdio比較 | seccomp有効 | 3 | `compare-3.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4939815・固定出力 | seccomp無効 | 1 | `origin57-fixed.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4939815・実stdio比較 | seccomp有効 | 1 | `origin57-compare-1.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4939815・実stdio比較 | seccomp有効 | 2 | `origin57-compare-2.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4939815・実stdio比較 | seccomp有効 | 3 | `origin57-compare-3.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 文書・数値判定 | seccomp無効 | 1 | `replay/flags.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 文書・登録簿作成 | seccomp無効 | 1 | `replay/registries.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 文書・SQL | seccomp無効 | 1 | `replay/sql.trace` | 36 | 0 | 0 | 0 | 0 | 0 |
+| 文書・数値判定 | seccomp無効 | 2 | `replay-check/flags.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 文書・登録簿作成 | seccomp無効 | 2 | `replay-check/registries.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| 文書・SQL | seccomp無効 | 2 | `replay-check/sql.trace` | 36 | 0 | 0 | 0 | 0 | 0 |
+| venv・作成 | seccomp有効 | 1 | `venv-setup/create.trace` | 0 | 1 | 0 | 0 | 0 | 0 |
+| venv・導入 | seccomp有効 | 1 | `venv-setup/install.trace` | 0 | 1 | 0 | 0 | 0 | 0 |
+| venv・依存確認 | seccomp有効 | 1 | `venv-setup/check.trace` | 0 | 0 | 0 | 0 | 0 | 0 |
+| サービス | seccomp無効 | 1 | `service-attempts/plain/1/network.trace` | 30 | 22 | 0 | 0 | 0 | 0 |
+| サービス | seccomp有効 | 1 | `service-attempts/bpf/1/network.trace` | 30 | 22 | 0 | 0 | 0 | 0 |
+| pip・正規対照 | seccomp有効 | 1 | `pip-hash/original/network.trace` | 0 | 1 | 0 | 0 | 0 | 0 |
+| pip・ハッシュ改変 | seccomp有効 | 1 | `pip-hash/flipped/network.trace` | 0 | 1 | 0 | 0 | 0 | 0 |
+| pip・ハッシュ欠落 | seccomp有効 | 1 | `pip-hash/missing/network.trace` | 0 | 1 | 0 | 0 | 0 | 0 |
+| **合計** | | | **25本** | 132 | 49 | 0 | 0 | 0 | 0 |
+
+実行先の `*.trace` を全件列挙し、サービスの別名2件を実体に対応付けた。比較の試行番号は各起点での実行順、文書の試行番号は再実行の組番号である。全25本の一覧・別名・観測値と行ごとの根拠は `$run_dir/all-unnamed.json` に保存した。製品の両方式と監査プローブの3件は `$run_dir/product-unnamed.json` の集計とも一致した。
+
+監査プローブは23件全件成功。今回の製品・掲載起点 `ccbfad0`・指定起点 `4939815` は、いずれもプラグイン無しで34ツールを公開し、レジストリは `docs/schemas/mcp-tools.json` と88,499バイト全バイト一致した（SHA-256 `48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d`）。固定3原稿について、実stdioの `file_read_meta` と `office-inspect` が返したハッシュは以下のとおり。
+
+| 固定原稿 | 両経路のSHA-256 |
+|---|---|
+| `weekly-report.jmd` | `18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` |
+| `invoice.jsheet` | `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff` |
+| `proposal.jslide` | `bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` |
+
+両起点と今回の製品を各3試行で比較した。各試行とも実stdioの6応答をすべて受信してからstdinを閉じ、要求ID順に並べた生の応答33,478バイトが全バイト一致した（SHA-256 `cc0f387901ac0df6934e116346465a34c8376cca78411c5757b3176a0ad44396`）。両起点の固定出力・実stdio比較では、子プロセスを含む名前付き `connect`・`bind` は各0回、名前なし行は計0行だった。[実stdioの比較手順](crates/office-mcp/tests/compare_stdio.py)
+
+文書再実行は `replay` と `replay-check` の2組。各組で数値判定4行を照合し、登録簿13個を作成し、掲載順にSQL 18本を実行した。SQLの結果は登録簿の絶対パスを除いて第56バッチの保存出力と全行一致した。
+
+| 文書の工程 | 1組目 connect / bind / 名前なし | 2組目 connect / bind / 名前なし | 接続先・戻り値 |
+|---|---:|---:|---|
+| 数値判定（`flags.trace`） | 0 / 0 / 0 | 0 / 0 / 0 | — |
+| 登録簿作成（`registries.trace`） | 0 / 0 / 0 | 0 / 0 / 0 | — |
+| 掲載SQL（`sql.trace`） | 36 / 0 / 0 | 36 / 0 / 0 | `AF_UNIX /var/run/nscd/socket`、すべて `-1 ENOENT` |
+
+両組ともSQLの接続元PIDは親が `SIGCHLD` を受けたSQLiteの子18個と一致し、各PIDから2回、1組36回、2組合計72回だった。
+
+05:41:37.655 UTCの `venv-setup/inputs.log` でvenvの事前不在を確認した。文書2組目のSQLが終了してから、`TMPDIR=$run_dir/venv-tmp`（`/tank` のZFS）を設定し、`python3 -m venv` で複製内の `target/batch18/venv` を新規作成した。複製にwheelはなく、`pip install --no-index --find-links` に作業リポジトリ側の絶対パス `/tank/userdata/projects/ai-native-office-suite/target/batch18/wheels` を渡した。導入した46件のパッケージ名・バージョンを `requirements.txt` の固定値と照合した。導入に使ったrequirementsの先頭には `--require-hashes`、固定46項目には各1本のSHA-256があり、複製と提出用ファイルは全バイト一致した。このファイルを指定した前掲のオフラインインストールは終了コード0。直列実行後の自己検証で、`venv-setup/install.json` の全導入項目について `file://` URLから元のwheelを開き直し、ファイル全体のSHA-256を再計算した。requirementsの `--hash`、元ファイル全体の再計算値、pipの `download_info.archive_info.hashes.sha256` の三者照合は46件、一致46件、不一致0件。新規venvと同じpip 25.1.1 のrequirementsパーサーでも、読み込み前に偽だった `require_hashes` が真になり、46件の配布名・版・SHA-256が読み込まれることを確認した。各URL・requirementsの期待値・pipの値・再計算値は `$run_dir/venv-setup/wheel-hashes.json` に保存した。requirementsの期待値を使った `sha256sum --check --strict` でも全46件が `OK`（同ディレクトリの `sha256sum-check.log`）。`pip check` は `No broken requirements found.`、終了コード0。venv構築の各トレース（connect / bind / 名前なし）は作成 0 / 1 / 0、導入 0 / 1 / 0、依存確認 0 / 0 / 0だった。
+
+サービス回帰はCPython 3.14.4で実行した。各試行の開始時に `sys.executable` は `/tank/userdata/projects/ai-native-office-suite/target/batch57/src/target/batch18/venv/bin/python`、`tempfile.gettempdir()` は無効時 `$run_dir/service-tmp/plain`、有効時 `$run_dir/service-tmp/bpf`（ともに `/tank` のZFS）と一致した。各回とも複合15件・障害回復6件・通常ワークフロー18件を実行した。
+
+| サービス回帰 | 成功 | 失敗 | エラー | unittest（秒） | strace込み（秒） | 名前付き `connect` | 名前付き `bind` | 名前なし行 | 外部接続 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| seccomp無効・初回 | 39 | 0 | 0 | 900.237 | 903.45 | 30 | 22 | 0 | 0 |
+| seccomp有効・初回 | 39 | 0 | 0 | 833.151 | 835.06 | 30 | 22 | 0 | 0 |
+
+各試行のトレースは以下のとおり。同じディレクトリの `result.json` に件数・例外・接続先、`tests.log` に試験出力の全行、`exit` に終了コード、`tests.load` に負荷標本を保存した。
+
+- seccomp無効・初回。開始時負荷（1・5・15分）は 16.53 / 18.66 / 21.50、終了コード0、スキップ0、トレース `$run_dir/service-attempts/plain/1/network.trace`。
+
+- seccomp有効・初回。開始時負荷（1・5・15分）は 14.52 / 16.17 / 18.79、終了コード0、スキップ0、トレース `$run_dir/service-attempts/bpf/1/network.trace`。
+
+両方式とも初回で39件すべてが成功し、失敗・エラー・スキップは0件だった。実サービスで失敗した方式だけを再実行する経路は未観測で、これまでの確認は第47バッチの制御試験に限られる。今回の負荷値も試行開始時の標本であり、高負荷時の締切・応答期限は後続で確認する。
+
+| サービスの名前付き `connect` | 開始行 | うち分割 | `-1 EINPROGRESS` | 名前なし行 |
+|---|---:|---:|---:|---:|
+| seccomp無効・初回 | 30 | 1 | 22 | 0 |
+| seccomp有効・初回 | 30 | 0 | 22 | 0 |
+
+`service-attempts/plain/1/network.trace` の208行目でPID 2017632（fd 4）が `127.0.0.1:37703` 宛ての `connect` を開始し、210行目で同じPIDが `-1 EINPROGRESS` を返した。上表ではこの開始行を1回に計上した。
+
+| サービスの呼び出し | 宛先 | 戻り値 | seccomp無効・初回（回） | seccomp有効・初回（回） |
+|---|---|---|---:|---:|
+| `connect` | `/var/run/nscd/socket` | `-1 ENOENT` | 8 | 8 |
+| `connect` | `127.0.0.1` | `-1 EINPROGRESS` | 22 | 22 |
+| `bind` | `127.0.0.1` | `0` | 4 | 4 |
+| `bind` | `::1` | `0` | 18 | 18 |
+
+子プロセスを含む生トレース19本の名前付き呼び出し・名前なし行は、掲載手順末尾の集計と一致した。
+
+各サービス試行の `destinations` と生トレースの全宛先・戻り値・件数を突き合わせた。文書は両組の3工程の生トレースを確認した。`$run_dir/unix-destinations.tsv` に、Unixソケットの全88件（サービス16件・文書72件・venv0件・追加pip0件）を元ファイル・開始/再開行・PID・呼び出し・宛先・戻り値付きで保存した。全件が `/var/run/nscd/socket` への `connect` だった。nscd以外の宛先は0件で、追加の人手確認の対象はなかった。この照合を経て製品・サービス・文書再実行の外部接続0回を確定した。生トレースと試験出力の再集計は `$run_dir/verification.log` にある。
+
+さらに全25本の生トレースで `sa_family=AF_UNIX` の出現行を抽出し、TSVの元ファイル・行番号・PID・宛先の原文と照合した。88行すべてが一致した（`$run_dir/unix-raw-check.json`）。
+
+#### pipのハッシュ必須モードの対照と否定試験
+
+新規venvでサービス両方式が終了した後、同じPythonで `--dry-run --ignore-installed --no-index --find-links` を使用した。`--find-links` は作業リポジトリ側のwheelの絶対パス、`TMPDIR` は `$run_dir/pip-hash/tmp`。各試行の入力・差分・pipの生出力・終了コード・生トレースは `$run_dir/pip-hash/{original,flipped,missing}/` に保存した。
+
+| 試行 | 入力とpipの結果 | pip終了コード | connect / bind / 名前なし |
+|---|---|---:|---:|
+| 正規ファイル | 固定46件の全配布名・版・URL・ハッシュが導入時の報告と一致 | 0 | 0 / 1 / 0 |
+| ハッシュ1文字改変 | `langgraph==1.2.24` を拒否。pipの期待値 `412f9a75c1aa0dde5571da32c5c24b891e726fa9781b835b956ec6d9746fa943`、実測値 `312f9a75c1aa0dde5571da32c5c24b891e726fa9781b835b956ec6d9746fa943` | 1 | 0 / 1 / 0 |
+| ハッシュ1件欠落 | `idna==3.20` のハッシュ欠落を必須モードで拒否し、pipが対象の固定値を表示 | 1 | 0 / 1 / 0 |
+
+2件の否定試験は指定した理由で拒否されたことを成功条件とし、各検証工程の終了コードは0だった。固定値は手元の46個のwheelファイル全体から計算したもので、配布元の公表値との照合は未実施。製品とサービスのコードに差分はなく、今回の変異試験の範囲はこのpipハッシュ検証だった。
+
+#### fmtの工程区間と記録処理
+
+同一試行の `timeline` と `timeline.raw` の開始・終了は 2026-12-05 03:42:14.100078200 UTC、2026-12-05 03:42:15.315276783 UTC。工程区間 **1.215198583秒**、`/usr/bin/time` の実測 **1.19秒**、差 **0.025198583秒** だった。第53バッチで観測された約5秒の差は今回は現れなかった。 `fmt.log` は0バイト、終了コードは0。両方のtimelineはSTART／END行だけで全バイト一致した。
+
+| 記録または計時の区間 | 全区間（秒） | 工程区間に含む分（秒） |
+|---|---:|---:|
+| 開始行の記録（パイプライン直前〜書き出し後） | 0.020753000 | 0.012708800 |
+| 開始行の記録後〜計時の呼び出し直前 | 0.000202000 | 0.000202000 |
+| 計時の呼び出し直前〜終了行の記録直前 | 1.194682000 | 1.194682000 |
+| 終了行の記録（パイプライン直前〜書き出し後） | 0.010985000 | 0.007605783 |
+
+工程区間とコマンド実測の差の内訳は、開始記録の区間内分 0.012708800秒、受け渡し 0.000202000秒、計時前後の観測区間とコマンド実測との差 0.004682000秒、終了記録の区間内分 0.007605783秒。4項の和は上記の差と一致した。開始記録の冒頭 0.008044200秒と終了記録の末尾 0.003379217秒は工程区間外にある。Bashの5観測点はUTCエポック秒・マイクロ秒精度、`fmt.time` のコマンド実測は百分の一秒単位。観測用の書き出しも含むため、個別の待ちの原因は未特定。第53バッチの約5秒差の原因も未特定のままとする。
+
+5点の時刻・PID・対象の実行場所は `target/batch57/fmt-observation/boundaries.tsv`、計算結果は同じ外部ディレクトリの `measure.json` に保存した。フックはBashのDEBUGトラップで記録関数を観測した。フックを有効にした駆動の実行前後と観測なしの駆動は全バイト一致し、3つのSHA-256はともに `a112e3c41aba3365794941964edd98fc51fd14b260b2c1203f5b3bcbd00996b1` だった。観測なしの駆動は比較用に組み立てた。全工程は観測ありの1試行を計上した。
+
+
+#### 直列実行の工程数・時刻・負荷
+
+| 内訳 | 工程数 | 内容 |
+|---|---:|---|
+| 掲載手順 | 22 | 従来の工程19（サービス初回2方式を含む）、venv作成・固定wheel導入・依存確認3、サービス再実行は無効0・有効0 |
+| 掲載外の追加検証 | 8 | 指定起点 `4939815` のビルド1、固定出力の比較1、実stdioの比較3、pipの正規対照1・否定試験2 |
+| 合計 | 30 | `timeline` の開始・終了30組 |
+
+掲載手順の起点は `ccbfad0`。実行用の `run.sh` の78〜108行目に挿入した `origin57-fragment.sh`（指定起点比較5工程）だけを除くと、掲載コマンドの生成物 `assembled.sh` と全バイト一致した（両者のSHA-256 `c744aff4f7ee226ccd3794079a6d3a7a3fae64eeb4a30062e7b612a3fecd6b98`）。`CARGO_BUILD_JOBS=1`、`RUST_TEST_THREADS=1` で掲載工程と指定起点比較を初回から直列に実行した。その終了後に別の `pip-cases.sh` で追加のpip 3工程を順次実行した。全工程で時間の重複は0件だった。各工程の開始直前の `/proc/loadavg` と `pidstat` の1秒標本は各工程の `.load` に保存した。実行ディレクトリ外の `target/batch57/timeline-with-load.txt` で元のSTART／END行に全標本を対応付けた。この一覧から抽出したイベントは `timeline`・`timeline.raw` と全バイト一致した。両原本はSTART／ENDの60行だけで、観測行・負荷行の追加は0行だった。
+
+fmtの5点の観測は、掲載のfmt 1工程で同じ呼び出しを測ったものとして計上した。工程区間は `timeline` の開始・終了の時刻差、コマンド実測はその区間内で `/usr/bin/time` が測った秒数。fmtの観測点ごとの内訳は上の「fmtの工程区間と記録処理」に記した。開始・終了の記録処理を含む区間とコマンド単体の計時をそれぞれ原記録から転記した。
+
+| 区分 | 工程 | 開始（UTC） | 終了（UTC） | 工程区間（秒） | コマンド実測（秒） | 終了コード | load average（1・5・15分） | CPU使用率が最高のプロセス（同率を含む） |
+|---|---|---|---|---:|---:|---:|---|---|
+| 掲載 | ワークスペース全体ビルド | 12-05 03:36:05.938 | 12-05 03:42:12.686 | 366.748 | 366.71 | 0 | 29.11 / 26.75 / 21.99 | `chrome-headless` 229.06% |
+| 掲載 | fmt | 12-05 03:42:14.100 | 12-05 03:42:15.315 | 1.215 | 1.19 | 0 | 20.86 / 22.65 / 21.75 | `chrome` 223.77% |
+| 掲載 | Clippy | 12-05 03:42:16.563 | 12-05 03:44:36.841 | 140.277 | 140.26 | 0 | 20.79 / 22.60 / 21.74 | `chrome-headless` 238.18% |
+| 掲載 | 製品回帰（seccomp有効） | 12-05 03:44:38.141 | 12-05 04:25:50.801 | 2,472.661 | 2,472.63 | 0 | 21.21 / 22.04 / 21.65 | `chrome` 228.32% |
+| 掲載 | 製品回帰（seccomp無効） | 12-05 04:25:52.202 | 12-05 05:09:55.539 | 2,643.338 | 2,643.32 | 0 | 32.60 / 26.94 / 23.01 | `chrome-headless` 231.40% |
+| 掲載 | 監査プローブ | 12-05 05:09:57.072 | 12-05 05:17:52.965 | 475.893 | 475.87 | 0 | 24.73 / 24.17 / 25.62 | `chrome` 317.70% |
+| 掲載 | 掲載起点ビルド（ccbfad0） | 12-05 05:17:54.914 | 12-05 05:24:23.065 | 388.151 | 388.09 | 0 | 28.60 / 27.85 / 26.81 | `chrome` 326.32% |
+| 掲載 | 掲載起点・固定出力 | 12-05 05:24:24.408 | 12-05 05:24:45.084 | 20.676 | 20.63 | 0 | 24.11 / 25.76 / 26.36 | `chrome-headless` 255.26% |
+| 掲載 | 掲載起点・実stdio比較 1 | 12-05 05:24:46.596 | 12-05 05:25:04.025 | 17.429 | 17.40 | 0 | 25.13 / 25.86 / 26.38 | `chrome-headless` 132.54% |
+| 掲載 | 掲載起点・実stdio比較 2 | 12-05 05:25:05.353 | 12-05 05:25:17.480 | 12.128 | 12.09 | 0 | 27.02 / 26.24 / 26.50 | `chrome-headless` 343.36% |
+| 掲載 | 掲載起点・実stdio比較 3 | 12-05 05:25:18.782 | 12-05 05:25:31.358 | 12.576 | 12.55 | 0 | 26.01 / 26.05 / 26.43 | `chrome-headless` 287.83% |
+| 追加 | 第57バッチ指定起点ビルド（4939815） | 12-05 05:25:33.040 | 12-05 05:30:54.550 | 321.510 | 321.48 | 0 | 25.90 / 26.02 / 26.41 | `chrome-headless` 326.55% |
+| 追加 | 第57バッチ指定起点・固定出力 | 12-05 05:30:55.877 | 12-05 05:31:08.233 | 12.355 | 12.34 | 0 | 17.60 / 21.12 / 24.27 | `chrome` 488.79% |
+| 追加 | 第57バッチ指定起点・実stdio比較 1 | 12-05 05:31:09.467 | 12-05 05:31:22.612 | 13.146 | 13.12 | 0 | 17.35 / 20.90 / 24.14 | `chrome` 470.00% |
+| 追加 | 第57バッチ指定起点・実stdio比較 2 | 12-05 05:31:23.876 | 12-05 05:31:37.126 | 13.250 | 13.22 | 0 | 16.83 / 20.61 / 24.00 | `chrome` 516.07% |
+| 追加 | 第57バッチ指定起点・実stdio比較 3 | 12-05 05:31:38.440 | 12-05 05:31:51.162 | 12.722 | 12.70 | 0 | 16.61 / 20.37 / 23.86 | `chrome` 218.42% |
+| 掲載 | 文書1組目・数値判定 | 12-05 05:31:52.429 | 12-05 05:32:00.440 | 8.011 | 7.99 | 0 | 17.18 / 20.32 / 23.79 | `chrome` 568.47% |
+| 掲載 | 文書1組目・登録簿作成 | 12-05 05:32:01.706 | 12-05 05:36:34.896 | 273.190 | 273.14 | 0 | 16.85 / 20.20 / 23.73 | `chrome` 467.86% |
+| 掲載 | 文書1組目・SQL | 12-05 05:36:36.154 | 12-05 05:36:37.033 | 0.879 | 0.86 | 0 | 18.39 / 20.41 / 22.95 | `chrome` 427.03% |
+| 掲載 | 文書2組目・数値判定 | 12-05 05:36:38.292 | 12-05 05:36:45.520 | 7.228 | 7.20 | 0 | 18.60 / 20.42 / 22.93 | `chrome` 500.89% |
+| 掲載 | 文書2組目・登録簿作成 | 12-05 05:36:46.783 | 12-05 05:41:35.488 | 288.704 | 288.68 | 0 | 18.95 / 20.46 / 22.93 | `chrome` 538.39% |
+| 掲載 | 文書2組目・SQL | 12-05 05:41:36.764 | 12-05 05:41:37.544 | 0.780 | 0.76 | 0 | 17.65 / 19.08 / 21.73 | `chrome` 594.74% |
+| 掲載 | venv新規作成 | 12-05 05:41:39.014 | 12-05 05:41:45.409 | 6.394 | 6.38 | 0 | 17.28 / 18.98 / 21.68 | `chrome` 615.32% |
+| 掲載 | 固定wheel導入 | 12-05 05:41:46.681 | 12-05 05:42:03.531 | 16.850 | 16.82 | 0 | 17.18 / 18.93 / 21.65 | `chrome` 597.32% |
+| 掲載 | pip check | 12-05 05:42:04.803 | 12-05 05:42:05.538 | 0.734 | 0.72 | 0 | 16.53 / 18.66 / 21.50 | `chrome` 520.91% |
+| 掲載 | サービス回帰（seccomp無効・初回） | 12-05 05:42:06.898 | 12-05 05:57:10.367 | 903.469 | 903.45 | 0 | 16.53 / 18.66 / 21.50 | `chrome` 503.60% |
+| 掲載 | サービス回帰（seccomp有効・初回） | 12-05 05:57:11.825 | 12-05 06:11:06.909 | 835.084 | 835.06 | 0 | 14.52 / 16.17 / 18.79 | `chrome` 453.15% |
+| 追加 | pip・正規ファイルの対照 | 12-05 06:11:09.220 | 12-05 06:11:12.526 | 3.306 | 3.29 | 0 | 14.23 / 14.71 / 16.39 | `chrome` 597.35% |
+| 追加 | pip・ハッシュ1文字改変 | 12-05 06:11:13.758 | 12-05 06:11:14.713 | 0.956 | 0.94 | 0 | 14.61 / 14.78 / 16.40 | `chrome` 628.83% |
+| 追加 | pip・ハッシュ1件欠落 | 12-05 06:11:15.940 | 12-05 06:11:17.068 | 1.128 | 1.11 | 0 | 14.61 / 14.78 / 16.40 | `chrome` 627.27% |
+
+### 第57バッチからの引き継ぎ
+
+- 監督側は判定依頼と事実収集に旧一時領域の参照・一覧・存在確認を含めず、今回用の `/tank` 上の3パスの実パス・マウント先を記録する。前回のCargoホームを今回用に複写し、判定依頼前に設定済みシェルで `command -v` と版・終了コードをツールごとに確認し、そのシェルから新しいチェッカーセッションを起動する。起動準備の実施とD-013の独立判定を監督側に引き継ぐ。[第57バッチの手順](docs/PLUGIN_AUDIT_SPELLING.md#第57バッチ以降のツールチェーンpathと全トレースの名前なし行)
+- 全工程の生トレースの名前なし行を方式・試行別に同じ表と `all-unnamed.json` へ集計し、行番号・PID・原文と同じPIDの後続行からSIGKILL型、その他、後続なしに分類する。製品両方式と監査プローブは `product-unnamed.json` にも保存する。0件も観測値として記録する。分割された名前付き呼び出しは開始行で1回と数え、Unixソケットは全宛先を生トレースと照合する。[製品の名前なし行の判別手順](docs/PLUGIN_AUDIT_SPELLING.md#第53バッチ以降のチェッカー起動と製品の名前なし行)
+- サービスの両初回と再実行の有無は上表のとおり。未成功方式だけを最大2回再実行し、その全試行を保存する。開始時の負荷は一時点の標本であり、子の到達待ち40秒・署名12秒・親18秒・HTTP読み取り25秒の高負荷時の余裕は後続確認事項とする。wheelの固定値は手元の全ファイルが根拠で、配布元の公表値との照合は未実施。正規入力の対照とpipハッシュの否定試験2件を分けて記録する。[サービス回帰の初回と再実行](docs/PLUGIN_AUDIT_SPELLING.md#サービス回帰の初回と再実行)
+- fmtの5観測点と計算は実行ディレクトリの外に保存する。両timelineはSTART／END行だけに保ち、開始時負荷は工程名で対応付ける。中断時の3項目の調査、push済み実装からの新規複製、最終HEADの照合と従来の申し送りも引き継ぐ。[中断時の調査手順](docs/PLUGIN_AUDIT_SPELLING.md#第52バッチ以降の中断調査項目)・[第56バッチからの引き継ぎ](#第56バッチからの引き継ぎ)
+
+### 第57バッチの GitHub 反映
+
+結果文書の追記だけを含む実装コミット `d3c7fd9a98e585c400c4081dd0fcc608fcc2763e` を `git push origin main` で反映した（終了コード0、更新範囲 `fd90cf5..d3c7fd9`）。2026-12-05 03:16:18 UTC に `git ls-remote origin refs/heads/main`・`origin/main`・ローカルHEADがその完全ハッシュで一致し、`git status --porcelain=v1 --untracked-files=all` の出力は0行だった。[GitHubの実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/d3c7fd9a98e585c400c4081dd0fcc608fcc2763e)
+
+このWORKLOG追記を含む反映記録コミットが判定対象となる。そのpush後の最終HEADの完全ハッシュ・三者照合・クリーン確認とUTC時刻は、Git管理外の `target/batch57/push-verification.json` と完了報告に記録する。
