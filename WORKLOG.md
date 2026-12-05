@@ -4205,3 +4205,15 @@ fmtの5点の観測は、掲載のfmt 1工程で同じ呼び出しを測った�
 | 実測値と残件 | 根拠は `target/batch59/evidence/` のコマンド・抽出全文・PDFオブジェクト・画素・ELF・トレース・検証XML。作業用コードは `target/batch59/` のみ。推奨はkrillaを使う部分移行。3形式の組版、確定・署名証跡の全項目、Windows/macOSの署名付き配布は後続の受け入れ条件。独立判定D-013と移行の採否は監督側へ引き継ぐ。 |
 
 監督側コミット `a278767` を親とする本バッチのステージ済み差分は `git diff --cached --name-status` で `A RESEARCH_PDF_DISTRIBUTION_2026-12.md`、`M WORKLOG.md` の2件。製品、試験、サービス、Cargo、決定台帳、指示書への本バッチの差分は0。指示書どおり製品のfmt・Clippy・テストスイートは実行対象外とした。既存PDFの読取器とstdio入口は当該サンプルの実測に用いた。開始時からの未追跡 `CONSULT_*.md` は3件のまま。
+
+### 第59バッチのGitHub反映と最終照合
+
+調査コミット `f0daac94115fb1191de90720b3f4dfbab799d2d7` を `git push origin main` で反映した（終了0）。2026-12-05 20:30:42 UTCに `git ls-remote origin refs/heads/main`、`refs/remotes/origin/main`、ローカルHEADがこの完全ハッシュで一致した。追跡ファイルの差分は0、porcelainに残ったのは着手前からの未追跡 `CONSULT_*.md` 3件。生成物から帳票サイズ・抽出全文・ICC・veraPDF 3ジョブ、46件のwheel、61組のOS部品、対象2ファイルを再照合した `target/batch59/check-report.py` の終了は0。[GitHub上の調査コミット](https://github.com/hateniri/ai-native-office-suite/commit/f0daac94115fb1191de90720b3f4dfbab799d2d7)
+
+この節を追加した反映記録コミットが第59バッチの最終HEAD。後日 `main` が進んでも、調査コミットの直後にある最初の子として、複製上で次の式から最終HEADの40桁を取り出せる。
+
+~~~sh
+git rev-list --first-parent --reverse f0daac94115fb1191de90720b3f4dfbab799d2d7..main | head -n 1
+~~~
+
+この反映記録をpushした後の照合原本は `target/batch59/push-verification.json` に保存する。`head`・`origin_main`・`ls_remote` が上の式の同一コミット、`tracked_clean=true`、`status_porcelain_v1` は既存の未追跡3件、という条件を実際のGit出力で検査する。照合時刻と最終の完全ハッシュは同JSONと完了報告に記録する。D-013の独立判定は監督側に引き継ぐ。
