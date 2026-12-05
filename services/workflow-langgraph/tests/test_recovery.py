@@ -6,7 +6,7 @@ import sqlite3
 import sys
 import urllib.error
 
-from process_support import ProcessHarness, line_from
+from process_support import PROCESS_EXIT_TIMEOUT, ProcessHarness, line_from
 from support import A, B, C, Case, DOC, MCP, OWNER
 
 
@@ -52,7 +52,7 @@ class RecoveryTests(ProcessHarness, Case):
         worker.stdin.write("continue\n")
         worker.stdin.flush()
         self.assertEqual(json.loads(line_from(worker))["status"], "waiting")
-        self.assertEqual(worker.wait(timeout=15), 0)
+        self.assertEqual(worker.wait(timeout=PROCESS_EXIT_TIMEOUT), 0)
         self.open_service()
         s = self.svc.status(self.client(A), wf)
         self.assertEqual(s["pending"]["revision"], 2)

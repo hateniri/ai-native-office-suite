@@ -11,7 +11,7 @@ import time
 import urllib.error
 from unittest.mock import patch
 
-from process_support import ProcessHarness, line_from
+from process_support import PROCESS_EXIT_TIMEOUT, ProcessHarness, line_from
 from support import A, ADMIN, B, C, Case, DOC, GOLD, MCP, OTHER, OWNER
 from workflow_service.mcp import CoreError, content_hash
 from workflow_service.state import COMPOSITE, SERVICE
@@ -148,7 +148,7 @@ class CompositeTests(ProcessHarness, Case):
         worker.stdin.write("continue\n")
         worker.stdin.flush()
         pdf_only = json.loads(line_from(worker))
-        self.assertEqual(worker.wait(timeout=20), 0)
+        self.assertEqual(worker.wait(timeout=PROCESS_EXIT_TIMEOUT), 0)
         self.assertIn("finalized_id", pdf_only["result"])
         self.assertNotIn("signing_id", pdf_only["result"])
         self.assertTrue(pdf_only["error"]["retryable"])
@@ -187,10 +187,13 @@ class CompositeTests(ProcessHarness, Case):
         self.open_service()
         for who in (A, B):
             self.client(who)
-        expiry = datetime.now(UTC) + timedelta(seconds=12)
+        # The real envelope expires at the time supplied when the workflow starts.
+        # Allow time for approval, PDF creation and the confirmed send.
+        expiry = datetime.now(UTC) + timedelta(minutes=2)
         s = self.composite(deadline=(expiry + timedelta(hours=1)).isoformat(),
                            signing={"signers": [{"actor": B}], "expires_at": expiry.isoformat()})
         sent = self.send(self.vote(A, s))
+        self.assertEqual(sent["signing_status"], "sent")
         time.sleep(max(0, (expiry - datetime.now(UTC)).total_seconds()) + .02)
         self.assertEqual(self.svc.scan_deadlines(), [s["workflow_id"]])
         self.assertEqual(self.svc.scan_deadlines(), [])
@@ -424,7 +427,8 @@ class CompositeTests(ProcessHarness, Case):
     def test_finalization_deadline_records_the_parent_stage(self):
         self.open_service()
         self.client(A)
-        expiry = datetime.now(UTC) + timedelta(seconds=18)
+        # The parent deadline also covers creation, child startup and the barrier.
+        expiry = datetime.now(UTC) + timedelta(minutes=5)
         s = self.composite(deadline=expiry.isoformat())
         worker, _ = self.paused(s, "before_core_vote")
         self.stop(worker)
