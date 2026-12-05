@@ -4191,3 +4191,17 @@ fmtの5点の観測は、掲載のfmt 1工程で同じ呼び出しを測った�
 実装コミット `34b8b073484ca0f5976423001bd65faec97f3171` は `git push origin main` で反映した（終了0）。2026-12-05 10:57:00 UTC に `git ls-remote origin refs/heads/main`・`origin/main`・ローカルHEADが完全一致し、未追跡を含む作業ツリーの変更は0件だった。このWORKLOGの反映記録を含む別コミットを判定対象とし、そのpush後の最終HEAD・三者一致・porcelain・照合時刻はGit管理外の `target/batch58/push-verification.json` と完了報告に残す。[GitHubの実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/34b8b073484ca0f5976423001bd65faec97f3171)
 
 次回の監督側は判定手順の雛形をリポジトリ内の手順文書から取る。判定依頼前に今回用の `/tank` 上の3パス・マウント先とツールチェーンのPATH・版を点検したシェルから新しいチェッカーセッションを起動する。チェッカーの起動準備とD-013の独立判定は監督側に引き継ぐ。[判定手順](docs/PLUGIN_AUDIT_SPELLING.md#第57バッチ以降のツールチェーンpathと全トレースの名前なし行)
+
+## 第59バッチ　PDFの配布依存調査と請求書の実証（2026-12-06 JST）
+
+第58バッチ独立判定記録 `f607ab362bf079a421b5194bb0a32c8604652a7b` の直後の指示書 `6d0529575ed5a737604ee6d873de6e5c2b6b89b4` で、着手時に `ls-remote`・`origin/main`・HEADの一致を確認した。作業中に監督側が決定D-030・D-031を `a278767c94bd45667663f1c3eaf276126f5b2768` として追記し、同コミットでも三者一致を確認した。製品・試験の差分は0。調査は指示書のソース版に固定し、後続案を新しい開発順と署名範囲に合わせた。[調査報告](RESEARCH_PDF_DISTRIBUTION_2026-12.md)・[監督側の決定記録](https://github.com/hateniri/ai-native-office-suite/commit/a278767c94bd45667663f1c3eaf276126f5b2768)
+
+| 自己検証の対象 | 実測・結果 |
+|---|---|
+| 配布依存 | 製品5クレート、別workspaceの実験1クレート、サービス1件を照合。Linuxで既存PDF/MCPの直接共有依存は各9件、inspect/webは各4件。サービス固定wheelは46件の元ファイルとハッシュが一致し、11件がネイティブ部品を含む。配布ライセンスはwheelの本文と一次資料に対応させた。 |
+| 同じ `invoice.jsheet` のPDF | 現行CLI 122,010バイト。Rust試作16,942バイト。いずれもA4縦2ページ、既存試験の16文字列・ページ別に空白を正規化した全文が一致。入力を固定した試作2回は全バイト一致。抽出の空白幅、書体、数値配置に差がある。 |
+| 保存形式・印影 | `/FontFile3`・`/ToUnicode`、ICC 480バイト、XMPの2/Bを確認。透過印影版17,513バイト。2ページ目の指定矩形内に534画素の差、矩形外0。veraPDF 1.30.4の2b検査は両ファイル各144規則、チェックは1,699/1,766、失敗0。生成用試作の追加子プロセス0、直接共有依存はOS系4件。 |
+| 既存の確定入口 | 最小請求書は `invoice-jp` の業務項目7件で確定前に拒否された。別の `forms/invoice-valid.jsheet` では2ページ・140,851バイトを実stdioで確定し、応答のPDFハッシュ・埋込ICCを照合。veraPDFは6,013チェック全合格。最小請求書について確定処理まで互換という判定には用いていない。 |
+| 実測値と残件 | 根拠は `target/batch59/evidence/` のコマンド・抽出全文・PDFオブジェクト・画素・ELF・トレース・検証XML。作業用コードは `target/batch59/` のみ。推奨はkrillaを使う部分移行。3形式の組版、確定・署名証跡の全項目、Windows/macOSの署名付き配布は後続の受け入れ条件。独立判定D-013と移行の採否は監督側へ引き継ぐ。 |
+
+監督側コミット `a278767` を親とする本バッチのステージ済み差分は `git diff --cached --name-status` で `A RESEARCH_PDF_DISTRIBUTION_2026-12.md`、`M WORKLOG.md` の2件。製品、試験、サービス、Cargo、決定台帳、指示書への本バッチの差分は0。指示書どおり製品のfmt・Clippy・テストスイートは実行対象外とした。既存PDFの読取器とstdio入口は当該サンプルの実測に用いた。開始時からの未追跡 `CONSULT_*.md` は3件のまま。
