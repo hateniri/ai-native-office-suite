@@ -211,10 +211,12 @@ class WorkflowTests(Case):
 
     def test_real_pdf_failure_retries_same_child(self):
         s = self.start(graph="finalize")
-        # A missing ICC profile makes the real product renderer report its
-        # retryable failure. Only the original reviewer subprocess inherits it.
-        with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC": str(self.root / "absent.icc")}):
+        # Remove the reviewer's configured profile after its startup check.
+        profile = self.root / "reviewer.icc"
+        shutil.copyfile(ROOT / "crates/office-pdf/assets/sRGB-v4.icc", profile)
+        with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC": str(profile)}):
             self.client(A)
+        profile.unlink()
         failed_attempt = self.vote(A, s)
         self.assertEqual(failed_attempt["status"], "running")
         self.assertEqual(failed_attempt["error"]["code"], "pdf_generation_failed")

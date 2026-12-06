@@ -1,16 +1,14 @@
 """Drive the composite through authenticated stdio connections and its two real databases."""
 import concurrent.futures
 from datetime import datetime, timedelta, timezone
-import os
 from pathlib import Path
 import sqlite3
 import sys
 import tempfile
 import time
-from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-from finalize_stdio import PATH, archive_rows, pause_action, release, stop_clients
+from finalize_stdio import PATH, archive_rows, pause_action, release, session_with_icc, stop_clients
 from signing_stdio import VAULT, args, confirm, decide, kinds, request_for, sha, status, verify
 from stdio import client
 from workflow_stdio import ADMIN, AGENT, A, B, C, DB, Harness, OUTSIDER, OWNER, SERVICE
@@ -308,8 +306,8 @@ def handoff_conflict(h):
 
 def renderer(h):
     wf = start(h)
-    with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC":str(h.root / "missing.icc")}):
-        h.session(C)
+    profile = session_with_icc(h, C)
+    profile.unlink()
     h.vote(C, wf, idempotency_key="vote", error="pdf_generation_failed")
     st = h.status(wf)
     assert st["stopped"]["stage"] == "finalize" and st["stopped"]["code"] == "pdf_generation_failed"

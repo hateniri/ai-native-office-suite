@@ -135,7 +135,7 @@ cp examples/plugins/document-stats.json /tmp/office-mcp-demo/.office-plugins/
 
 確定前に文書コアの構造検査を行い、ID 重複や参照切れなどの箇所を返します。PDF 変換の失敗は履歴と状態の `error` に残ります。`pdf_generation_failed` のときは実行環境を修復し、同じ最終承認を再送できます。
 
-確定処理は krilla で検索可能な PDF/A-2b を生成します。サーバーは実行ファイルに同梱した sRGB v4 を使います。`OFFICE_PDFA_SRGB_ICC` を設定する構成では、同梱プロファイルと同じバイト列のファイルを指定してください。[同梱プロファイルと照合値](crates/office-pdf/assets/README.md)
+確定処理は krilla で検索可能な PDF/A-2b を生成します。サーバーは実行ファイルに同梱した sRGB v4 を使います。`OFFICE_PDFA_SRGB_ICC` を設定すると、MCP は起動時に指定ファイルを読み、同梱プロファイルと全バイトが一致することを確認します。読み取りに失敗した場合や内容が異なる場合は、理由を標準エラーに出して起動を中止します。[同梱プロファイルと照合値](crates/office-pdf/assets/README.md)
 
 ## 確定 PDF に L1 簡易サインを依頼する
 

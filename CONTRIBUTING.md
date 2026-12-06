@@ -17,6 +17,8 @@
 
 ## ビルドとテスト
 
+提出前に `cargo test` を実行する環境には、Python 3 と Poppler の `pdftotext`（Debian・Ubuntu では `poppler-utils`）を用意してください。office-pdf の試験で生成した PDF の本文を読み戻すために使います。
+
     cargo test
     cargo fmt --check
     cargo clippy

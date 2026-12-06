@@ -22,6 +22,7 @@ from stdio import client, FIXTURES, ROOT
 from workflow_stdio import Harness, OWNER, A, B, C, ADMIN, OUTSIDER, AGENT, SERVICE, DB, DOC
 
 PATH = "team/" + DOC
+BUNDLED_ICC = ROOT / "crates/office-pdf/assets/sRGB-v4.icc"
 
 
 def request(steps, path=PATH, revision=1, **extra):
@@ -127,6 +128,42 @@ def happy(h):
         path.stat().st_size,
         len(state["history"]),
     )
+
+
+def mismatched_startup_icc(h):
+    profile = h.root / "custom.icc"
+    changed = bytearray(BUNDLED_ICC.read_bytes())
+    changed[-1] ^= 1
+    profile.write_bytes(changed)
+    with subprocess.Popen(
+        [h.binary, "--workspace", h.folder],
+        env={**os.environ, "OFFICE_PDFA_SRGB_ICC": str(profile)},
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    ) as proc:
+        # Keep stdin open without sending initialize. A serving process would wait here.
+        try:
+            code = proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise
+        stdout, stderr = proc.communicate()
+    assert code == 1 and not stdout, (code, stdout, stderr)
+    assert stderr == (f"OFFICE_PDFA_SRGB_ICC ({profile}): "
+                      "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。\n"), stderr
+    assert list(h.folder.iterdir()) == [h.doc]
+
+
+def matching_startup_icc(h):
+    profile = h.root / "copied.icc"
+    shutil.copyfile(BUNDLED_ICC, profile)
+    with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC": str(profile)}):
+        happy(h)
+
+
+def unset_startup_icc(h):
+    with patch.dict(os.environ):
+        os.environ.pop("OFFICE_PDFA_SRGB_ICC", None)
+        happy(h)
 
 
 def unapproved(h):
@@ -403,15 +440,22 @@ def slides(h):
     )
 
 
-def during_render(h):
-    # A configured ICC input is read after approval and before the post-render
-    # source/deadline check. A FIFO gives the test a rendezvous at that boundary.
+def session_with_icc(h, actor):
     profile = h.root / "profile.icc"
-    os.mkfifo(profile)
-    srgb = (ROOT / "crates/office-pdf/assets/sRGB-v4.icc").read_bytes()
-    h.session(OWNER)
+    shutil.copyfile(BUNDLED_ICC, profile)
     with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC": str(profile)}):
-        h.session(A)
+        h.session(actor)
+    return profile
+
+
+def during_render(h):
+    h.session(OWNER)
+    profile = session_with_icc(h, A)
+    # Startup checked the regular file. The next read is after approval and
+    # before the post-render source/deadline check.
+    profile.unlink()
+    os.mkfifo(profile)
+    srgb = BUNDLED_ICC.read_bytes()
 
     def run(phase, replacement, entry_timeout):
         meta = h.call(OWNER, "file_read_meta", {"path": PATH})
@@ -528,16 +572,8 @@ def structure(h):
 
 def converter_retry(h):
     wf = start(h)
-    profile = h.root / "restored.icc"
-    configured = os.environ.get("OFFICE_PDFA_SRGB_ICC")
-    try:
-        os.environ["OFFICE_PDFA_SRGB_ICC"] = str(profile)
-        h.session(A)
-    finally:
-        if configured is None:
-            del os.environ["OFFICE_PDFA_SRGB_ICC"]
-        else:
-            os.environ["OFFICE_PDFA_SRGB_ICC"] = configured
+    profile = session_with_icc(h, A)
+    profile.unlink()
     err = h.vote(A, wf, error="pdf_generation_failed", idempotency_key="repair")
     assert err["error"]["retryable"] and err["error"]["details"]["step_id"] == "pdf_finalize"
     retry = h.status(wf)
@@ -546,7 +582,7 @@ def converter_retry(h):
     failures = [e for e in h.audits(wf) if e["status"] == "pdf_finalize_failed"]
     assert len(failures) == 1 and failures[0]["confirmed_by"] == A and not archive_rows(h)
     assert failures[0]["code"] == "pdf_generation_failed" and failures[0]["retryable"]
-    shutil.copyfile(ROOT / "crates/office-pdf/assets/sRGB-v4.icc", profile)
+    shutil.copyfile(BUNDLED_ICC, profile)
     h.vote(A, wf, idempotency_key="repair")
     st, path = verify(h, wf)
     assert st["error"] is None and h.events(wf).count("decision") == 1
@@ -558,6 +594,9 @@ CASES = {
     f.__name__: f
     for f in (
         happy,
+        mismatched_startup_icc,
+        matching_startup_icc,
+        unset_startup_icc,
         unapproved,
         changed,
         restart,

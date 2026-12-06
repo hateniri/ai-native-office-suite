@@ -4617,3 +4617,116 @@ python3 -B crates/office-web/tests/smoke.py
 さらに GitHub の main を新規クローンし、2026-12-06T20:39:42Z に同じ HEAD とクリーンな状態を確認した。指示書コミットから変更した31パスについて、存在する25ファイルは作業ツリーと SHA-256 が一致し、削除した6パスは両方で消えていた。`docs/DECISIONS.md` の起点からの差分も0。原本は `target/batch63/published-check.json`。
 
 反映記録コミット自体の完全ハッシュ・三者一致・作業ツリーの状態・照合時刻 UTC は、push 後の `target/batch63/push-verification.json` と完了報告に保存する。D-013 の独立判定は監督側の手配を待つ。
+
+## 第64バッチ　MCP 起動時の ICC 検査とエラー表示
+
+第63バッチで独立判定 OK を受けた対象は `deaad498c200afe7f5a3985d66642643e111cb4e`。読み取り専用の既設 `.git` に代わり、`target/batch64/main/.git` の `core.worktree` を元の作業ツリーに設定した。次の順で各1ファイルを main に push し、その都度 fetch 後の `origin/main`、`git ls-remote origin refs/heads/main`、作業クローンの `HEAD` を照合した。
+
+| 単独コミット | 三者が指した完全ハッシュ | 照合時刻 UTC | 作業ツリー |
+|---|---|---|---|
+| [第63バッチの独立判定記録](docs/REVIEW_BATCH63.md) | `505959754faf70399db8eeebd62a0b27f7abfedd` | 2026-12-06T22:00:21Z | 追跡差分0、未追跡は既存の相談メモ3件 |
+| [第64バッチ指示書](docs/BATCH64_INSTRUCTIONS.md) | `f31573743fee1d7c185497a2e5dc47953e77ae3b` | 2026-12-06T22:00:32Z | 同上 |
+
+### 設定の読み取りと確定時の再検査
+
+`OFFICE_PDFA_SRGB_ICC` を読む製品コードは `office-mcp` の `Workspace::new` の1か所。ここで指定ファイルを検査し、成功してからアクターの接続・初期スナップショット・確定処理の復旧・MCP の初期化へ進む。office-pdf の比較処理は起動時と描画時で共用する。同梱版は480バイト（SHA-256 `c56e1685d888f5edb92fe07f2750f387f8fe8e91b32ff8fb0b56bfbbb9458353`）。起動時には通常ファイルを最大481バイト読み、末尾の余分な1バイトも検出する。未指定なら同梱版を使う。
+
+MCP は起動に失敗すると診断の本文を標準エラーに1回出し、終了コード1を返す。起動時の ICC 診断には変数名とパスを添える。CONTRIBUTING の「ビルドとテスト」に office-pdf の回帰に必要な Python 3 と Poppler の `pdftotext`（Debian・Ubuntu の `poppler-utils`）を追記した。
+
+確定時には指定パスを再度読む。起動後の消失を検出し、ファイルを直せば同じ承認キーで再試行できる。試験では正常なコピーでレビュアーの初期化を終え、その後にコピーを削除するか FIFO に差し替える。これで起動時の照合と、描画中の原稿変更と期限超過を検査する従来の同期点を両立させた。
+
+### 起動と確定の実測
+
+対照に第63バッチ版を使い、従来のシステム ICC（`/usr/share/color/icc/ghostscript/srgb.icc`）でワークフローの開始が通り、承認後に `pdf_generation_failed`（再試行可能、正本0・PDF 0）になることを再現した。新しい不一致試験を同じ旧版に適用すると、要求を送らないまま10秒を過ぎてタイムアウトした（負の対照）。ログは `target/batch64/log/before-icc.log` と `before-new-test.log`。
+
+新版の release バイナリでは、標準入力を開いたまま要求を1件も送らず、次の結果を得た。各行とも終了コード1、標準出力0バイト、空のワークスペースに作られたファイル0。時間はプロセス生成から終了を親が確認するまでの実測値。
+
+| 指定 | 終了まで | 診断内容 |
+|---|---:|---|
+| 同梱版の末尾1バイトを変更（480 B） | 59.247 ms | 同梱版を指定するよう表示 |
+| 従来のシステム ICC（2,576 B） | 13.072 ms | 同梱版を指定するよう表示 |
+| 同梱版に1バイト追加（481 B） | 10.478 ms | 同梱版を指定するよう表示 |
+| 存在しないファイル | 13.697 ms | 変数名・パス・OS の原因を表示 |
+| 書き手のいない FIFO | 36.179 ms | 通常の ICC ファイルを指定するよう表示 |
+
+`OFFICE_PDF_BACKEND=legacy` の標準エラーは「legacy PDF 経路は廃止されました。krilla を指定してください。」の1行。未知の経路と引数不足も元の本文1行で終了した。同梱版を別名でコピーした指定と未指定では、MCP 初期化、週報の承認待ち、承認、確定まで成功した。どちらも正本1件で、39,544 B の公開 PDF は SQLite の正本と全バイト一致した。全診断・所要時間・成功時の PDF ハッシュは `target/batch64/startup-measurements.json`。
+
+起動後に FIFO に差し替えた実 stdio 試験は、次の3回とも新規 PDF と正本が0件だった。原稿の変更と復元では承認待ちに戻り、期限超過では失効イベントが1件だけ記録された（`target/batch64/log/during-render.log`）。
+
+~~~text
+edit: converter entry after 4.827s, revision_conflict, zero PDFs
+restore: converter entry after 1.624s, revision_conflict, zero PDFs
+deadline: setup 0.549s, budget 6.495s, entered 2026-12-06T22:18:33.587751+00:00, deadline 2026-12-06T22:18:40.534077+00:00, released 2026-12-06T22:18:40.797597+00:00, expired once, zero PDFs
+~~~
+
+起動後に ICC を削除する試験では `pdf_generation_failed` が状態・監査に記録され、同じ MCP 接続で ICC を復元し、同じ承認キーを再送すると PDF が1件だけ確定した。複合フローでは再起動後に署名依頼の下書きまで復旧した。サービス回帰でも同じ子ワークフローを再利用した。
+
+### 回帰と自己検証
+
+| 対象 | 成功 | 失敗 | 無視・スキップ |
+|---|---:|---:|---:|
+| 製品（release） | 246 | 0 | 0 |
+| デスクトップ（GUI 有効） | 6 | 0 | 0 |
+| デスクトップ（GUI 無効） | 6 | 0 | 0 |
+| サービス | 39 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+
+第63バッチの製品243件は試験名ごとすべて残り、起動時の ICC 不一致・同一コピー・未指定の3件が加わった。製品・デスクトップ・共同編集の fmt 出力はそれぞれ0バイト。Clippy（全ターゲット、デスクトップは両構成）の警告は全て0。HTTP スモークは3形式とも成功し、編集前と編集後それぞれの無編集保存で全バイト一致を確認した。集計は `target/batch64/regression-summary.json`、実行ログと各終了コードは `target/batch64/log/`。
+
+製品の初回は一時ワークスペースを `target/batch64/tmp` に置き、`RUST_TEST_THREADS=2` で実行し、245件成功・1件失敗・0件無視だった。署名期限試験 `expired_signatures_are_rejected_without_mutating_verification` は署名依頼の準備と送信確認に実時間で4秒の期限を置く。初回は確認トークンを付けた2回目の `signing_request` が `validation_failed`（`/expires_at`「署名期限を過ぎています。」）を返し、送信確認で失敗した。同じ試験の単独再測定は第63バッチ版・新版とも成功し、確認完了時点の残りはそれぞれ0.901秒・0.381秒だった。新版で一時ワークスペースをローカルの `/tmp`（tmpfs）に変えると残りは3.842秒だった。上表の製品欄はこの一時領域で `RUST_TEST_THREADS=1` とし、同じバイナリ・試験・期限でワークスペース全件を再実行した結果。`target/batch64/` 配下で、初回は `log/product-release.log`、再測定は `log/expiry-probe-*.log`、最終全件は `log/product-release-final.log`。
+
+### 再測定するコマンド
+
+リポジトリ直下から実行する。Poppler の `pdftotext` を PATH に置き、サービスには `services/workflow-langgraph` の依存を導入した Python を使う。この機では Rust/Cargo 1.100.0、Poppler 26.01.0（第63バッチで展開）、サービスは Python 3.14.4（`target/batch18/venv/bin/python`）を使った。Cargo の依存取得済みの環境では下記の `--offline` を使える。今回のビルド出力と各コマンドのログは `target/batch64/` 配下にある。
+
+~~~sh
+unset OFFICE_PDFA_SRGB_ICC OFFICE_PDF_BACKEND
+export CARGO_TARGET_DIR="$PWD/target/batch64/build"
+cargo build --locked --offline --release -p office-mcp -p office-inspect
+binary="$CARGO_TARGET_DIR/release/office-mcp"
+for case in mismatched_startup_icc matching_startup_icc unset_startup_icc during_render converter_retry
+do
+  python3 -B crates/office-mcp/tests/finalize_stdio.py "$case" "$binary" || exit 1
+done
+python3 -B crates/office-mcp/tests/composite_stdio.py renderer "$binary"
+~~~
+
+`mismatched_startup_icc` は同梱ファイルの末尾1バイトを変え、標準入力を開いたまま要求を送らずに終了を待つ。終了コード、標準出力、診断の完全一致、ワークスペースの内容を検査する。正常系2件は実 stdio で週報を承認・確定し、公開 PDF・SQLite 正本・応答の SHA-256 と PDF/A の識別情報まで照合する。
+
+診断を端末で直接確認するには、同梱版に1バイト足したファイルで次を実行する。最後のコマンドは標準エラーに変数名・パス・理由を表示し、終了コード1を返す。
+
+~~~sh
+sample=$(mktemp -d)
+mkdir "$sample/workspace"
+cp crates/office-pdf/assets/sRGB-v4.icc "$sample/extra.icc"
+printf x >> "$sample/extra.icc"
+OFFICE_PDFA_SRGB_ICC="$sample/extra.icc" "$binary" --workspace "$sample/workspace"
+~~~
+
+~~~sh
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+# 製品全件の最終計測（各試験の一時ワークスペースはローカルの /tmp）
+run_tmp=$(mktemp -d /tmp/office-batch64-release.XXXXXXXX)
+TMPDIR="$run_tmp" RUST_TEST_THREADS=1 cargo test --release --locked --offline --workspace --no-fail-fast
+rmdir "$run_tmp"
+python3 -B crates/office-web/tests/smoke.py
+
+app=crates/office-desktop/Cargo.toml
+cargo fmt --manifest-path "$app" --all --check
+for feature in --no-default-features ''
+do
+  cargo test --locked --offline --manifest-path "$app" $feature || exit 1
+  cargo clippy --locked --offline --manifest-path "$app" --all-targets $feature -- -D warnings || exit 1
+done
+
+exp=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+
+export OFFICE_MCP_BIN="$binary" OFFICE_INSPECT_BIN="$CARGO_TARGET_DIR/release/office-inspect"
+(cd services/workflow-langgraph && python -B -m unittest discover -v -s tests)
+~~~
+
+この作業ツリーでは製品は `. target/batch64/env.sh` で Cargo・Poppler の場所を設定できる。デスクトップは別シェルでさらに `. target/batch62/env.sh` を読み、GTK/WebKitGTK 4.1 を使った。デスクトップと共同編集の `CARGO_TARGET_DIR` はそれぞれ `target/batch64/desktop-target` と `target/batch64/collab-target` の絶対パスに設定した。

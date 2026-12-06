@@ -38,9 +38,28 @@ fn retired_pdf_backend_is_rejected_before_serving_the_workspace() {
         .env("OFFICE_PDF_BACKEND", "legacy")
         .output()
         .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("legacy PDF 経路は廃止"));
+    assert_eq!(result.status.code(), Some(1));
+    assert!(result.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&result.stderr),
+        "legacy PDF 経路は廃止されました。krilla を指定してください。\n"
+    );
     assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn mismatched_icc_fails_before_mcp_initialization() {
+    scenario("finalize/mismatched_startup_icc");
+}
+
+#[test]
+fn matching_icc_starts_and_finalizes() {
+    scenario("finalize/matching_startup_icc");
+}
+
+#[test]
+fn unset_icc_starts_and_finalizes() {
+    scenario("finalize/unset_startup_icc");
 }
 
 #[test]

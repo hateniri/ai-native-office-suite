@@ -26,6 +26,14 @@ impl Workspace {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
         };
         let pdf_profile = std::env::var_os("OFFICE_PDFA_SRGB_ICC").map(PathBuf::from);
+        if let Some(path) = &pdf_profile {
+            office_pdf::PdfAssets::validate_srgb_file(path).map_err(|e| {
+                std::io::Error::new(
+                    e.kind(),
+                    format!("OFFICE_PDFA_SRGB_ICC ({}): {e}", path.display()),
+                )
+            })?;
+        }
         Ok(Self {
             root,
             pdf_assets,

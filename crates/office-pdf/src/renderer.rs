@@ -10,6 +10,11 @@ use krilla::{
     metadata::{DateTime, Metadata},
 };
 use office_core::Document;
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path,
+};
 
 const SRGB_V4: &[u8] = include_bytes!("../assets/sRGB-v4.icc");
 
@@ -28,6 +33,33 @@ impl PdfAssets {
             srgb_profile: SRGB_V4.into(),
         }
     }
+
+    /// Check a configured file against the output intent embedded by krilla.
+    pub fn validate_srgb_file(path: &Path) -> io::Result<()> {
+        if !path.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "通常の ICC ファイルを指定してください。",
+            ));
+        }
+        let mut bytes = Vec::new();
+        File::open(path)?
+            .take(SRGB_V4.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        validate_srgb_profile(&bytes)
+    }
+}
+
+// krilla 0.8.2 selects the RGB output intent by PDF version. Accept only
+// the exact v4 profile that its PDF 1.7 writer embeds.
+fn validate_srgb_profile(bytes: &[u8]) -> io::Result<()> {
+    if bytes != SRGB_V4 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。",
+        ));
+    }
+    Ok(())
 }
 
 fn metadata(document: &Document, output: PdfOutput<'_>) -> Result<Metadata> {
@@ -77,13 +109,7 @@ pub(super) fn render(
     assets: &PdfAssets,
     output: PdfOutput<'_>,
 ) -> Result<(Vec<u8>, usize)> {
-    // krilla 0.8.2 selects the RGB output intent by PDF version. Accept only
-    // the exact v4 profile that its PDF 1.7 writer embeds.
-    if assets.srgb_profile.as_ref() != SRGB_V4 {
-        return Err(
-            "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。".into(),
-        );
-    }
+    validate_srgb_profile(assets.srgb_profile.as_ref())?;
     let archived = !matches!(output, PdfOutput::Standard);
     let mut config = ConfigurationBuilder::new().with_version(PdfVersion::Pdf17);
     if archived {

@@ -17,7 +17,7 @@ use rmcp::{
     service::RequestContext,
 };
 use serde_json::Value;
-use std::{path::Path, sync::Arc};
+use std::{path::Path, process::ExitCode, sync::Arc};
 struct Stdio(Arc<server::Server>);
 
 impl ServerHandler for Stdio {
@@ -103,7 +103,17 @@ impl ServerHandler for Stdio {
     }
 }
 #[tokio::main(worker_threads = 2)]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let path = match args.as_slice() {
         [flag] if flag == "--print-registry" => {
