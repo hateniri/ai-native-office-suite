@@ -265,6 +265,38 @@ def drawings(tmp):
     assert absolute["position"] == [1, 2] and absolute["extent"] == [3, 4]
 
 
+def field_parts(tmp):
+    # Part names deliberately differ from Excel's defaults. Generic XML has
+    # semantic meaning only when an internal customXml relationship says so.
+    expected = {
+        "parts/driver.bin": (MIME + "spreadsheetml.printerSettings", "printer_settings"),
+        "parts/widget.xml": ("application/vnd.ms-excel.controlproperties+xml", "form_control"),
+        "parts/shape.vml": (MIME + "vmlDrawing", "vml_drawing"),
+        "parts/messages.xml": (MIME + "spreadsheetml.comments+xml", "cell_comments"),
+        "parts/metadata.xml": (MIME + "customXmlProperties+xml", "custom_xml"),
+        "parts/features.xml": ("application/vnd.ms-excel.featurepropertybag+xml", "feature_property_bag"),
+        "parts/data.xml": ("application/xml", "custom_xml"),
+        "parts/other.xml": ("application/xml", "unknown_part"),
+    }
+    files = parts(more_types={p: mime for p, (mime, _) in expected.items()},
+                  more_rels=[("custom", "customXml", "../parts/data.xml", "")])
+    files.update(dict.fromkeys(expected, "<root/>"))
+    doc = json.loads(output(archive(tmp / "field-parts.xlsx", files)))
+    assert [(w["location"], w["code"], w["severity"]) for w in doc["warnings"]] == [
+        (path, code, "warning") for path, (_, code) in sorted(expected.items())]
+
+    styles = ('<styleSheet xmlns="' + S + '"><borders><border/>'
+              '<border diagonalDown="1"><diagonal style="double"/></border>'
+              '<border diagonalUp="1" diagonalDown="1"><diagonal style="thin"/></border>'
+              '</borders><cellXfs><xf/><xf borderId="1"/><xf borderId="2"/></cellXfs></styleSheet>')
+    files = parts('<sheetData><row><c/><c s="1"/><c s="2"/></row></sheetData>',
+                  more_rels=[("st", "styles", "/" + STYLES, "")],
+                  more_types={STYLES: MIME + "spreadsheetml.styles+xml"})
+    files[STYLES] = styles
+    cells = json.loads(output(archive(tmp / "diagonals.xlsx", files)))["sheets"][0]["cells"]
+    assert [c["style"].get("diagonal_direction") for c in cells] == [None, "down", "both"]
+
+
 def errors(tmp):
     path = tmp / "broken.xlsx"
     encrypted = FIXTURES / "errors" / "encrypted_inspection.xlsx"
@@ -359,4 +391,5 @@ if __name__ == "__main__":
     scratch = FIXTURES.parents[3] / "target" / "conv1-tests"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
-        dict(forms=forms, spreadsheet=spreadsheet, drawings=drawings, errors=errors, limit=limit, large=large)[CASE](Path(temp))
+        dict(forms=forms, spreadsheet=spreadsheet, drawings=drawings, field_parts=field_parts,
+             errors=errors, limit=limit, large=large)[CASE](Path(temp))

@@ -58,15 +58,7 @@ fn reusable_format(format: &str) -> bool {
 }
 
 fn sheet_name(form: Form, index: usize, names: &mut BTreeSet<String>) -> String {
-    let base = match form {
-        Form::Invoice => "請求書",
-        Form::Estimate => "見積書",
-        Form::PurchaseOrder => "発注書",
-        Form::DailyReport => "作業日報",
-        Form::Inspection => "点検表",
-        Form::Application => "申請書",
-        Form::Unknown => "様式",
-    };
+    let base = form.label();
     if names.insert(base.into()) {
         base.into()
     } else {

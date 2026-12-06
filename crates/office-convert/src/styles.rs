@@ -1,4 +1,4 @@
-use crate::ir::{Alignment, Fill, Font, Style, Warning};
+use crate::ir::{Alignment, DiagonalDirection, Fill, Font, Style, Warning};
 use crate::xml::{Attrs, Event, Ns, Path};
 use crate::{Error, Result, number, strings, uint};
 use std::{collections::BTreeMap, rc::Rc};
@@ -56,9 +56,15 @@ pub(crate) struct Styles {
     formats: BTreeMap<u32, String>,
     fonts: Vec<Font>,
     fills: Vec<Fill>,
-    borders: Vec<BTreeMap<String, String>>,
+    borders: Vec<Border>,
     bases: Vec<Xf>,
     cells: Vec<Xf>,
+}
+
+#[derive(Clone, Default)]
+struct Border {
+    edges: BTreeMap<String, String>,
+    diagonal_direction: Option<DiagonalDirection>,
 }
 
 impl Styles {
@@ -116,12 +122,22 @@ impl Styles {
                 }
             }
         } else if p.is(Ns::Sheet, &["styleSheet", "borders", "border"]) {
-            self.borders.push(BTreeMap::new());
+            let diagonal_direction =
+                match (a.flag("diagonalUp", false)?, a.flag("diagonalDown", false)?) {
+                    (true, true) => Some(DiagonalDirection::Both),
+                    (true, false) => Some(DiagonalDirection::Up),
+                    (false, true) => Some(DiagonalDirection::Down),
+                    (false, false) => None,
+                };
+            self.borders.push(Border {
+                diagonal_direction,
+                ..Default::default()
+            });
         } else if p.is(Ns::Sheet, &["styleSheet", "borders", "border", leaf]) {
             if let Some(line) = a.get("style")
                 && let Some(border) = self.borders.last_mut()
             {
-                border.insert(leaf.to_owned(), line.to_owned());
+                border.edges.insert(leaf.to_owned(), line.to_owned());
             }
         } else {
             for (group, xfs) in [
@@ -178,6 +194,11 @@ impl Styles {
                     ));
                     "General"
                 });
+            let border = component(
+                &self.borders,
+                xf.border.or_else(|| base.and_then(|b| b.border)),
+                "border",
+            )?;
             result.push(CellFormat {
                 code: code.into(),
                 style: Rc::new(Style {
@@ -191,11 +212,8 @@ impl Styles {
                         xf.fill.or_else(|| base.and_then(|b| b.fill)),
                         "fill",
                     )?,
-                    borders: component(
-                        &self.borders,
-                        xf.border.or_else(|| base.and_then(|b| b.border)),
-                        "border",
-                    )?,
+                    borders: border.edges,
+                    diagonal_direction: border.diagonal_direction,
                     alignment: xf
                         .alignment
                         .as_ref()

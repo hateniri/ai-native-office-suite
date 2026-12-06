@@ -1,5 +1,6 @@
 //! Deterministic field definitions. Sheet indices are zero-based, cell ranges are
 //! inclusive A1 areas. Neither the schema nor its evidence carries entered values.
+mod amount;
 mod detail;
 mod extract;
 mod grid;
@@ -21,12 +22,34 @@ pub enum Form {
     DailyReport,
     Inspection,
     Application,
+    Notification,
+    Declaration,
+    Calculation,
+    Survey,
+    Overview,
     Unknown,
 }
 
 impl Form {
     fn transaction(self) -> bool {
         matches!(self, Self::Invoice | Self::Estimate | Self::PurchaseOrder)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Invoice => "請求書",
+            Self::Estimate => "見積書",
+            Self::PurchaseOrder => "発注書",
+            Self::DailyReport => "作業日報",
+            Self::Inspection => "点検表",
+            Self::Application => "申請書",
+            Self::Notification => "届出書",
+            Self::Declaration => "申告書",
+            Self::Calculation => "計算書",
+            Self::Survey => "調査票",
+            Self::Overview => "概況書",
+            Self::Unknown => "様式",
+        }
     }
 }
 
@@ -55,6 +78,7 @@ pub enum FieldKind {
 #[serde(rename_all = "snake_case")]
 pub enum Rule {
     TitleText,
+    CenteredTitle,
     AdjacentLabel,
     InlineLabel,
     AddresseeSuffix,
@@ -65,6 +89,8 @@ pub enum Rule {
     HeaderAndRows,
     DigitBoxes,
     CalendarBoxes,
+    CurrencyAboveTaxBreakdown,
+    CodedApplicantField,
 }
 
 impl Rule {
@@ -73,7 +99,11 @@ impl Rule {
         match self {
             Self::TitleText | Self::HeaderAndRows => 100,
             Self::DigitBoxes | Self::CalendarBoxes | Self::SummaryFormula | Self::TaxBand => 98,
-            Self::AdjacentLabel | Self::InlineLabel => 95,
+            Self::AdjacentLabel
+            | Self::InlineLabel
+            | Self::CenteredTitle
+            | Self::CodedApplicantField
+            | Self::CurrencyAboveTaxBreakdown => 95,
             Self::AddresseeSuffix => 90,
             Self::DateFormat => 75,
             Self::AlignedCompanyName => 70,

@@ -297,6 +297,21 @@ fn three_otaru_public_forms_preserve_physical_structure() {
         );
         assert_eq!(dims["column_widths"].as_object().unwrap().len(), columns);
         assert_eq!(dims["row_heights"].as_object().unwrap().len(), rows);
+        let diagonals: Vec<_> = s
+            .borders
+            .iter()
+            .filter(|b| {
+                b.extra
+                    .get("x-xlsx:unmapped_edges")
+                    .is_some_and(|edges| edges.get("diagonal").is_some())
+            })
+            .collect();
+        assert_eq!(diagonals.len(), if form == "goods" { 18 } else { 0 });
+        assert!(
+            diagonals
+                .iter()
+                .all(|b| b.extra["x-xlsx:diagonal_direction"] == "up")
+        );
     }
 }
 

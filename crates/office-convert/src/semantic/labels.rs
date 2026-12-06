@@ -26,6 +26,40 @@ pub(super) fn title(label: &str) -> Option<Form> {
     })
 }
 
+/// Only used for a centered heading in a horizontal merge near the top.
+pub(super) fn qualified_title(label: &str) -> Option<Form> {
+    if label.contains(['。', '、', ':', '※']) {
+        return None;
+    }
+    // Parenthetical qualifiers may follow the title (自主点検表（個タク）)
+    // or be part of it (…（移出・消費）明細書及び還付金額計算書).
+    let base = label
+        .strip_suffix(')')
+        .and_then(|s| s.rsplit_once('('))
+        .map_or(label, |(base, _)| base);
+    // A 請求書 can also request disclosure of records. Require a payment term
+    // before binding the three transaction search fields on a compound title.
+    if ["前払請求書", "代金請求書", "支払請求書"]
+        .iter()
+        .any(|s| base.ends_with(s))
+    {
+        return Some(Form::Invoice);
+    }
+    title(base).or_else(|| {
+        [
+            Form::Application,
+            Form::Inspection,
+            Form::Notification,
+            Form::Declaration,
+            Form::Calculation,
+            Form::Survey,
+            Form::Overview,
+        ]
+        .into_iter()
+        .find(|form| base.ends_with(form.label()))
+    })
+}
+
 pub(super) fn column(label: &str) -> Option<&'static str> {
     Some(match label {
         "no" | "no." | "行番号" => "line_number",
@@ -76,7 +110,9 @@ pub(super) fn field(label: &str) -> Option<FieldKind> {
             IssuerName
         }
         "自社住所" | "発行者住所" | "請求者住所" => IssuerAddress,
-        "登録番号" | "適格請求書発行事業者登録番号" => IssuerRegistration,
+        "登録番号" | "適格請求書登録番号" | "適格請求書発行事業者登録番号" => {
+            IssuerRegistration
+        }
         "申請者" | "申請者名" => ApplicantName,
         "申請者住所" => ApplicantAddress,
         "小計" | "税抜合計" => Subtotal,
@@ -140,6 +176,10 @@ pub(super) fn static_label(s: &str) -> bool {
                 | "隔地払"
                 | "請求印"
                 | "口座番号"
+                | "(〒"
+                | "電話番号"
+                | "郵便番号"
+                | "ふりがな"
                 | "口座名義人"
                 | "フリガナ"
                 | "振込先"

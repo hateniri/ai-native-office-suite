@@ -246,6 +246,11 @@ fn border(cell: &ir::Cell, sheet: &str, warnings: &mut Vec<ir::Warning>) -> Opti
         edges.clear();
     }
     if !unmapped.is_empty() {
+        if unmapped.contains_key("diagonal")
+            && let Some(direction) = cell.style.diagonal_direction
+        {
+            edges.insert("x-xlsx:diagonal_direction".into(), json!(direction));
+        }
         edges.insert("x-xlsx:unmapped_edges".into(), Value::Object(unmapped));
     }
     Some(RangeStyle {

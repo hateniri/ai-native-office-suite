@@ -32,6 +32,10 @@ fn embedded_images_and_structured_warnings() {
     scenario("drawings");
 }
 #[test]
+fn known_unconverted_parts_keep_specific_warning_codes_and_paths() {
+    scenario("field_parts");
+}
+#[test]
 fn invalid_packages_and_xml_are_errors() {
     scenario("errors");
 }

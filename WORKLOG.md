@@ -4445,3 +4445,140 @@ python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report fixtur
 ### CONV-4 独立チェック判定（監督側の記録）
 
 Claude Code による独立チェックの判定は OK。検証の実測: レポートと中間成果物の照合は15ファイル・507項目で食い違い0、元の XLSX の XML を直接読む照合でも全件一致（セル15,704、結合455、数式44、警告1,812、手直し候補1,802）。3区分は基準に沿ってチェッカーが再計算し15件すべて一致（そのまま使える1件、手直しすれば使える14件）。壊れた入力を混ぜたフォルダでも完走し、失敗3件に理由とエラーが付くことを確認。HTML は外部参照0で、決定性は入力・出力の場所を変えた3回目でもバイト一致した。テストは241件中240件成功で、失敗1件（office-mcp の実時間30秒期限テスト）は負荷で不安定になる既知の問題で、差分と無関係と切り分けられた（本体側のテスト堅牢性の課題として記録する）。
+
+<a id="conv-5"></a>
+
+## 2026-12-06 CONV-5　公開様式18件の追加と全33入力の実地検証
+
+国税庁（東京国税局を含む）6件、国土交通省（北海道開発局5件・北海道運輸局札幌運輸支局3件）8件、八幡浜市2件、所沢市2件を、2026-12-06 UTC に公式配布ページのリンクから取得した。追加18件の内訳は XLSX 17件・旧 XLS 1件。従来の自作12件と小樽市3件を加えた33件はすべて別の SHA-256 を持つ。ブック内の記入例・参照リストも含めて全シートを処理した。申請書、届出書、申告書、計算書、調査票、点検表、名簿、請求書を含む。
+
+| 入力群 | 成功／失敗 | そのまま／手直し／変換不可 | 修正前の候補 | 修正後の候補 |
+| --- | ---: | ---: | ---: | ---: |
+| 従来15件 | 15／0 | 1／14／0 | 1,802 | 1,802 |
+| 新規18件 | 17／1 | 0／17／1 | 7,709 | 7,688 |
+| **計33件** | **32／1** | **1／31／1** | **9,511** | **9,490** |
+
+修正前後でファイルの区分は33件とも同じ。種別を識別できた20シート分と、八幡浜市の工事請求書の金額欄1件分で、手直し候補が21件減った。新たに請求書と認識した一部前払請求書でも、日付・金額・取引先の検索3欄をすべて特定した。全40シートの検索120項目は「対応あり／候補なし／対象外」が30／3／87から34／2／84になった。
+
+### 入力と帳票別の実測
+
+既存の自作6様式は本プロジェクトの `c64edd0`（2026-12-06 収録）が出典で、`original/` は生成原本、`cached/` は LibreOffice 再計算版。小樽市は同日の `c49486f` 収録分と公式サイトからの再取得分が全バイト一致した。開始時点で `corpus/README.md` がブランチに無かったため、33件すべての来歴を新設した。新規の実物は北海道開発局の空欄の公告済届出書1件のみを出典つきで同梱し、残り17件は公式サイトから検証時に取得する。各配布条件、原本 URL と保管方法は[来歴台帳](corpus/README.md)、原本の SHA-256 は[入力一覧](corpus/inputs.tsv)にある。
+
+表の「そのまま」は成功かつ候補0件、「手直し」は成功かつ候補あり、「変換不可」は失敗。候補は CONV-4 と同じ単位で数えた。失敗はファイル単位で別計上した。表の出典リンクは実際の配布ページを指す。
+
+| 入力 | 出典 | 区分 | 候補数（前 → 後） | 修正後の原因別件数 |
+| --- | --- | --- | ---: | --- |
+| `cached/sample_daily_report.xlsx` | [自作][conv5-samples] | 手直し | 1 → 1 | 未評価 1 |
+| `cached/sample_estimate.xlsx` | [自作][conv5-samples] | 手直し | 3 → 3 | 未評価 3 |
+| `cached/sample_grid_form.xlsx` | [自作][conv5-samples] | そのまま | 0 → 0 | 0件 |
+| `cached/sample_inspection.xlsx` | [自作][conv5-samples] | 手直し | 2 → 2 | 未評価 2 |
+| `cached/sample_invoice.xlsx` | [自作][conv5-samples] | 手直し | 4 → 4 | 未評価 4 |
+| `cached/sample_purchase_order.xlsx` | [自作][conv5-samples] | 手直し | 2 → 2 | 未評価 1、検索欄 1 |
+| `field/mlit_bond_notice.xlsx` | [北海道開発局][conv5-mlit_realestate] | 手直し | 2 → 1 | プリンター 1 |
+| `field/mlit_civil_amendment.xlsx` | [北海道開発局][conv5-mlit_civil] | 手直し | 906 → 904 | 罫線 883、種別 1、プリンター 3、VML 1、コメント 1、入力規則 11、図形 1、非表示 3 |
+| `field/mlit_civil_reissue.xlsx` | [北海道開発局][conv5-mlit_civil] | 手直し | 840 → 838 | 罫線 818、種別 1、プリンター 3、入力規則 12、図形 1、非表示 3 |
+| `field/mlit_closure.xlsx` | [北海道開発局][conv5-mlit_realestate] | 手直し | 119 → 117 | 罫線 76、未評価 18、不一致 9、プリンター 2、入力規則 10、図形 2 |
+| `field/mlit_deposit.xlsx` | [北海道開発局][conv5-mlit_realestate] | 手直し | 316 → 314 | 罫線 144、未評価 98、不一致 50、プリンター 2、入力規則 18、図形 2 |
+| `field/mlit_freight_safety.xlsx` | [札幌運輸支局][conv5-mlit_sapporo] | 手直し | 137 → 136 | 罫線 104、プリンター 1、コントロール 20、VML 1、カスタムXML 6、入力規則 3、図形 1 |
+| `field/mlit_taxi_check.xlsx` | [札幌運輸支局][conv5-mlit_sapporo] | 手直し | 4 → 2 | プリンター 2 |
+| `field/mlit_wheel_survey.xlsx` | [札幌運輸支局][conv5-mlit_sapporo] | 手直し | 3,520 → 3,518 | 罫線 3,073、プリンター 2、コントロール 434、VML 2、入力規則 5、図形 2 |
+| `field/nta_asphalt_refund.xlsx` | [国税庁][conv5-nta_asphalt] | 手直し | 10 → 9 | プリンター 1、カスタムXML 6、機能設定 1、図形 1 |
+| `field/nta_clients.xlsx` | [東京国税局][conv5-nta_tokyo] | 手直し | 78 → 78 | 未評価 70、種別 1、プリンター 1、コントロール 4、VML 1、図形 1 |
+| `field/nta_importer.xlsx` | [国税庁][conv5-nta_petroleum] | 手直し | 9 → 8 | プリンター 1、カスタムXML 6、図形 1 |
+| `field/nta_tobacco_approval.xlsx` | [国税庁][conv5-nta_tobacco] | 手直し | 9 → 8 | プリンター 1、カスタムXML 6、図形 1 |
+| `field/nta_tobacco_business.xlsx` | [国税庁][conv5-nta_tobacco_start] | 手直し | 9 → 8 | プリンター 1、カスタムXML 6、図形 1 |
+| `field/nta_tobacco_goods.xlsx` | [国税庁][conv5-nta_tobacco_start] | 手直し | 8 → 7 | プリンター 1、カスタムXML 6 |
+| `field/tokorozawa_advance.xls` | [所沢市][conv5-tokorozawa] | 変換不可 | — | 旧 .xls（失敗1件） |
+| `field/tokorozawa_goods.xlsx` | [所沢市][conv5-tokorozawa] | 手直し | 1,268 → 1,268 | 罫線 1,262、プリンター 1、コントロール 1、VML 1、入力規則 1、図形 1、非表示 1 |
+| `field/yawatahama_advance.xlsx` | [八幡浜市][conv5-yawatahama] | 手直し | 468 → 467 | 罫線 462、プリンター 1、VML 1、コメント 1、入力規則 1、図形 1 |
+| `field/yawatahama_construction.xlsx` | [八幡浜市][conv5-yawatahama] | 手直し | 6 → 5 | プリンター 1、VML 1、コメント 1、入力規則 1、図形 1 |
+| `original/sample_daily_report.xlsx` | [自作][conv5-samples] | 手直し | 1 → 1 | 未評価 1 |
+| `original/sample_estimate.xlsx` | [自作][conv5-samples] | 手直し | 6 → 6 | 未評価 3、未照合 3 |
+| `original/sample_grid_form.xlsx` | [自作][conv5-samples] | 手直し | 1 → 1 | 未照合 1 |
+| `original/sample_inspection.xlsx` | [自作][conv5-samples] | 手直し | 2 → 2 | 未評価 2 |
+| `original/sample_invoice.xlsx` | [自作][conv5-samples] | 手直し | 8 → 8 | 未評価 4、未照合 4 |
+| `original/sample_purchase_order.xlsx` | [自作][conv5-samples] | 手直し | 5 → 5 | 未評価 1、未照合 3、検索欄 1 |
+| `public/otaru_invoice_construction_invoice.xlsx` | [小樽市][conv5-otaru] | 手直し | 157 → 157 | 罫線 156、プリンター 1 |
+| `public/otaru_invoice_goods_invoice.xlsx` | [小樽市][conv5-otaru] | 手直し | 833 → 833 | 罫線 832、プリンター 1 |
+| `public/otaru_invoice_services_invoice.xlsx` | [小樽市][conv5-otaru] | 手直し | 777 → 777 | 罫線 776、プリンター 1 |
+
+### 原因分類と検算
+
+| 原因 | レポートのコード | 修正前 | 修正後 |
+| --- | --- | ---: | ---: |
+| 罫線 | `unsupported_border` | 8,586 | 8,586 |
+| 未評価 | `unevaluated_formula` | 208 | 208 |
+| 未照合 | `uncompared_formula` | 11 | 11 |
+| 不一致 | `cache_mismatch` | 59 | 59 |
+| 検索欄 | `missing_candidate` | 3 | 2 |
+| 種別 | `unknown_form` | 23 | 3 |
+| プリンター | `printer_settings` | 0 | 28 |
+| コントロール | `form_control` | 0 | 459 |
+| VML | `vml_drawing` | 0 | 8 |
+| コメント | `cell_comments` | 0 | 3 |
+| カスタムXML | `custom_xml` | 0 | 36 |
+| 機能設定 | `feature_property_bag` | 0 | 1 |
+| 入力規則 | `data_validation` | 62 | 62 |
+| 図形 | `drawing` | 17 | 17 |
+| 非表示 | `visibility_extension` | 7 | 7 |
+| 不明部品 | `unknown_part` | 535 | 0 |
+| **計** | | **9,511** | **9,490** |
+
+- **罫線**　8,586辺の内訳は極細実線 `hair` 8,100、点線 `dotted` 235、破線 `dashed` 233、斜線 `diagonal=thin` 18。各辺の位置と元の線種を保持し、斜線18辺には今回、原本の向きも加えた。
+- **数式**　316セルのうち評価済み108（キャッシュ一致38、不一致59、キャッシュなし11）、未評価208（うち要確認6）。未評価の主因を1セル1回で数えると、従来分は layout の範囲引数14、COUNTA 2、未評価セルへの依存6。新規分は CONCATENATE 70、LEFT 26、MID 20、RIGHT 10、比較式の `>=` を含む参照の解釈54、文字列結合 `&` の構文6。具体的な式とエンジンの理由は各 `checks.json` にある。
+- **不一致59件**　北海道開発局の廃業等届出書9、供託済届出書50。いずれも `IF(参照="","…",参照)` 等で、帳場の結果は null、Excel のキャッシュは空文字46件または書式用の文字列13件だった。例は供託済届出書の X8。金額差に読み替えず、型と元のキャッシュを残して不一致に計上した。
+- **パッケージ部品**　修正前の `unknown_part` 535件を、種別が特定できる部品に振り直した。内訳はコントロール459、カスタムXML 36（データ18・属性18）、プリンター設定28、VML図形8、コメント3、機能設定1。いずれも未変換のため警告と手直し件数に残る。
+- **項目の欠落**　種別を確定できなかった3シートのうち2枚は技術検定合格証明書の入力候補リスト。東京国税局の関与先名簿はタイトルがセルの外の `xl/drawings/drawing1.xml` にある。検索候補なし2件は従来の発注書（通常・cached）の取引先で、元の帳票に対応する欄がない。これらをファイル名から推定することはしなかった。
+- **変換失敗**　所沢市の工事・修繕用前金払請求書1件は OLE 複合ファイルの旧 `.xls`。実物をそのまま CLI に渡し、`unsupported_format` と理由を得た。今回の XLSX 32件に変換失敗は0件。
+
+### 修正した欠陥と再現入力
+
+| 欠陥 | 確認した原本と修正内容 | 回帰テスト |
+| --- | --- | --- |
+| 用途つき表題がすべて種別不明になった | 結合して中央配置した見出しで「再交付申請書」「一部前払請求書」「点検表（個タク）」「届出書」「申告書」「計算書」「調査票」「概況書」を認識。公告済届出書 A2:AE2 ほか計20シート。開示請求のような非金銭の請求を除外し、空テンプレートには種別名だけを残す。 | `qualified_titles_need_heading_geometry_and_preserve_only_fixed_text_in_templates`。原本 fixture と合成例・反例。 |
+| 税内訳の上の円記号欄を請求金額として拾えなかった | 八幡浜市の工事 O30:EX30・一部前払 O28:EX28。税抜・税額の見出しと横幅を照合し、一意に決まる結合欄を採用。記入済みの額は空テンプレートから除く。 | `invoice_yen_field_requires_one_amount_above_a_tax_breakdown`。金額入り、重複、税欄なし。 |
+| 横並びの桁枠を先頭1セルに切り詰めた | 所沢市の委託・物品用請求書。J18 のみだった金額先を J18:AB18 の10枠に訂正。「円」は範囲の外。 | `invoice_digit_row_ends_at_yen_and_vehicle_registration_is_not_an_invoice_id`。単セルと結合枠の混在、終端なし。 |
+| 縦見出し「申請者」を番号のラベルに誤対応させた | 国税庁の2申請書。小見出し・F番号・実入力欄の3矩形を照合し、承認輸入者の住所 O16:BB17・氏名 O20:AG21、たばこ税の住所 O17:BB18・氏名 O21:AG22 を特定。 | `coded_applicant_block_binds_writable_boxes_inside_its_vertical_span`。別の縦区画を除外。 |
+| 日付・氏名・住所の近傍にある印字を誤認した | 北海道開発局の技術検定申請書。申請日 K5:O5 と氏名 J8:P8 を特定。旧証明書の交付年月日を申請日候補から外し、郵便番号の印字や電話番号の見出しを住所候補から外した。 | `certificate_application_uses_the_application_date_and_the_box_below_furigana`。 |
+| 車両の登録番号を適格請求書の登録番号と解釈した | 車輪脱落事故等調査票の M37:AG37 と M106:AG106。単独の「登録番号」は帳票種別を確認し、明示的なインボイス登録ラベルと区別する。 | 上記の桁枠・車両登録番号テスト。 |
+| 既知の部品535件を不明と報告した | 車輪脱落事故等調査票のコントロール434個ほか。MIME と内部の customXml 関係で特定し、位置・重大度・未変換の理由を維持。汎用 XML のみでは種別を決めない。 | `known_unconverted_parts_keep_specific_warning_codes_and_paths`。任意のパート名と未知 XML の対照例。 |
+| 斜線の向きが失われた | 小樽市物品請求書の18辺。元スタイルの上り／下り／両向きを LayoutIR と `.jsheet` の `x-xlsx:diagonal_direction` に保持。線種と対応外の警告を併記。 | `three_otaru_public_forms_preserve_physical_structure` で実物を往復。OOXML の下り・両向き・指定なしも独立入力で照合。 |
+
+### 未対応と ISSUES への記録案
+
+| 対象 | 記録案と、このバッチで残した理由 |
+| --- | --- |
+| layout の罫線・表示・図形 | FORMAT_SPEC §4.4 の個別辺は上下左右の thin／medium／thick／double。極細・点線・破線・斜線をネイティブに描く辺定義と、非表示、セル外の浮動テキスト、コントロール、入力規則を表現する仕様を本体側で検討する。図形中の表題を物理セル番地に割り当てる根拠も必要。 |
+| layout の評価器 | 実ブックの `IF(空セル="",…)`、文字列・範囲関数、結合・比較演算子を本体 Evaluator の互換性課題として提示する。変換時だけ別の計算を行うと、保存後に帳場が再計算した結果と異なるため、現行エンジンの照合結果をそのまま記録した。 |
+| プリンター固有設定など | ドライバーのバイナリ、VML、カスタムXML、コメント等について、移行先で保持・再現する範囲を決める。今回の警告は省略された部品を調べるためのもの。描画の一致は今回の測定対象外。 |
+| 旧 .xls | CONV-1 の入力契約は ZIP/XML の XLSX。BIFF を受け付けるには別の読み取り経路と検証コーパスが要る。元ファイルの形式を書き換えると失敗率を再現できないため、旧形式のまま記録した。 |
+
+### 受入基準の照合（実装者）
+
+| 基準 | 照合結果 |
+| --- | --- |
+| 全件の来歴 | 33件の出典・配布主体・取得日（自作は作成・収録日）・元バイトの SHA-256 を記録。公開21件は配布ページから実取得し、小樽市3件は既存 fixture と照合。再構築した33入力にバイト差0。 |
+| 全件の集計 | 上表の33件を `xlsx2report` で処理。成功32冊の元 XLSX の XML から76,451セル・2,557結合・316数式・幅指定296,136列を独立集計し、全冊で構造カウントと一致。保存した `.jsheet`・schema（162候補）・検算結果からレポートの数値、原因、位置、3区分を照合。旧 XLS の失敗理由と位置も確認。 |
+| 従来15件に後退なし | 各入力の区分、候補数、原因の位置、検算、schema が CONV-4 と一致。15,704セル・455結合・44数式・幅指定17,278列、評価22／未評価22（うち要確認6）、一致11／不一致0、警告1,812、候補1,802、106フィールド・検索45項目（対応25、欠落2、対象外18）。中間成果物45ファイルのうち41件はバイト一致。残りは小樽市3件の検算ファイルのプリンター部品コード各1箇所と、物品請求書の `.jsheet` の斜線方向18箇所だけであることを比較した。CONV-4 の正常15件・異常混在（成功2、失敗4）・判定根拠・2回の全47ファイル一致も再実行。 |
+| 各欠陥の再現入力・テスト | 上の欠陥表の実ファイルまたは最小 OOXML で再現。通常のテストはネットワーク不要。全件再検証では非同梱の実物についても金額・桁数、氏名・住所・日付の番地、車両番号の分類を照合。 |
+| 決定性・回帰・品質 | 同一33入力を別プロセスで2回処理し、JSON、HTML、32組の中間成果物、計98ファイルがすべてバイト一致。さらに入力・出力の場所を変えた2回でも最初の98ファイルと一致。全ワークスペースのテスト結果は下記。 |
+| 作業範囲 | ブランチ `converter/conv-1` の worktree で、`office-convert`、コーパス台帳、検証、作業記録を変更。新規の外部依存0件。本体側の作業ツリーと形式仕様への変更0件。 |
+
+修正前の実行は `5be0fde` の変換器（コーパスのみをコミットした `332220d` と変換器のソースが同じ）。結果は `target/conv5/before/`、最終版は `target/conv5-replay/report/` と `repeat/`。修正前の report.json の SHA-256 は `91413f84c0fa6bc318094c9d5287c6e32a7dd3fac88cecd096d254ed8aea4065`、修正後は JSON が `8a5b97d73456fab9c114698058da768e560fa87476ebc0968dd4f08ce1090b43`、HTML が `ee96a8fa68cf62239c84e8b01d2ee873a554af80d61cc67ecc0cd2e97cc50c3c`。修正前と修正後の測定を再現する手順は [corpus/README.md](corpus/README.md) にある。生成物は Git 管理外。
+
+`cargo build --locked --offline --workspace` は成功。`RUST_TEST_THREADS=2 cargo test --locked --offline --workspace --no-fail-fast` は既存241件と追加6件の計247件が成功し、失敗・無視・除外はいずれも0件。MCP の stdio 統合115件も全件成功した。`cargo fmt --all --check` は終了0・出力0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は終了0・警告0件。Web の TCP スモークは JMD・JSHEET・JSLIDE の3形式で編集、保存、再保存のバイト一致を確認した。実行ログは `target/conv5/` にある。
+
+作業記録の33行は、取得台帳の入力名・出典リンク、修正前後の JSON の区分・候補数、修正後の原因別件数を照合した。上記6項目は実装者による受入確認。
+
+[conv5-samples]: crates/office-convert/tests/fixtures/make_samples.py
+[conv5-otaru]: https://www.city.otaru.lg.jp/docs/2021031600029/
+[conv5-nta_tokyo]: https://www.nta.go.jp/about/organization/tokyo/topics/kanyo_jugyoin/index.htm
+[conv5-nta_tobacco]: https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/tabako/annai/23120060.htm
+[conv5-nta_tobacco_start]: https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/tabako/annai/23120054.htm
+[conv5-nta_petroleum]: https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/sekiyusekitan/annai/23120173.htm
+[conv5-nta_asphalt]: https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/sekiyusekitan/annai/23120141.htm
+[conv5-mlit_civil]: https://www.hkd.mlit.go.jp/ky/jg/gijyutu/ud49g70000004bxn.html
+[conv5-mlit_realestate]: https://www.hkd.mlit.go.jp/ky/jg/kensan/u23dsn00000014xk.html
+[conv5-mlit_sapporo]: https://wwwtb.mlit.go.jp/hokkaido/sapporo/download/index.htm
+[conv5-yawatahama]: https://www.city.yawatahama.ehime.jp/doc/2023083000031/
+[conv5-tokorozawa]: https://www.city.tokorozawa.saitama.jp/shiseijoho/jigyo/miz_nyusatukeiyaku/jogesuidokeiyaku/jougesui_seikyuu.html

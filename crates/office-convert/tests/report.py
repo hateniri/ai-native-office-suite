@@ -13,7 +13,6 @@ from xml.etree import ElementTree as ET
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
-EXE, SCENARIO, DESTINATION = sys.argv[1:]
 
 
 class OfflineHTML(HTMLParser):
@@ -161,6 +160,36 @@ def source_structure(path):
     return counts
 
 
+def check_public_fields(files):
+    # Addresses read from the official worksheets, independent of our heuristics.
+    sheets = {Path(f["input"]).stem: f["sheets"] for f in files if f["status"] == "success"}
+    for name, target, parts in [
+        ("yawatahama_advance", "O28:EX28", 0),
+        ("yawatahama_construction", "O30:EX30", 0),
+        ("tokorozawa_goods", "J18:AB18", 10),
+    ]:
+        sheet = sheets[name][0]
+        binding = sheet["search_metadata"]["transaction_amount"]
+        [amount] = [f for f in sheet["fields"] if f["id"] == binding["field_id"]]
+        assert (amount["kind"], amount["range"], len(amount.get("parts", []))) == ("total", target, parts)
+    for name, address, applicant in [
+        ("nta_importer", "O16:BB17", "O20:AG21"),
+        ("nta_tobacco_approval", "O17:BB18", "O21:AG22"),
+    ]:
+        fields = sheets[name][0]["fields"]
+        assert [f["range"] for f in fields if f["kind"] == "applicant_address"] == [address]
+        assert [f["range"] for f in fields if f["kind"] == "applicant_name"] == [applicant]
+    for name in ["mlit_civil_amendment", "mlit_civil_reissue"]:
+        form, example, choices = sheets[name]
+        assert choices["form"] == "unknown"
+        for sheet in [form, example]:
+            fields = sheet["fields"]
+            assert [f["range"] for f in fields if f["kind"] == "issue_date"] == ["K5:O5"]
+            assert [f["range"] for f in fields if f["kind"] == "applicant_name"] == ["J8:P8"]
+    for sheet in sheets["mlit_wheel_survey"]:
+        assert sheet["form"] == "survey" and all(f["kind"] != "issuer_registration" for f in sheet["fields"])
+
+
 def corpus(dest):
     inputs = dest / "inputs"
     output = dest / "report"
@@ -174,11 +203,14 @@ def corpus(dest):
     repairs = Counter()
     for item in report["files"]:
         path = inputs / item["input"]
-        assert sha256(path.read_bytes()).hexdigest() == sources[item["input"]]
+        data = path.read_bytes()
+        assert sha256(data).hexdigest() == sources[item["input"]]
         classes[item["classification"]] += 1
         if path.suffix == ".xls":
+            assert data.startswith(bytes.fromhex("d0 cf 11 e0 a1 b1 1a e1"))
             assert item["status"] == "failed" and item["classification"] == "unconvertible"
-            assert [e["code"] for e in item["diagnostics"]["errors"]] == ["unsupported_format"]
+            [error] = item["diagnostics"]["errors"]
+            assert (error["code"], error["location"]) == ("unsupported_format", item["input"])
             assert item["reason"] and "artifacts" not in item
             continue
         check_file(item, inputs, output)
@@ -188,7 +220,8 @@ def corpus(dest):
     summary = report["summary"]
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
     assert totals == summary["checks"] and classes == summary["classifications"]
-    assert sum(repairs.values()) == summary["repair_candidates"]
+    assert sum(repairs.values()) == summary["repair_candidates"] == 9490
+    check_public_fields(report["files"])
     html = OfflineHTML(output / "report.html")
     assert sources.keys() <= set(html.text)
     generate(inputs, repeat)
@@ -257,4 +290,6 @@ def mixed(dest):
     assert (nested / "report.html").read_bytes() == (output / "report.html").read_bytes()
 
 
-{"fixtures": fixtures, "mixed": mixed, "corpus": corpus}[SCENARIO](Path(DESTINATION))
+if __name__ == "__main__":
+    EXE, SCENARIO, DESTINATION = sys.argv[1:]
+    {"fixtures": fixtures, "mixed": mixed, "corpus": corpus}[SCENARIO](Path(DESTINATION))

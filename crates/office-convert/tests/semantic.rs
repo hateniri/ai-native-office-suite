@@ -497,3 +497,207 @@ fn cli_failure_or_retry_cannot_overwrite_a_pair() {
     assert_eq!(fs::read(output.join("schema.json")).unwrap(), b"existing");
     assert_eq!(fs::read(output.join("template.jsheet")).unwrap(), saved);
 }
+
+/// Replace the sheet and styles of an in-memory fixture with just the cells
+/// and merge topology under test. Style 1 is centered and ruled on both sides.
+fn field_workbook(rows: &str, merges: &[&str]) -> Vec<u8> {
+    let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let ranges: String = merges
+        .iter()
+        .map(|r| format!(r#"<mergeCell ref="{r}"/>"#))
+        .collect();
+    amend_order(|part, xml| match part {
+        "xl/worksheets/sheet1.xml" => format!(
+            r#"<worksheet xmlns="{ns}"><sheetData>{rows}</sheetData><mergeCells>{ranges}</mergeCells></worksheet>"#
+        ),
+        "xl/styles.xml" => format!(
+            r#"<styleSheet xmlns="{ns}"><borders><border/><border><top style="thin"/><bottom style="thin"/></border></borders>
+            <cellXfs><xf/><xf borderId="1"><alignment horizontal="center"/></xf></cellXfs></styleSheet>"#
+        ),
+        _ => xml,
+    })
+}
+
+#[test]
+fn qualified_titles_need_heading_geometry_and_preserve_only_fixed_text_in_templates() {
+    let source = fixtures().join("field/mlit_bond_notice.xlsx");
+    let book = read_xlsx(fs::File::open(source).unwrap()).unwrap();
+    let schema = extract_schema(&book).unwrap();
+    let sheet = &json!(schema)["sheets"][0];
+    assert_eq!(sheet["form"], "notification");
+    assert_eq!(sheet["fields"][0]["range"], "A2:AE2");
+    assert_eq!(sheet["fields"][0]["evidence"]["rule"], "centered_title");
+    assert_eq!(
+        sheet["search_metadata"]["transaction_amount"]["status"],
+        "not_applicable"
+    );
+
+    for (title, form) in [
+        ("技術検定合格証明書 書換申請書", "application"),
+        ("自主点検表（個タク）", "inspection"),
+        ("車両事故等調査票", "survey"),
+        ("還付金額計算書", "calculation"),
+        ("事業開始申告書", "declaration"),
+        ("未納税移入物品の概況書", "overview"),
+        ("工事請負代金一部前払請求書", "invoice"),
+        ("行政文書開示請求書", "unknown"),
+    ] {
+        let rows = format!(
+            r#"<row r="1"><c r="A1" t="str"><v>別件の許可申請書</v></c></row>
+            <row r="2"><c r="A2" s="1" t="str"><v>{title}</v></c></row>"#
+        );
+        let bytes = field_workbook(&rows, &["A2:G2"]);
+        let template = xlsx_to_template(Cursor::new(bytes)).unwrap();
+        let sheet = &json!(template.schema)["sheets"][0];
+        assert_eq!(sheet["form"], form, "{title}");
+        if form != "unknown" {
+            assert_eq!(sheet["fields"][0]["range"], "A2:G2");
+        }
+        let blank = save(&Document::Sheet(template.sheet_file), SaveMode::SingleText).unwrap();
+        let text = std::str::from_utf8(&blank).unwrap();
+        assert!(!text.contains(title) && !text.contains("別件"));
+    }
+}
+
+#[test]
+fn coded_applicant_block_binds_writable_boxes_inside_its_vertical_span() {
+    let rows = r#"<row r="1"><c r="A1" t="str"><v>申請書</v></c></row>
+        <row r="3"><c r="A3" t="str"><v>申請者</v></c><c r="B3" t="str"><v>法人番号</v></c><c r="D3" t="str"><v>F02</v></c></row>
+        <row r="4"><c r="B4" t="str"><v>住所又は居所</v></c><c r="D4" t="str"><v>F06</v></c></row>
+        <row r="5"><c r="B5" t="str"><v>氏名又は名称</v></c><c r="D5" t="str"><v>F04</v></c><c r="E5" t="str"><v>入力済みの申請者名</v></c></row>
+        <row r="6"><c r="A6" t="str"><v>事業場</v></c><c r="B6" t="str"><v>住所</v></c><c r="D6" t="str"><v>F39</v></c></row>"#;
+    let bytes = field_workbook(
+        rows,
+        &[
+            "A3:A5", "B3:C3", "E3:H3", "B4:C4", "E4:H4", "B5:C5", "E5:H5", "B6:C6", "E6:H6",
+        ],
+    );
+    let template = xlsx_to_template(Cursor::new(bytes)).unwrap();
+    let fields = &template.schema.sheets[0].fields;
+    let found: Vec<_> = fields
+        .iter()
+        .skip(1)
+        .map(|f| (f.kind, f.range.as_str(), f.evidence.source.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (FieldKind::ApplicantAddress, "E4:H4", "B4:C4"),
+            (FieldKind::ApplicantName, "E5:H5", "B5:C5")
+        ]
+    );
+    let blank = save(&Document::Sheet(template.sheet_file), SaveMode::SingleText).unwrap();
+    assert!(
+        !std::str::from_utf8(&blank)
+            .unwrap()
+            .contains("入力済みの申請者名")
+    );
+}
+
+#[test]
+fn invoice_yen_field_requires_one_amount_above_a_tax_breakdown() {
+    let rows = r#"<row r="1"><c r="A1" t="str"><v>請求書</v></c></row>
+        <row r="4"><c r="A4" t="str"><v>￥９８，７６５</v></c></row>
+        <row r="6"><c r="A6" t="str"><v>税抜</v></c><c r="E6" t="str"><v>消費税額</v></c></row>"#;
+    let bytes = field_workbook(rows, &["A4:H4"]);
+    let template = xlsx_to_template(Cursor::new(bytes)).unwrap();
+    let sheet = &json!(template.schema)["sheets"][0];
+    assert_eq!(bindings(sheet)[1], "A4:H4");
+    let Sheet::Layout(blank) = &template.sheet_file.sheets[0] else {
+        panic!()
+    };
+    assert_eq!(
+        blank
+            .cells
+            .iter()
+            .find(|c| c.reference == "A4")
+            .unwrap()
+            .value,
+        "￥"
+    );
+    for change in [
+        rows.replace("税抜", "摘要"),
+        rows.replace(
+            r#"<row r="4">"#,
+            r#"<row r="3"><c r="A3" t="str"><v>￥</v></c></row><row r="4">"#,
+        ),
+    ] {
+        let bytes = field_workbook(&change, &["A3:H3", "A4:H4"]);
+        let book = read_xlsx(Cursor::new(bytes)).unwrap();
+        let sheet = &json!(extract_schema(&book).unwrap())["sheets"][0];
+        assert_eq!(
+            sheet["search_metadata"]["transaction_amount"]["status"],
+            "missing_candidate"
+        );
+    }
+}
+
+#[test]
+fn invoice_digit_row_ends_at_yen_and_vehicle_registration_is_not_an_invoice_id() {
+    let rows = r#"<row r="1"><c r="A1" t="str"><v>請求書</v></c></row>
+        <row r="4"><c r="A4" t="str"><v>請求金額</v></c><c r="B4" s="1"/><c r="C4" s="1" t="str"><v>２</v></c>
+        <c r="E4" s="1"><v>3</v></c><c r="G4" t="str"><v>円</v></c></row>"#;
+    let merges = ["C4:D4", "E4:F4"];
+    let bytes = field_workbook(rows, &merges);
+    let book = read_xlsx(Cursor::new(bytes)).unwrap();
+    let schema = extract_schema(&book).unwrap();
+    let total = schema.sheets[0]
+        .fields
+        .iter()
+        .find(|f| f.kind == FieldKind::Total)
+        .unwrap();
+    assert_eq!(total.range, "B4:F4");
+    assert_eq!(
+        total.parts.iter().map(|p| &*p.range).collect::<Vec<_>>(),
+        ["B4", "C4:D4", "E4:F4"]
+    );
+    let book = read_xlsx(Cursor::new(field_workbook(
+        &rows.replace(">円<", ">備考<"),
+        &merges,
+    )))
+    .unwrap();
+    assert!(
+        extract_schema(&book).unwrap().sheets[0]
+            .fields
+            .iter()
+            .all(|f| f.parts.is_empty())
+    );
+
+    let title = r#"<row r="1"><c r="A1" s="1" t="str"><v>事故調査票</v></c></row>
+        <row r="2"><c r="A2" t="str"><v>登録番号</v></c><c r="B2" t="str"><v>車両の番号</v></c></row>"#;
+    let book = read_xlsx(Cursor::new(field_workbook(title, &["A1:F1"]))).unwrap();
+    let schema = extract_schema(&book).unwrap();
+    assert!(
+        schema.sheets[0]
+            .fields
+            .iter()
+            .all(|f| f.kind != FieldKind::IssuerRegistration)
+    );
+}
+
+#[test]
+fn certificate_application_uses_the_application_date_and_the_box_below_furigana() {
+    let rows = r#"<row r="1"><c r="A1" s="1" t="str"><v>合格証明書再交付申請書</v></c></row>
+        <row r="3"><c r="A3" t="str"><v>申請日</v></c><c r="B3" t="str"><v>令和</v></c><c r="C3"/><c r="D3" t="str"><v>年</v></c>
+        <c r="E3"/><c r="F3" t="str"><v>月</v></c><c r="G3"/><c r="H3" t="str"><v>日</v></c></row>
+        <row r="4"><c r="A4" t="str"><v>合格証明書の交付年月日</v></c><c r="B4" t="str"><v>平成</v></c><c r="C4"/><c r="D4" t="str"><v>年</v></c>
+        <c r="E4"/><c r="F4" t="str"><v>月</v></c><c r="G4"/><c r="H4" t="str"><v>日</v></c></row>
+        <row r="6"><c r="A6" t="str"><v>ふりがな</v></c></row><row r="7"><c r="A7" t="str"><v>氏名</v></c></row>
+        <row r="9"><c r="A9" t="str"><v>住所</v></c><c r="B9" t="str"><v>（〒</v></c></row>
+        <row r="10"><c r="A10" t="str"><v>電話番号</v></c></row>"#;
+    let book = read_xlsx(Cursor::new(field_workbook(rows, &["A1:H1", "B7:F7"]))).unwrap();
+    let schema = extract_schema(&book).unwrap();
+    let found: Vec<_> = schema.sheets[0]
+        .fields
+        .iter()
+        .map(|f| (f.kind, f.range.as_str()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (FieldKind::Title, "A1:H1"),
+            (FieldKind::IssueDate, "C3:G3"),
+            (FieldKind::ApplicantName, "B7:F7"),
+        ]
+    );
+}

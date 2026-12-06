@@ -267,6 +267,15 @@ impl<R: Read + Seek> Package<R> {
     }
 
     pub fn finish(&mut self, warnings: &mut Vec<Warning>) -> Result<()> {
+        // Custom XML data often declares just application/xml. Its internal
+        // relationship identifies the part independently of its path or extension.
+        let custom_xml: BTreeSet<_> = self
+            .rels
+            .values()
+            .flat_map(|rels| rels.values())
+            .filter(|r| !r.external && r.is("customXml"))
+            .map(|r| r.target.clone())
+            .collect();
         for path in self.files.keys().cloned().collect::<Vec<_>>() {
             let mime = self.content_type(&path);
             let parsed = self.visited.contains(&path);
@@ -295,7 +304,22 @@ impl<R: Read + Seek> Package<R> {
             {
                 None
             } else {
-                Some("unknown_part")
+                Some(match mime {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings" => {
+                        "printer_settings"
+                    }
+                    "application/vnd.ms-excel.controlproperties+xml" => "form_control",
+                    "application/vnd.openxmlformats-officedocument.vmlDrawing" => "vml_drawing",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml" => {
+                        "cell_comments"
+                    }
+                    "application/vnd.openxmlformats-officedocument.customXmlProperties+xml" => {
+                        "custom_xml"
+                    }
+                    "application/vnd.ms-excel.featurepropertybag+xml" => "feature_property_bag",
+                    _ if custom_xml.contains(&path) => "custom_xml",
+                    _ => "unknown_part",
+                })
             };
             if let Some(code) = code {
                 warnings.push(Warning::new(
