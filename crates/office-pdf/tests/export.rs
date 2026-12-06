@@ -29,7 +29,7 @@ fn generate(dir: &TempDir, name: &str, content: &str) -> PathBuf {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(fs::read(&source).unwrap(), content.as_bytes());
-    assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF-1.4"));
+    assert!(fs::read(&pdf).unwrap().starts_with(b"%PDF-1.7"));
     pdf
 }
 
@@ -148,18 +148,25 @@ fn document_info_is_public_and_output_is_reproducible() {
         let doc = office_core::load(source.as_bytes()).unwrap();
         let pdf = generate(&dir, name, source);
         let first = fs::read(&pdf).unwrap();
-        // Cairo writes the PDF 1.4 Info dictionary and a UTF-16BE title for Japanese.
-        let objects = String::from_utf8_lossy(&first).to_ascii_lowercase();
-        let title: String = doc
-            .meta()
-            .title
-            .encode_utf16()
-            .map(|c| format!("{c:04x}"))
-            .collect();
-        assert!(objects.contains(&format!("/title <feff{title}>")));
-        assert!(objects.contains(&format!("/subject ({})", doc.format().name())));
-        for key in ["/author ", "/creationdate ", "/moddate ", "/keywords "] {
-            assert!(!objects.contains(key), "unexpected {key}");
+        let pdf = lopdf::Document::load_mem(&first).unwrap();
+        let info = pdf
+            .trailer
+            .get_deref(b"Info", &pdf)
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        for (key, expected) in [
+            ("Title", doc.meta().title.as_str()),
+            ("Subject", doc.format().name()),
+            ("Creator", "office-pdf"),
+        ] {
+            assert_eq!(
+                lopdf::decode_text_string(info.get(key.as_bytes()).unwrap()).unwrap(),
+                expected
+            );
+        }
+        for key in ["Author", "CreationDate", "ModDate", "Keywords", "Producer"] {
+            assert!(!info.has(key.as_bytes()), "unexpected {key}");
         }
         let second = generate(&dir, name, source);
         assert!(
@@ -411,4 +418,86 @@ fn archive_embeds_source_identity_output_intent_and_searchable_japanese() {
     let text = pages(&artifact);
     assert_eq!(text.len(), count);
     contains(&text[0], &["開発チーム週次報告", "次週の作業"]);
+}
+
+#[test]
+fn standalone_archives_keep_searchable_pages_and_source_identity_without_an_approval() {
+    let dir = tempdir().unwrap();
+    for (name, source) in [
+        ("weekly.jmd", REPORT),
+        ("invoice.jsheet", INVOICE),
+        ("proposal.jslide", PROPOSAL),
+    ] {
+        let standard = generate(&dir, name, source);
+        let input = dir.path().join(name);
+        let archive = dir.path().join("standalone.pdf");
+        let run = Command::new(env!("CARGO_BIN_EXE_office-pdf"))
+            .arg("--archive")
+            .arg(&input)
+            .arg(&archive)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(pages(&standard), pages(&archive));
+        let model = office_core::load(source.as_bytes()).unwrap();
+        let canonical = office_core::save(&model, office_core::SaveMode::SingleText).unwrap();
+        let pdf = lopdf::Document::load(archive).unwrap();
+        let info = pdf
+            .trailer
+            .get_deref(b"Info", &pdf)
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        assert_eq!(
+            lopdf::decode_text_string(info.get(b"Subject").unwrap()).unwrap(),
+            format!(
+                "document_id={} content_hash=sha256:{} source_created_at={} source_updated_at={}",
+                model.id(),
+                office_core::snapshot::digest(&canonical),
+                model.meta().created_at.to_rfc3339(),
+                model.meta().updated_at.to_rfc3339()
+            )
+        );
+        assert!(pdf.catalog().unwrap().has(b"OutputIntents"));
+        assert!(!info.has(b"Producer"));
+    }
+}
+
+#[test]
+fn full_cjk_glyphs_survive_in_prose_and_invoice_cells() {
+    let dir = tempdir().unwrap();
+    let source = jmd("# 東と东\n\n龘・燊・业\n\n龘・燊・业\n{.gothic}");
+    let prose = generate(&dir, "names.jmd", &source);
+    let text = pages(&prose);
+    contains(&text[0], &["東と东", "龘・燊・业"]);
+    assert_eq!(text[0].matches("龘・燊・业").count(), 2);
+    let invoice = generate(
+        &dir,
+        "names.jsheet",
+        &INVOICE.replace("現場点検", "燊の点検"),
+    );
+    contains(&pages(&invoice)[0], &["燊の点検", "360000"]);
+}
+
+#[test]
+fn japanese_line_breaks_respect_brackets_across_formatting_boundaries() {
+    let dir = tempdir().unwrap();
+    let input = jmd("あいうえお甲**」**\n\nかきくけこ「**乙**").replace(
+        "language: ja-JP",
+        "language: ja-JP\npage: {size: A6, margin_mm: 40.5}",
+    );
+    let pdf = generate(&dir, "brackets.jmd", &input);
+    let text = pages(&pdf).join("\n");
+    let lines: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    for pair in [["あいうえお", "甲」"], ["かきくけこ", "「乙"]] {
+        assert!(lines.windows(2).any(|w| w == pair), "{text}");
+    }
 }

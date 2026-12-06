@@ -1,21 +1,17 @@
 //! Searchable PDF export from the read-only office-core model.
-#[cfg(feature = "legacy")]
-mod archive;
-#[cfg(feature = "legacy")]
-mod content;
+mod document;
+mod flow;
 mod invoice;
-#[cfg(feature = "legacy")]
-mod layout;
-#[cfg(feature = "legacy")]
-mod native;
-#[cfg(feature = "legacy")]
-mod text;
+mod renderer;
+mod typography;
 
 use office_core::{Document, Format, Id};
 use std::{fs, io::Write, path::Path, str::FromStr};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-pub use invoice::InvoiceAssets;
+pub use renderer::PdfAssets;
+/// Asset bundle originally exposed by the two-page invoice renderer.
+pub use renderer::PdfAssets as InvoiceAssets;
 
 fn column_heading(column: &office_core::Column) -> String {
     let mut label = column.name.clone();
@@ -59,18 +55,13 @@ pub enum PdfOutput<'a> {
     Finalized(&'a ArchiveSource<'a>),
 }
 
-#[cfg_attr(feature = "legacy", derive(Default))]
 pub enum Backend {
-    #[cfg(feature = "legacy")]
-    #[default]
-    Legacy,
-    Krilla(InvoiceAssets),
+    Krilla(PdfAssets),
 }
 
-#[cfg(not(feature = "legacy"))]
 impl Default for Backend {
     fn default() -> Self {
-        Self::Krilla(InvoiceAssets::bundled())
+        Self::Krilla(PdfAssets::bundled())
     }
 }
 
@@ -78,12 +69,9 @@ impl FromStr for Backend {
     type Err = &'static str;
     fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
         match name {
-            "krilla" => Ok(Self::Krilla(InvoiceAssets::bundled())),
-            #[cfg(feature = "legacy")]
-            "legacy" => Ok(Self::Legacy),
-            #[cfg(not(feature = "legacy"))]
-            "legacy" => Err("このビルドに legacy PDF 経路は含まれていません。"),
-            _ => Err("PDF 経路には legacy または krilla を指定してください。"),
+            "krilla" => Ok(Self::Krilla(PdfAssets::bundled())),
+            "legacy" => Err("legacy PDF 経路は廃止されました。krilla を指定してください。"),
+            _ => Err("PDF 経路には krilla を指定してください。"),
         }
     }
 }
@@ -91,15 +79,7 @@ impl FromStr for Backend {
 impl Backend {
     pub fn render(&self, document: &Document, output: PdfOutput<'_>) -> Result<(Vec<u8>, usize)> {
         match self {
-            Self::Krilla(assets) => invoice::render(document, assets, output),
-            #[cfg(feature = "legacy")]
-            Self::Legacy => match output {
-                PdfOutput::Standard => render_pdf(document, document.format().name(), None),
-                PdfOutput::Finalized(source) => archive::render_archive(document, source),
-                PdfOutput::Archive => {
-                    Err("単独の保存用出力には krilla 経路を指定してください。".into())
-                }
-            },
+            Self::Krilla(assets) => renderer::render(document, assets, output),
         }
     }
 }
@@ -111,21 +91,6 @@ pub fn render(document: &Document) -> Result<(Vec<u8>, usize)> {
 
 pub fn render_archive(document: &Document, source: &ArchiveSource<'_>) -> Result<(Vec<u8>, usize)> {
     Backend::default().render(document, PdfOutput::Finalized(source))
-}
-
-#[cfg(feature = "legacy")]
-fn render_pdf(
-    document: &Document,
-    subject: &str,
-    archived_at: Option<&str>,
-) -> Result<(Vec<u8>, usize)> {
-    let pdf = native::Pdf::new(&document.meta().title, subject)?;
-    if let Some(at) = archived_at {
-        pdf.set_archive_metadata(document.meta().created_by.as_deref(), at)?;
-    }
-    let fonts = text::Fonts::resolve(&pdf)?;
-    let pages = content::render(&pdf, &fonts, document)?;
-    Ok((pdf.finish()?, pages))
 }
 
 fn extension(path: &Path) -> &str {

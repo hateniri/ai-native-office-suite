@@ -4419,3 +4419,193 @@ Xvfb 上の実 WebView で `tauri://localhost/` を確認した。「開く」�
 GitHub の main を別のディレクトリに新規クローンし、2026-12-06T18:25:35Z に指示書からの変更19ファイルの全バイトが検証時の作業ツリーと一致することを確認した。新規クローンに作業ツリー差分はなく、配信元の UI 資産と1ウィンドウの設定も取得できた。ファイル別の SHA-256 は `target/batch62/published-check.json` に記録した。
 
 この反映記録は WORKLOG だけのコミットとして main に push する。そのコミットの完全ハッシュ、三者一致、作業ツリーの状態と照合時刻（UTC）は Git 管理外の `target/batch62/push-verification.json` と完了報告に残す。D-013 の独立判定は監督側へ引き継ぐ。
+
+## 第63バッチ　旧 PDF 経路の撤去
+
+起点は第62バッチの独立判定 OK を記録した `cd7b7327a7d6336f514f5d2e73e726b436ff352d`。正式指示書をそのまま複写し、1ファイルだけのコミット `abc810dda629e3a48dfed37c4f3df42d28650b32` を main に push した。2026-12-06T19:39:27Z に ls-remote、origin/main、HEAD の一致と、追跡差分0・未追跡の相談メモ3件を確認して実装を開始した。`target/batch63/main/.git` が元の作業ツリーを `core.worktree` で参照する。起点、指示書のバイト一致、照合結果は `target/batch63/instructions-verification.json` と Git 履歴で追える。[指示書](docs/BATCH63_INSTRUCTIONS.md)・[第62バッチ判定](docs/REVIEW_BATCH62.md)
+
+### 移行前の出力と呼び出し元
+
+| 入口 | 起点の実測 | 第63バッチで通る経路 |
+| --- | --- | --- |
+| `office-pdf` CLI とライブラリの通常出力 | 既定で週報1、単独の明細表1、請求書2、提案スライド2、画像入り Package 文書1ページ。明示した krilla は請求書2種類だけ成功し、週報・明細表単独・スライド・Package を拒否 | CLI の省略時・`--backend krilla`、`export` と `render` が同じ krilla に入る |
+| CLI の単独保存版 | 既定の `--archive` は全原稿で専用経路の指定を要求。明示した krilla は請求書2種類で PDF/A を生成 | 3形式とも `--archive` で正規化主ファイルの SHA-256、原稿 ID・日時を持つ PDF/A-2b を生成 |
+| MCP の `Workspace::new` と `workflow::finalize::attempt` | 既定の承認処理を実行し、週報1・有効な請求書2・提案スライド2ページを取得。正本の Subject に版・ハッシュ・確定 ID・日時が入り、Producer は GPL Ghostscript 10.06.0 | 最終票、原稿再検査、PDF 全バイトのハッシュ、SQLite 正本、再送・再公開の既存経路に krilla の結果を渡す |
+| MCP の `signing::reports::seal` | 複合フローで2名が L1 サイン。証跡 JSON から内部で JMD を組み、同じ Workspace の保存用出力で日本語の証跡 PDF を取得 | 対象 PDF と証跡レポートそれぞれにハッシュが付き、`signing_verify` で L1 の証跡を検証する |
+| Web・デスクトップ | 製品ソースとマニフェストを検索。HTTP と Tauri は共通の `office_web::Editor` で3形式を開く・編集・保存する。PDF の直接呼び出しは0箇所 | PDF 出力の入口は CLI または MCP。エディターは既存の読み書き経路を使う |
+| LangGraph サービス | `workflow_service/graph.py` が製品 MCP の子ワークフローを開始し、承認・状態確認から確定 ID と PDF ハッシュを取り込む。サービス独自のレンダラーは0箇所 | 実ビルドした MCP・inspect を指定してサービス全件を実行 |
+
+移行前に第62バッチの release 実行ファイルで原稿・PDF・承認応答を採取した。加えて起点を `git archive` で展開して release ビルドし、通常版7本と、旧ビルドの明示 krilla 請求書（2原稿×通常・保存）を再生成して各 PDF の全バイトを照合した。比較用の原稿は `target/batch63/inputs/`、移行前は `before/` と `from-base/`、移行後は `after/` にある。
+
+### 実装と互換性
+
+- krilla 0.8.2 の PDF 1.7 シリアライザー、公開メタデータ、PDF/A-2b の設定を全形式で共有する。既存の請求書が A4 縦2ページに収まるときは従来の請求書組版を使う。長い請求書、帳票の用紙指定、構造化セル、未評価の数式を含む表には、列・行の分割と見出しの反復を備えた組版を使う。金額・任意精度小数・数式は共通 Evaluator の結果を使う。
+- 段落・箇条書き・表・注・ルビ・縦書き時の注記、スライドの用紙比・1枚1ページ・発表者ノートの除外を移植した。旧組版の用紙、余白、配置と改ページ処理を再利用し、Pango/Cairo の描画を rustybuzz の字形・字幅と krilla のテキスト命令に置き換えた。unicode-linebreak 0.1.5（Apache-2.0）で段落全体の改行候補を求め、書式境界・結合文字・ルビ親文字での誤った分割を防ぐ。
+- ゴシックと明朝の標準・太字には Sans2.004 と Serif2.003 の日本語 OTF を同梱した。請求書の既存 JP 資産は16,732字、移行元のゴシック標準は44,810字（`fc-query` の cmap）。4書体それぞれで、同梱 CJK OTF と旧システム TTC の日本語面の収録範囲が一致した。「龘」「燊」「业」を含む文書と請求書でも抽出を試験する。追加4ファイルの合計は83,626,464バイト。PDF には使用字形を埋め込む。[原本・版・SHA-256・許諾](crates/office-pdf/assets/README.md)
+- `office-pdf/legacy`・`office-mcp/legacy-pdf`、旧モジュールと `ghostscript.py` を撤去した。採用した生成器が運用設定から分かるよう、CLI の `--backend legacy` と MCP の `OFFICE_PDF_BACKEND=legacy` は廃止理由と `krilla` を示してエラーにする。CLI の終了値は2、MCP の終了値は1。実行前からある出力のバイト列も保持した（`target/batch63/rejected-backend.json`）。省略時は同梱資産を使う。既存の MCP 設定 `OFFICE_PDFA_SRGB_ICC` は確定時に読み直し、krilla が実際に埋め込める同梱 sRGB v4 の480バイトと照合する。欠損する設定の修復・再送、および生成中の外部編集・期限切れを実 stdio で検証した。
+- 依存撤去の対象は製品の PDF 生成系。`cargo tree -e normal -p office-pdf -p office-mcp` で確認した。lopdf 0.36.0 は office-pdf の dev-dependency に限定し、生成側から独立して Info 辞書、埋め込み字体・ToUnicode・ICC・XMP を調べる。文字抽出用の外部ツールも試験用に限定し、CI は Poppler の `pdftotext` を導入する。
+- README に `crates/office-desktop` の役割、前提パッケージ、ビルド・GUI 有り／無しの試験手順と第62バッチの手順へのリンクを追加した。GUI の OS 依存と Cargo 機能の統合を製品 CLI・サーバーから切り離すため、デスクトップは独立マニフェスト・ロックファイルのまま個別に試験する。[README](README.md#デスクトップで文書表スライドを編集する)
+
+### 同じ原稿からの PDF 照合
+
+通常版の比較は同じ入力ファイルを起点の既定 CLI と新しい既定 CLI に渡した。表の「空白正規化」は、Poppler 26.01.0 の `pdftotext -layout -enc UTF-8` の出力をページごとに区切り、空白の連続を半角空白1個にまとめた結果を表す。
+
+| 原稿 | ページ（旧→新） | PDF バイト数（旧→新） | Title | Subject | 抽出本文の比較 |
+| --- | --- | --- | --- | --- | --- |
+| 週報 `weekly-report.jmd` | 1→1 | 248,936→33,786 | 開発チーム週次報告 | jmd | 生テキスト一致（ルビ・注を含む） |
+| 明細単独 `table.jsheet` | 1→1 | 118,575→12,088 | 十一月分 点検業務請求書 | jsheet | 空白正規化で一致 |
+| 請求書 `invoice.jsheet` | 2→2 | 122,010→11,638 | 十一月分 点検業務請求書 | jsheet | 空白正規化で一致。最終セル 378400 |
+| 有効な請求書 `invoice-valid.jsheet` | 2→2 | 136,704→21,661 | 文具と食品の請求書 | jsheet | 空白正規化で一致 |
+| 提案 `proposal.jslide` | 2→2 | 119,952→10,384 | 点検アプリ導入提案 | jslide | 番号の `1 / 2`・`2 / 2` が `1/2`・`2/2`。空白を除く全文・順序は両ページで一致 |
+| Package `image.jmd` | 1→1 | 106,444→6,023 | 画像付き見本 | jmd | 生テキスト一致。画像には代替テキスト「四色」を表示 |
+| CJK の字体照合 `cjk.jmd` | 1→1 | 171,444→11,702 | 開発チーム週次報告 | jmd | 明朝・ゴシックとも生テキスト一致 |
+
+7原稿で Title・Subject・Creator（`office-pdf`）の値が各々一致した。通常版は PDF 1.4 から 1.7 へ移り、Info の Producer は `cairo 1.18.4 (https://cairographics.org)` から省略に変わった。用紙の MediaBox 各座標の差は最大0.0000391 pt。各原稿で既定の通常版・保存版を明示 `krilla` で再生成して全バイト一致。従来の明示 krilla が出せた請求書2原稿については、通常版・保存版とも移行前の krilla 出力とも全バイト一致した。
+
+確定版の比較では、旧 MCP で得た承認応答の4値（版・原稿ハッシュ・確定 ID・確定日時）をそのまま新ライブラリの `ArchiveSource` に渡した。Title、7項目の Subject 全文、Creator が3原稿とも一致した。新旧 MCP の実ワークフローも別々に通し、それぞれで承認ハッシュ・SQLite 内の正本・公開した全バイトの SHA-256 を検査した。
+
+| 原稿 | 同一確定情報でのページ（旧→新） | PDF バイト数（旧→新） | 抽出本文 |
+| --- | --- | --- | --- |
+| 週報 | 1→1 | 252,693→39,544 | 生テキスト一致 |
+| 有効な請求書 | 2→2 | 140,851→27,803 | 空白正規化で一致 |
+| 提案スライド | 2→2 | 123,997→16,168 | 通常版と同じページ番号周囲の空白差 |
+
+同一 Subject の再測定に使える起点の承認値は次のとおり。いずれも revision は1。
+
+| 原稿 | 承認済み SHA-256 | 確定 ID | 確定日時 |
+| --- | --- | --- | --- |
+| weekly-report.jmd | `sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110` | `01M96EDY2Q5CH85JP2T1XNQRWJ` | `2026-12-06T19:48:54.999623736+00:00` |
+| invoice-valid.jsheet | `sha256:5e3b13c4f8a76b184345717d698e82e2090bfcadef0bfac9d6a078791c9052b1` | `01M96EECYA3YTXPW73JT1DNAR9` | `2026-12-06T19:49:10.218249266+00:00` |
+| proposal.jslide | `sha256:bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` | `01M96EEVXJ9XTXWF6PV2NGRVX7` | `2026-12-06T19:49:25.554913626+00:00` |
+
+確定版の Producer は `GPL Ghostscript 10.06.0` から省略に変わった。旧版の CreationDate・ModDate は変換時刻、新版は承認応答の確定日時を UTC の秒まで記録する。例えば提案では 19:49:30Z から、確定日時 `19:49:25.554913626Z` に対応する 19:49:25Z へ変わった。L1 を別々に実行して取得した証跡 PDF は各1ページで、Title は「L1 簡易サインの証跡レポート」、Author は `service:workflow`。各回の確定 ID とハッシュを含む検索可能な本文、2名のサインと証跡チェーンの検証を確認した。
+
+既発行物の引き継ぎも実測した。旧 MCP で週報を確定して L1 サインを完了し、新 MCP で同じ SQLite を開いた。公開コピーを取り除いて旧承認を同じキーで再送すると、元の 252,693 B と SHA-256 `e56b89f127edd86ff1e5e6c41c37db374f82147a62b8eeda7cf2dac71b3775b8` が復元され、署名状態は completed、`signing_verify.valid` は true だった。原本は `target/batch63/upgrade-check.json`。
+
+PDF/A は veraPDF 1.30.4 の 2b プロファイルで、単独保存7本・同一確定情報3本・新 MCP が確定した3本・L1 証跡1本の計14本がすべて適合。成功30,830チェック、失敗ルール0・失敗チェック0だった。測定値・原稿 SHA-256・Info 辞書・各ページの全文は `target/batch63/pdf-comparison.json`、検査原本は `target/batch63/veraPDF.xml`。
+
+見た目の差も Poppler で各ページを72 dpiのグレースケールに描画して測った。週報は暗色画素の外接範囲の右端が1 px、下端が2 px 広がった。濃度差が16/255を超えた画素のページ面積比は週報1.896%、明細単独0.476%、スライド0.566%・0.032%。請求書は第60バッチの罫線・余白・列配置になり、見本で5.536%・3.819%、有効な原稿で6.259%・11.436%だった。Package と CJK 見本はこの閾値で差分0。詳細は `target/batch63/raster-comparison.json`。
+
+Linux の release 実行ファイルに対する `ldd` では office-pdf・office-mcp とも Cairo、Pango、GLib、Ghostscript のリンクは0件。フォント設定を存在しないファイル、PATH を存在しないディレクトリにして全7原稿を出力した。`strace` に CLI 自身以外の exec、システム字体・ICC の open は0件。L1 まで通す複合フローでも、同条件で exec は検査用 Python 1回と認証セッション用の office-mcp 4回だけだった。同梱字体を含む release のサイズは office-pdf 101,560,808 B、office-mcp 110,142,176 B。いずれもこの Linux ビルドの測定値。
+
+### 回帰と自己検証
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 release（ルート・ワークスペース） | 243 | 0 | 0 |
+| デスクトップ（既定の GUI 構成） | 6 | 0 | 0 |
+| デスクトップ（同じ6件、GUI 機能を無効化） | 6 | 0 | 0 |
+| LangGraph サービス（実 MCP＋inspect） | 39 | 0 | 0 |
+| 共同編集（独立マニフェスト） | 79 | 0 | 0 |
+
+製品の内訳は core 87件、inspect 2件、mcp 121件、pdf 20件、web 13件。第62バッチの release ログから試験名を複数集合として照合し、旧239件すべてを確認した。追加4件の内容は、MCP が要求の受付前に旧経路指定を拒否、従来の字体に含まれる希少な CJK 文字を本文・請求書セルで抽出、書式境界をまたぐ括弧の禁則、3形式の単独保存版の本文・出所を検査。既存の請求書試験にも、同梱字体で表せない文字（🧪）で失敗した場合に、既出力のファイルや発行済み正本が保たれる確認を加えた。デスクトップは GUI 有効・無効で同一6件をそれぞれ実行した。
+
+製品 release の最終全件は 2026-12-06T20:22:16Z から 2026-12-06T20:38:06Z。サービスは 2026-12-06T20:05:20Z から 2026-12-06T20:23:30Z、unittest の計時で 1052.339 秒。Web の localhost HTTP スモークでも3形式すべてで開く・編集・保存・再読が成功した。fmt は製品・デスクトップ・共同編集の3対象で差分0。clippy は製品、デスクトップ両構成、共同編集の全対象で警告0（`--all-targets -- -D warnings`）。原本は `target/batch63/log/`、試験名の差集計と開始・終了時刻は `target/batch63/regression-summary.json`。
+
+検証中に、書式境界での改行が括弧を切り離す例を検出した。太字をまたぐ段落全体から改行候補を求めるように修正し、`あいうえお` の次行が `甲」`、`かきくけこ` の次行が `「乙` になることを PDF の抽出結果で確認した。共同編集の全対象 clippy は、非公開列挙型の 464 B と 688 B のセッションに `large_enum_variant` を指摘した。両方のセッションを `Box` に収め、上記79件を再実行した。
+
+以上は実装者による自己検証。D-013 の独立判定は監督側に引き継ぐ。
+
+### 再測定手順
+
+通常のクローンでは Bash から旧新をビルドする。起点をビルドする Linux ホストには Cairo/PangoCairo、日本語 Noto CJK、Ghostscript（または libgs と Python 3）と旧版用 sRGB ICC が必要。読み戻しには Python 3 と Poppler を使った。
+
+~~~sh
+scratch=$(mktemp -d)
+mkdir -p "$scratch/old" "$scratch/inputs" "$scratch/before" "$scratch/after"
+git archive cd7b7327a7d6336f514f5d2e73e726b436ff352d | tar -x -C "$scratch/old"
+cargo build --release --locked --manifest-path "$scratch/old/Cargo.toml" --target-dir "$scratch/old-build" -p office-pdf -p office-mcp
+cargo build --release --locked --target-dir "$scratch/new-build" -p office-pdf -p office-mcp -p office-inspect
+cp tests/fixtures/{weekly-report.jmd,invoice.jsheet,proposal.jslide} tests/fixtures/{forms/invoice-valid.jsheet,package/image.jmd} "$scratch/inputs/"
+python3 - "$scratch/inputs" <<'PY'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+b = json.loads((d / "invoice.jsheet").read_text())
+b["sheets"], b["named_ranges"] = b["sheets"][:1], []
+(d / "table.jsheet").write_text(json.dumps(b, ensure_ascii=False))
+front = (d / "weekly-report.jmd").read_text().split("\n---\n")[0]
+(d / "cjk.jmd").write_text(front + "\n---\n\n# 東と东\n\n龘・燊・业\n\n龘・燊・业\n{.gothic}\n")
+PY
+for src in "$scratch"/inputs/*; do
+  name=$(basename "$src")
+  "$scratch/old-build/release/office-pdf" "$src" "$scratch/before/$name.pdf"
+  "$scratch/new-build/release/office-pdf" "$src" "$scratch/after/$name.pdf"
+  "$scratch/new-build/release/office-pdf" --archive "$src" "$scratch/after/$name.archive.pdf"
+  for phase in before after; do
+    pdf="$scratch/$phase/$name.pdf"
+    LC_ALL=C pdfinfo -isodates -enc UTF-8 "$pdf" > "$pdf.info"
+    pdftotext -layout -enc UTF-8 "$pdf" "$pdf.txt"
+  done
+done
+python3 - "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+d = Path(sys.argv[1])
+for src in sorted((d / "inputs").iterdir()):
+    old, new = (d / phase / (src.name + ".pdf") for phase in ("before", "after"))
+    def info(pdf):
+        pairs = [line.split(":", 1) for line in Path(str(pdf) + ".info").read_text().splitlines() if ":" in line]
+        return {key: value.strip() for key, value in pairs}
+    def pages(pdf):
+        return Path(str(pdf) + ".txt").read_text().removesuffix("\f").split("\f")
+    a, b = info(old), info(new)
+    left, right = pages(old), pages(new)
+    assert all(a[key] == b[key] for key in ("Pages", "Title", "Subject", "Creator"))
+    assert len(left) == len(right) == int(a["Pages"])
+    assert ["".join(p.split()) for p in left] == ["".join(p.split()) for p in right]
+    print(src.name, a["Pages"], "raw_text_equal", left == right, "Producer", a.get("Producer"), b.get("Producer"))
+PY
+~~~
+
+この手順の原稿作成から抽出値の照合までを別の一時ディレクトリでも実行し、7原稿すべてで測定時の入力 SHA-256 の再現を確認した（`target/batch63/log/worklog-reproduction.log`）。単独保存7本は `verapdf --format text --flavour 2b "$scratch"/after/*.archive.pdf` で PDF/A-2b 適合を再検査できる。
+
+同一確定情報の再生には、旧 MCP の承認応答にある `revision`、`content_hash`、`finalized_id`、`finalized_at` を新 API に渡す。下はこの測定で使った呼び出しの全体。作業用クローンの `crates/office-pdf/examples/replay.rs` に置けば、`cargo run --release --locked -p office-pdf --example replay -- 原稿 版 原稿ハッシュ 確定ID 確定日時 出力.pdf` で起点・新版の双方から同じ Subject を検査できる。単独の PDF/A はこの確定情報を持たない。
+
+~~~rust
+use office_pdf::{ArchiveSource, render_archive};
+use std::{env, fs};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let a: Vec<_> = env::args().skip(1).collect();
+    let doc = office_core::load(&fs::read(&a[0])?)?;
+    let source = ArchiveSource {
+        revision: a[1].parse()?, content_hash: &a[2],
+        finalized_id: a[3].parse()?, finalized_at: &a[4],
+    };
+    let (pdf, _) = render_archive(&doc, &source)?;
+    fs::write(&a[5], pdf)?;
+    Ok(())
+}
+~~~
+
+この作業ツリーでは `. target/batch63/env.sh` で Poppler と Cargo の場所を設定できる。起点の承認応答は `before/stdio-finalized.json`、新規の承認応答は `after/stdio-finalized.json`。以下の測定スクリプトとログは `target/batch63/` 配下に保存した。新規チェックアウトでは上の手順、リポジトリ内の `finalize_stdio.py`・`composite_stdio.py` の実 stdio 試験、次の回帰コマンドを使える。
+
+~~~sh
+. target/batch63/env.sh
+python3 -B "$base_dir/replay.py"
+python3 -B "$base_dir/measure.py"
+python3 -B "$base_dir/raster.py"
+JAVA_HOME="$base_dir/../batch59/jre" "$base_dir/../batch59/verapdf/verapdf" --format xml --flavour 2b "$base_dir"/after/{*.archive.pdf,*.fixed.pdf,*.finalized.pdf,evidence.pdf}
+~~~
+
+~~~sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+RUST_TEST_THREADS=2 cargo test --release --locked --workspace --no-fail-fast
+app=crates/office-desktop/Cargo.toml
+cargo fmt --manifest-path "$app" --all --check
+for flag in '' '--no-default-features'; do
+  cargo test --locked --manifest-path "$app" $flag
+  cargo clippy --locked --manifest-path "$app" --all-targets $flag -- -D warnings
+done
+exp=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --manifest-path "$exp"
+cargo clippy --locked --manifest-path "$exp" --all-targets -- -D warnings
+python3 -B crates/office-web/tests/smoke.py
+# サービスの依存を導入した Python を使う
+(cd services/workflow-langgraph && OFFICE_MCP_BIN="$scratch/new-build/release/office-mcp" OFFICE_INSPECT_BIN="$scratch/new-build/release/office-inspect" python -B -m unittest discover -v -s tests)
+~~~
+
+実測は Rust/Cargo 1.100.0、Cargo はロックファイルを使い、依存取得後は `--offline`。デスクトップは第62バッチで展開済みの GTK/WebKitGTK 4.1 と `target/batch62/env.sh`、サービスは `target/batch18/venv/bin/python` を使った。生成器を外部で止めていた旧テストは、明示指定した ICC の読み込みを FIFO で同期し、描画中の原稿変更と期限切れを引き続き実ワークフローで検査する。

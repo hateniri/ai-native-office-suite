@@ -30,6 +30,20 @@ fn scenario(case: &str) {
     );
 }
 #[test]
+fn retired_pdf_backend_is_rejected_before_serving_the_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_office-mcp"))
+        .arg("--workspace")
+        .arg(root.path())
+        .env("OFFICE_PDF_BACKEND", "legacy")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("legacy PDF 経路は廃止"));
+    assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+#[test]
 fn discover_and_read_three_formats() {
     scenario("discovery");
 }

@@ -1,8 +1,7 @@
 use crate::{
     Result,
-    layout::{Flow, Paper, Row},
-    native::Pdf,
-    text::{Face, Fonts, Rich, Style},
+    flow::{Flow, Paper, Row},
+    typography::{Face, Fonts, Rich, Style},
 };
 use office_core::operations::{Evaluator, Problem};
 use office_core::{
@@ -11,7 +10,11 @@ use office_core::{
 };
 use serde_json::Value;
 
-pub(crate) fn render(pdf: &Pdf, fonts: &Fonts, document: &Document) -> Result<usize> {
+pub(crate) fn render(
+    pdf: &mut krilla::Document,
+    fonts: &Fonts,
+    document: &Document,
+) -> Result<usize> {
     match document {
         Document::Doc(doc) => {
             let mut flow = Flow::new(
@@ -47,7 +50,7 @@ pub(crate) fn render(pdf: &Pdf, fonts: &Fonts, document: &Document) -> Result<us
     }
 }
 
-fn section(flow: &mut Flow<'_>, label: &str, title: &str, size: f64) -> Result<()> {
+fn section(flow: &mut Flow<'_>, label: &str, title: &str, size: f32) -> Result<()> {
     flow.paragraph(&Rich::plain(label), Style::gothic(11.0, false), 0, 0.0, 4.0)?;
     flow.rule(0)?;
     flow.paragraph(&Rich::plain(title), Style::gothic(size, true), 0, 8.0, 12.0)
@@ -171,7 +174,7 @@ fn draw_block(
     let (style, before, after) = match b.kind {
         BlockKind::Heading => {
             let level = b.attrs.get("level").and_then(Value::as_u64).unwrap_or(1);
-            let size: f64 = match level {
+            let size: f32 = match level {
                 0 | 1 => 17.0,
                 2 => 14.0,
                 _ => 12.0,
@@ -275,7 +278,7 @@ fn table_sheet<'a>(
     flow.table(&rows, &right, 0)
 }
 
-fn sheets(pdf: &Pdf, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
+fn sheets(pdf: &mut krilla::Document, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
     if book.sheets.is_empty() {
         return Err("出力するシートがありません。".into());
     }
@@ -321,7 +324,7 @@ fn sheets(pdf: &Pdf, fonts: &Fonts, book: &SheetFile) -> Result<usize> {
     Ok(count)
 }
 
-fn slides(pdf: &Pdf, fonts: &Fonts, deck: &SlidesFile) -> Result<usize> {
+fn slides(pdf: &mut krilla::Document, fonts: &Fonts, deck: &SlidesFile) -> Result<usize> {
     if deck.slides.is_empty() {
         return Err("出力するスライドがありません。".into());
     }

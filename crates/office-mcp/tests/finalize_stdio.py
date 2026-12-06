@@ -2,6 +2,7 @@
 
 import concurrent.futures
 from datetime import datetime, timedelta, timezone
+import errno
 import hashlib
 import os
 import json
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 from forms_stdio import generate_args, TEMPLATE
@@ -301,9 +303,17 @@ def krilla_invoice(h):
     h.vote(A, wf)
     state, path = verify(h, wf)
     assert state["result"]["pages"] == 2 and b"NotoSansJP-Regular" in path.read_bytes()
-    unsupported = start(h)
-    err = h.vote(A, unsupported, error="pdf_generation_failed")
-    assert "請求書専用" in err["error"]["message"] and len(archive_rows(h)) == 1
+    weekly = h.vote(A, start(h))
+    assert weekly["result"]["pages"] == 1 and len(archive_rows(h)) == 2
+    assert digest((h.root / weekly["result"]["path"]).read_bytes()) == weekly["result"]["pdf_hash"]
+    # A document can pass structural validation and still lack a printable glyph.
+    name = "missing-glyph.jmd"
+    source = h.raw.decode().replace("開発チーム週次報告", "字形の検査🧪")
+    (h.folder / name).write_text(source.replace(weekly["document_id"], "01J9Z3K7Q8M2N4P6R8T0V2X4Y9"))
+    wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], "team/" + name))
+    err = h.vote(A, wf, error="pdf_generation_failed")
+    assert "字形" in err["error"]["message"] and len(archive_rows(h)) == 2
+    assert len(list(h.folder.glob("*.pdf"))) == 2
 
 
 def forms(h):
@@ -394,32 +404,14 @@ def slides(h):
 
 
 def during_render(h):
-    # Hold the real converter at its entry point while an external writer changes
-    # the source, or a deadline passes. The server itself has no test-only switch.
-    gate = h.root / "converter"
-    gate.mkdir()
-    wrapper = gate / "gs"
-    real = shutil.which("gs")
-    command = [real] if real else [sys.executable, str(ROOT / "crates/office-pdf/src/ghostscript.py")]
-    wrapper.write_text(
-        "#!"
-        + sys.executable
-        + "\nimport os, sys, time\nfrom pathlib import Path\n"
-        + f"gate = Path({str(gate)!r})\nargs = {command!r} + sys.argv[1:]\n"
-        + "stamp = gate/'entering'\nstamp.write_text(f'{time.monotonic()} {time.time()}')\n"
-        + "stamp.replace(gate/'entered')\n"
-        + "while not (gate/'release').exists(): time.sleep(0.02)\n"
-        + "os.execv(args[0], args)\n"
-    )
-    wrapper.chmod(0o700)
+    # A configured ICC input is read after approval and before the post-render
+    # source/deadline check. A FIFO gives the test a rendezvous at that boundary.
+    profile = h.root / "profile.icc"
+    os.mkfifo(profile)
+    srgb = (ROOT / "crates/office-pdf/assets/sRGB-v4.icc").read_bytes()
     h.session(OWNER)
-    original = os.environ["PATH"]
-    try:
-        os.environ["PATH"] = str(gate) + os.pathsep + original
+    with patch.dict(os.environ, {"OFFICE_PDFA_SRGB_ICC": str(profile)}):
         h.session(A)
-    finally:
-        os.environ["PATH"] = original
-    entered = gate / "entered"
 
     def run(phase, replacement, entry_timeout):
         meta = h.call(OWNER, "file_read_meta", {"path": PATH})
@@ -441,15 +433,21 @@ def during_render(h):
         entry_error = f"{phase}: timed out waiting for converter entry ({entry_timeout:.3f}s)"
         with concurrent.futures.ThreadPoolExecutor(1) as pool:
             result = pool.submit(approve)
+            writer = None
             try:
-                while not entered.exists():
-                    if result.done():
-                        raise AssertionError(f"{phase}: vote finished before converter entry: {result.result()[1]}")
-                    if time.monotonic() >= entry_limit:
-                        stop_clients(h)
-                        raise AssertionError(entry_error)
-                    time.sleep(0.025)
-                entry_monotonic, entry_utc = map(float, entered.read_text().split())
+                while writer is None:
+                    try:
+                        writer = os.open(profile, os.O_WRONLY | os.O_NONBLOCK)
+                    except OSError as error:
+                        if error.errno != errno.ENXIO:
+                            raise
+                        if result.done():
+                            raise AssertionError(f"{phase}: vote finished before profile read: {result.result()}")
+                        if time.monotonic() >= entry_limit:
+                            stop_clients(h)
+                            raise AssertionError(entry_error)
+                        time.sleep(0.025)
+                entry_monotonic, entry_utc = time.monotonic(), time.time()
                 setup_seconds = entry_monotonic - started
                 assert setup_seconds <= entry_timeout, entry_error
                 if deadline is None:
@@ -462,7 +460,9 @@ def during_render(h):
                     released_at = datetime.now(timezone.utc)
                     assert released_at >= deadline
             finally:
-                (gate / "release").touch()
+                if writer is not None:
+                    with os.fdopen(writer, "wb") as stream:
+                        stream.write(srgb)
             try:
                 wf, reply = result.result(timeout=20)
             except concurrent.futures.TimeoutError as exc:
@@ -485,8 +485,6 @@ def during_render(h):
             print(f"deadline: setup {setup_seconds:.3f}s, budget {entry_timeout:.3f}s, "
                   f"entered {entered_at.isoformat()}, deadline {deadline.isoformat()}, "
                   f"released {released_at.isoformat()}, expired once, zero PDFs")
-        for name in ("entered", "release"):
-            (gate / name).unlink()
         return setup_seconds
 
     run("edit", h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode()), 60)
@@ -548,7 +546,7 @@ def converter_retry(h):
     failures = [e for e in h.audits(wf) if e["status"] == "pdf_finalize_failed"]
     assert len(failures) == 1 and failures[0]["confirmed_by"] == A and not archive_rows(h)
     assert failures[0]["code"] == "pdf_generation_failed" and failures[0]["retryable"]
-    shutil.copyfile(configured or "/usr/share/color/icc/ghostscript/srgb.icc", profile)
+    shutil.copyfile(ROOT / "crates/office-pdf/assets/sRGB-v4.icc", profile)
     h.vote(A, wf, idempotency_key="repair")
     st, path = verify(h, wf)
     assert st["error"] is None and h.events(wf).count("decision") == 1

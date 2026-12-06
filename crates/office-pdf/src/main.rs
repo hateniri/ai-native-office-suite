@@ -30,7 +30,7 @@ fn main() -> ExitCode {
     }
     let (Some(input), Some(output), None) = (args.next(), args.next(), args.next()) else {
         eprintln!(
-            "使い方: office-pdf [--backend legacy|krilla] [--archive] <入力.jmd|.jsheet|.jslide> <出力.pdf>"
+            "使い方: office-pdf [--backend krilla] [--archive] <入力.jmd|.jsheet|.jslide> <出力.pdf>"
         );
         return ExitCode::from(2);
     };

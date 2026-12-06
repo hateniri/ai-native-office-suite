@@ -197,13 +197,27 @@ fn unsupported_inputs_and_invalid_assets_fail_without_publishing_an_output() {
     let weekly =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/weekly-report.jmd");
     let err = Command::new(cli)
-        .args(["--backend", "krilla"])
+        .args(["--backend", "legacy"])
         .arg(weekly)
         .arg(&output)
         .output()
         .unwrap();
     assert!(!err.status.success());
-    assert!(String::from_utf8_lossy(&err.stderr).contains("請求書専用"));
+    assert!(String::from_utf8_lossy(&err.stderr).contains("legacy PDF 経路は廃止"));
+    assert_eq!(fs::read(&output).unwrap(), b"previous");
+    let missing_glyph = dir.path().join("missing-glyph.jsheet");
+    let book = std::str::from_utf8(INVOICE)
+        .unwrap()
+        .replace("現場点検", "字形の検査🧪");
+    fs::write(&missing_glyph, book).unwrap();
+    let err = Command::new(cli)
+        .args(["--backend", "krilla"])
+        .arg(missing_glyph)
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(!err.status.success());
+    assert!(String::from_utf8_lossy(&err.stderr).contains("字形"));
     assert_eq!(fs::read(&output).unwrap(), b"previous");
     let doc = office_core::load(INVOICE).unwrap();
     for (assets, reason) in [
@@ -233,11 +247,9 @@ fn unsupported_inputs_and_invalid_assets_fail_without_publishing_an_output() {
     let mut book: Value = serde_json::from_slice(INVOICE).unwrap();
     book["sheets"][0]["columns"][4]["formula"] = json!("= UNKNOWN(1)");
     let doc = office_core::load(&serde_json::to_vec(&book).unwrap()).unwrap();
-    assert!(
-        Backend::Krilla(InvoiceAssets::bundled())
-            .render(&doc, PdfOutput::Standard)
-            .unwrap_err()
-            .to_string()
-            .contains("セル")
-    );
+    let (bytes, pages) = Backend::default()
+        .render(&doc, PdfOutput::Standard)
+        .unwrap();
+    assert!(pages >= 2);
+    assert!(text(&bytes).join("").contains("未評価"));
 }

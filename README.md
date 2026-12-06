@@ -135,7 +135,7 @@ cp examples/plugins/document-stats.json /tmp/office-mcp-demo/.office-plugins/
 
 確定前に文書コアの構造検査を行い、ID 重複や参照切れなどの箇所を返します。PDF 変換の失敗は履歴と状態の `error` に残ります。`pdf_generation_failed` のときは実行環境を修復し、同じ最終承認を再送できます。
 
-確定処理には Ghostscript の PDF/A-2b 出力と sRGB ICC プロファイルを使います。既定のプロファイルは `/usr/share/color/icc/ghostscript/srgb.icc` です。別の場所にインストールした場合はサーバーの環境変数 `OFFICE_PDFA_SRGB_ICC` にファイルパスを設定します。`gs` がなく共有ライブラリだけがある環境では Python 3 を使って同じ Ghostscript を起動します。
+確定処理は krilla で検索可能な PDF/A-2b を生成します。サーバーは実行ファイルに同梱した sRGB v4 を使います。`OFFICE_PDFA_SRGB_ICC` を設定する構成では、同梱プロファイルと同じバイト列のファイルを指定してください。[同梱プロファイルと照合値](crates/office-pdf/assets/README.md)
 
 ## 確定 PDF に L1 簡易サインを依頼する
 
@@ -228,10 +228,9 @@ cargo run --locked -p office-pdf -- "/tmp/office-mcp-demo/<生成結果のpath>"
 
 `office-pdf <入力ファイル> <出力.pdf>` は文書を読み取り、検索・コピーできる日本語テキストを持つ配布・印刷用の PDF を作ります。単体テキストと、同じ拡張子の ZIP パッケージを開けます。成功すると出力先とページ数を表示します。入力の拡張子と形式を照合し、指定した PDF は全ページの生成が完了した時点で置き換えます。
 
-Debian 12・Ubuntu 24.04 以降の例です。既定の `legacy` 経路には Pango 1.50 以降・PangoCairo・Cairo 1.16 以降と、日本語の Noto ゴシック・明朝が必要です。テストでは Python 3 と Ghostscript で生成物を別途読み戻します。
+3形式とも既定の krilla 経路で出力します。日本語の字体と色プロファイルは実行ファイルに含まれます。回帰試験で生成物を読み戻す場合は Python 3 と Poppler の `pdftotext`（Debian・Ubuntu の `poppler-utils`）を用意します。
 
 ```sh
-sudo apt-get install libcairo2 libpangocairo-1.0-0 fonts-noto-cjk python3 ghostscript
 cargo run --locked -p office-pdf -- tests/fixtures/weekly-report.jmd weekly-report.pdf
 cargo run --locked -p office-pdf -- tests/fixtures/invoice.jsheet invoice.pdf
 cargo run --locked -p office-pdf -- tests/fixtures/proposal.jslide proposal.pdf
@@ -241,19 +240,32 @@ cargo run --locked -p office-pdf -- tests/fixtures/proposal.jslide proposal.pdf
 - **表**はシートごとに新しいページから始まります。明細は列と行、帳票は定義済みセルの A1 形式の位置と内容を表にします。計算列は列見出しに式を掲げ、各行と帳票セルに計算結果を表示します。未知関数は「未評価」と式を、評価に失敗したセルは理由を表示します。
 - **スライド**は原稿の縦横比で1枚につき1ページです。タイトル・本文・表を配布対象とし、発表者ノートは省きます。`hidden: true` のスライドも原稿順に含み、「非表示」と表示します。
 
-PDF の文書情報で元のタイトルと形式（件名）を確認できます。`gothic` と `mincho` はシステムの Noto 日本語フォントに解決し、使用した文字のフォントを PDF に埋め込みます。
+通常版の文書情報には原稿のタイトル、形式（件名）、作成ツール `office-pdf` が入ります。`gothic` と `mincho` は同梱の Noto Sans と Noto Serif の日本語字体 に対応し、使用した字形を埋め込みます。明細と帳票が A4 縦各1ページに収まる請求書には、既存の2ページの請求書レイアウトを使います。[同梱資産と許諾](crates/office-pdf/assets/README.md)
 
-### 請求書の krilla 出力
+### 保存用 PDF/A と承認後の確定
 
-`--backend krilla` は、明細表と請求書レイアウトが各1枚の JSHEET を A4 縦2ページで出力します。通常用はタイトルと形式を公開し、`--archive` は原稿 ID・正規化原稿の SHA-256・原稿の日時を持つ PDF/A-2b を生成します。字体と sRGB プロファイルは実行ファイルに同梱します。用紙、セルの構造、字体、幅や行数が対応範囲を超える場合は理由を返します。[同梱資産と許諾](crates/office-pdf/assets/README.md)
+`--archive` は3形式とも、原稿 ID・正規化原稿の SHA-256・原稿の日時を持つ PDF/A-2b を作ります。人間の承認を経た MCP の確定版には、承認済みの版・ハッシュと確定 ID・日時も記録します。業務検査を通る請求書の例は [invoice-valid.jsheet](tests/fixtures/forms/invoice-valid.jsheet) を参照してください。
 
 ```sh
-cargo run --locked -p office-pdf -- --backend krilla tests/fixtures/invoice.jsheet invoice.pdf
-cargo run --locked -p office-pdf -- --backend krilla --archive tests/fixtures/invoice.jsheet invoice-archive.pdf
-OFFICE_PDF_BACKEND=krilla cargo run --locked -p office-mcp -- --workspace /tmp/office-mcp-demo
+cargo run --locked -p office-pdf -- --archive tests/fixtures/weekly-report.jmd report-archive.pdf
+cargo run --locked -p office-pdf -- --archive tests/fixtures/invoice.jsheet invoice-archive.pdf
 ```
 
-stdio の確定では従来の原稿検査と人間の承認を経て、保存版に承認済みの版・ハッシュと確定 ID・日時を埋め込みます。業務検査を通る請求書の例は [invoice-valid.jsheet](tests/fixtures/forms/invoice-valid.jsheet) です。既定ビルドでは `legacy` が有効です。週報・スライドや L1 署名証跡レポートを生成するワークスペースには `legacy` を使います。Linux で同梱資産のみの請求書用実行ファイルを作るには `cargo build --release --locked --no-default-features -p office-pdf -p office-mcp` を使います。この構成の PDF 出力は請求書専用です。
+経路を明示する場合は CLI の `--backend krilla`、MCP の `OFFICE_PDF_BACKEND=krilla` を指定します。以前の設定にある `legacy` はエラーになるため、指定を外すか `krilla` に変更してください。
+
+## デスクトップで文書・表・スライドを編集する
+
+`crates/office-desktop` は Tauri 2 のデスクトップアプリです。ブラウザー版と同じ編集画面と保存処理を使い、OS のファイル選択で原稿を開きます。GUI のプラットフォーム依存と Cargo の機能統合を CLI・サーバーから切り離すため、ルートのワークスペースから除外し、専用のロックファイルを使っています。デスクトップをビルド・試験するにはマニフェストを明示します。[第62バッチのビルド手順と前提パッケージ](WORKLOG.md#再現手順)
+
+```sh
+# Ubuntu の GUI ビルドに必要なパッケージ
+sudo apt-get install build-essential pkg-config libdbus-1-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+app=crates/office-desktop/Cargo.toml
+cargo build --locked --manifest-path "$app"
+cargo test --locked --manifest-path "$app"
+# GUI ライブラリのない環境でコマンド層を試験する
+cargo test --locked --manifest-path "$app" --no-default-features
+```
 
 ## ブラウザーで文書・表・スライドを編集する
 

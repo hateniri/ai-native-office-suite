@@ -1,21 +1,27 @@
 use crate::{
     Result,
-    native::Pdf,
-    text::{Fonts, Rich, Shaped, Style},
+    typography::{Fonts, Rich, Shaped, Style},
+};
+use krilla::{
+    color::rgb,
+    geom::{PathBuilder, Rect, Transform},
+    page::PageSettings,
+    paint::Fill,
+    surface::Surface,
 };
 use office_core::Page;
 use std::rc::Rc;
 
-const MM: f64 = 72.0 / 25.4;
-const INK: [f64; 3] = [0.12, 0.16, 0.17];
-const TINT: [f64; 3] = [0.90, 0.94, 0.92];
-const RULE: [f64; 3] = [0.63, 0.70, 0.67];
+const MM: f32 = 72.0 / 25.4;
+const INK: [u8; 3] = [31, 41, 43];
+const TINT: [u8; 3] = [230, 240, 235];
+const RULE: [u8; 3] = [161, 179, 171];
 
 #[derive(Clone, Copy)]
 pub(crate) struct Paper {
-    width: f64,
-    height: f64,
-    margin: f64,
+    width: f32,
+    height: f32,
+    margin: f32,
 }
 impl Paper {
     pub fn from_page(page: Option<&Page>) -> Result<Self> {
@@ -53,7 +59,7 @@ impl Paper {
         let p = Self {
             width: w * MM,
             height: h * MM,
-            margin: margin_mm * MM,
+            margin: margin_mm as f32 * MM,
         };
         if p.inner_width() < 60.0 || p.inner_height() < 60.0 {
             return Err("余白を除いた用紙の描画領域が狭すぎます。".into());
@@ -64,8 +70,8 @@ impl Paper {
         if width == 0 || height == 0 {
             return Err("スライドの寸法が不正です。".into());
         }
-        let unit = 297.0 * MM / f64::from(width.max(height));
-        let (w, h) = (f64::from(width) * unit, f64::from(height) * unit);
+        let unit = 297.0 * MM / width.max(height) as f32;
+        let (w, h) = (width as f32 * unit, height as f32 * unit);
         let margin = 0.075 * w.min(h);
         let paper = Self {
             width: w,
@@ -77,27 +83,42 @@ impl Paper {
         }
         Ok(paper)
     }
-    fn inner_width(self) -> f64 {
+    fn inner_width(self) -> f32 {
         self.width - 2.0 * self.margin
     }
-    fn inner_height(self) -> f64 {
+    fn inner_height(self) -> f32 {
         self.height - 2.0 * self.margin
     }
+}
+
+pub(crate) fn rectangle(surface: &mut Surface<'_>, x: f32, y: f32, w: f32, h: f32) {
+    if let Some(rect) = Rect::from_xywh(x, y, w, h) {
+        let mut path = PathBuilder::new();
+        path.push_rect(rect);
+        surface.draw_path(&path.finish().unwrap());
+    }
+}
+
+fn fill(surface: &mut Surface<'_>, [r, g, b]: [u8; 3]) {
+    surface.set_fill(Some(Fill {
+        paint: rgb::Color::new(r, g, b).into(),
+        ..Default::default()
+    }));
 }
 
 enum Op {
     Line {
         text: Rc<Shaped>,
         i: usize,
-        x: f64,
-        y: f64,
+        x: f32,
+        y: f32,
     },
     Rect {
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-        color: [f64; 3],
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: [u8; 3],
     },
 }
 
@@ -107,27 +128,32 @@ pub(crate) struct Row {
 }
 struct ShapedRow {
     cells: Vec<Rc<Shaped>>,
-    heights: Vec<f64>,
+    heights: Vec<f32>,
     header: bool,
 }
-const PAD: f64 = 4.0;
+const PAD: f32 = 4.0;
 impl ShapedRow {
-    fn height(&self) -> f64 {
-        2.0 * PAD + self.heights.iter().sum::<f64>()
+    fn height(&self) -> f32 {
+        2.0 * PAD + self.heights.iter().sum::<f32>()
     }
 }
 
 pub(crate) struct Flow<'a> {
-    pdf: &'a Pdf,
-    fonts: &'a Fonts,
+    pdf: &'a mut krilla::Document,
+    fonts: &'a Fonts<'a>,
     paper: Paper,
     slide: bool,
     ops: Vec<Op>,
-    y: f64,
+    y: f32,
     pages: usize,
 }
 impl<'a> Flow<'a> {
-    pub fn new(pdf: &'a Pdf, fonts: &'a Fonts, paper: Paper, slide: bool) -> Self {
+    pub fn new(
+        pdf: &'a mut krilla::Document,
+        fonts: &'a Fonts<'a>,
+        paper: Paper,
+        slide: bool,
+    ) -> Self {
         Self {
             pdf,
             fonts,
@@ -145,26 +171,33 @@ impl<'a> Flow<'a> {
             1.0
         };
         let left = self.paper.margin + (1.0 - scale) * self.paper.inner_width() / 2.0;
-        self.pdf.page(
-            self.paper.width,
-            self.paper.height,
+        let settings = PageSettings::from_wh(self.paper.width, self.paper.height)
+            .ok_or("用紙の寸法が不正です。")?;
+        let mut page = self.pdf.start_page_with(settings);
+        let mut surface = page.surface();
+        surface.push_transform(&Transform::from_row(
+            scale,
+            0.,
+            0.,
+            scale,
             left,
             self.paper.margin,
-            scale,
-        );
+        ));
         for op in self.ops.drain(..) {
             match op {
                 Op::Line { text, i, x, y } => {
-                    self.pdf.color(INK);
-                    text.draw(self.pdf, i, x, y);
+                    fill(&mut surface, INK);
+                    text.draw(&mut surface, i, x, y);
                 }
                 Op::Rect { x, y, w, h, color } => {
-                    self.pdf.color(color);
-                    self.pdf.rect(x, y, w, h);
+                    fill(&mut surface, color);
+                    rectangle(&mut surface, x, y, w, h);
                 }
             }
         }
-        self.pdf.end_page()?;
+        surface.pop();
+        surface.finish();
+        page.finish();
         self.y = 0.0;
         self.pages += 1;
         Ok(())
@@ -175,28 +208,28 @@ impl<'a> Flow<'a> {
         }
         Ok(self.pages)
     }
-    fn available(&self) -> f64 {
+    fn available(&self) -> f32 {
         if self.slide {
-            f64::INFINITY
+            f32::INFINITY
         } else {
             self.paper.inner_height() - self.y
         }
     }
-    fn indent(&self, depth: usize) -> f64 {
-        (depth as f64 * 13.0).min(self.paper.inner_width() / 3.0)
+    fn indent(&self, depth: usize) -> f32 {
+        (depth as f32 * 13.0).min(self.paper.inner_width() / 3.0)
     }
     pub fn paragraph(
         &mut self,
         text: &Rich,
         style: Style,
         depth: usize,
-        before: f64,
-        after: f64,
+        before: f32,
+        after: f32,
     ) -> Result<()> {
         let x = self.indent(depth);
         let shaped = self
             .fonts
-            .shape(self.pdf, text, style, self.paper.inner_width() - x)?;
+            .shape(text, style, self.paper.inner_width() - x)?;
         for i in 0..shaped.count() {
             let gap = if i == 0 && !self.ops.is_empty() {
                 before
@@ -239,14 +272,13 @@ impl<'a> Flow<'a> {
         Ok(())
     }
 
-    fn shape_row(&self, row: &Row, columns: &[usize], width: f64) -> Result<ShapedRow> {
+    fn shape_row(&self, row: &Row, columns: &[usize], width: f32) -> Result<ShapedRow> {
         let blank = Rich::default();
         let size = if self.slide { 14.0 } else { 9.5 };
         let mut cells = Vec::new();
-        let mut heights: Vec<f64> = vec![];
+        let mut heights: Vec<f32> = vec![];
         for &index in columns {
             let cell = self.fonts.shape(
-                self.pdf,
                 row.cells.get(index).unwrap_or(&blank),
                 Style::gothic(size, row.header),
                 width - 2.0 * PAD,
@@ -267,12 +299,12 @@ impl<'a> Flow<'a> {
         &mut self,
         row: &ShapedRow,
         lines: std::ops::Range<usize>,
-        x: f64,
-        col_width: f64,
+        x: f32,
+        col_width: f32,
         right: &[bool],
     ) {
-        let h = 2.0 * PAD + row.heights[lines.clone()].iter().sum::<f64>();
-        let w = col_width * row.cells.len() as f64;
+        let h = 2.0 * PAD + row.heights[lines.clone()].iter().sum::<f32>();
+        let w = col_width * row.cells.len() as f32;
         if row.header {
             self.ops.push(Op::Rect {
                 x,
@@ -290,7 +322,7 @@ impl<'a> Flow<'a> {
             color: RULE,
         });
         for (j, cell) in row.cells.iter().enumerate() {
-            let left = x + j as f64 * col_width;
+            let left = x + j as f32 * col_width;
             self.ops.push(Op::Rect {
                 x: left,
                 y: self.y,
@@ -330,8 +362,8 @@ impl<'a> Flow<'a> {
             color: RULE,
         });
     }
-    fn band(&mut self, rows: &[Row], columns: &[usize], align: &[bool], indent: f64) -> Result<()> {
-        let width = (self.paper.inner_width() - indent) / columns.len() as f64;
+    fn band(&mut self, rows: &[Row], columns: &[usize], align: &[bool], indent: f32) -> Result<()> {
+        let width = (self.paper.inner_width() - indent) / columns.len() as f32;
         let right: Vec<_> = columns
             .iter()
             .map(|&i| align.get(i).copied().unwrap_or(false))

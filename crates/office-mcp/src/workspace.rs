@@ -6,7 +6,8 @@ use std::{
 
 pub struct Workspace {
     pub root: PathBuf,
-    pdf_backend: office_pdf::Backend,
+    pdf_assets: office_pdf::PdfAssets,
+    pdf_profile: Option<PathBuf>,
 }
 impl Workspace {
     pub fn new(path: &Path) -> std::io::Result<Self> {
@@ -16,7 +17,7 @@ impl Workspace {
                 "ワークスペースのディレクトリを指定してください。",
             ));
         }
-        let pdf_backend = match std::env::var_os("OFFICE_PDF_BACKEND") {
+        let office_pdf::Backend::Krilla(pdf_assets) = match std::env::var_os("OFFICE_PDF_BACKEND") {
             None => office_pdf::Backend::default(),
             Some(name) => name
                 .to_str()
@@ -24,7 +25,12 @@ impl Workspace {
                 .parse()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
         };
-        Ok(Self { root, pdf_backend })
+        let pdf_profile = std::env::var_os("OFFICE_PDFA_SRGB_ICC").map(PathBuf::from);
+        Ok(Self {
+            root,
+            pdf_assets,
+            pdf_profile,
+        })
     }
 
     pub fn render_archive(
@@ -32,8 +38,14 @@ impl Workspace {
         doc: &Document,
         source: &office_pdf::ArchiveSource<'_>,
     ) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
-        self.pdf_backend
-            .render(doc, office_pdf::PdfOutput::Finalized(source))
+        let mut assets = self.pdf_assets.clone();
+        if let Some(path) = &self.pdf_profile {
+            // Read at the action boundary so a repaired configuration can be retried.
+            assets.srgb_profile = fs::read(path)
+                .map_err(|e| format!("sRGB ICC プロファイル {}: {e}", path.display()))?
+                .into();
+        }
+        office_pdf::Backend::Krilla(assets).render(doc, office_pdf::PdfOutput::Finalized(source))
     }
     pub fn path(&self, name: &str) -> Result<PathBuf, Problem> {
         let mut result = self.root.clone();

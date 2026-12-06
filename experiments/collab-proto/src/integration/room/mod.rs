@@ -143,8 +143,8 @@ struct Context {
 }
 
 enum Document {
-    Jmd(JmdSession),
-    Sheet(SheetTrial),
+    Jmd(Box<JmdSession>),
+    Sheet(Box<SheetTrial>),
 }
 
 impl Document {
@@ -211,8 +211,8 @@ impl Peer {
             .assignment(slot)
             .ok_or_else(|| invalid("unknown slot"))?;
         let doc = match room.format {
-            Format::Jmd => Document::Jmd(JmdSession::join(slot, native)?),
-            Format::Sheet => Document::Sheet(SheetTrial::join(slot, native)?),
+            Format::Jmd => Document::Jmd(Box::new(JmdSession::join(slot, native)?)),
+            Format::Sheet => Document::Sheet(Box::new(SheetTrial::join(slot, native)?)),
         };
         Ok(Self {
             room: room.clone(),
