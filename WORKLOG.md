@@ -4411,3 +4411,11 @@ Xvfb 上の実 WebView で `tauri://localhost/` を確認した。「開く」�
 今回のソースでビルドした release の office-mcp・office-inspect を `OFFICE_MCP_BIN`・`OFFICE_INSPECT_BIN` に指定したサービスの再実行も、同じ39件が全件成功（1,965.614秒）。原本は `target/batch62/service.log`。
 
 製品ワークスペースの全件を `CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=2 CARGO_TARGET_DIR="$PWD/target/batch62/product-release" cargo test --release --locked --offline --workspace` で検証した。239件成功、失敗・無視0件。内訳は office-core 87件、office-inspect 2件、office-mcp 120件（実 stdio の117件を含む）、office-pdf 17件、office-web 13件。第61バッチの製品239件、監査23件、サービス39件、共同編集実験79件を維持し、別クレートのデスクトップ試験6件が加わった。製品全件の出力は `target/batch62/product-release.log`、試験件数・実行ファイル・画面と HTTP のハッシュの照合結果は `target/batch62/regression-summary.json` に保存した。
+
+### 第62バッチの GitHub 反映
+
+指示書に続く実装コミット `4137d6e088def03656b4a904d1b9c43e0218ca83` を main に push した。2026-12-06T18:25:29Z に `git ls-remote origin refs/heads/main`、`origin/main`、本バッチのローカル HEAD がこの完全ハッシュで一致した。追跡ファイルの差分は0件、未追跡は着手時の相談メモ3件だった。照合原本は `target/batch62/implementation-push.json`。[実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/4137d6e088def03656b4a904d1b9c43e0218ca83)
+
+GitHub の main を別のディレクトリに新規クローンし、2026-12-06T18:25:35Z に指示書からの変更19ファイルの全バイトが検証時の作業ツリーと一致することを確認した。新規クローンに作業ツリー差分はなく、配信元の UI 資産と1ウィンドウの設定も取得できた。ファイル別の SHA-256 は `target/batch62/published-check.json` に記録した。
+
+この反映記録は WORKLOG だけのコミットとして main に push する。そのコミットの完全ハッシュ、三者一致、作業ツリーの状態と照合時刻（UTC）は Git 管理外の `target/batch62/push-verification.json` と完了報告に残す。D-013 の独立判定は監督側へ引き継ぐ。
