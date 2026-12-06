@@ -4377,3 +4377,67 @@ CI の Web スモーク試験でも3形式を localhost で編集・再保存し
 ### CONV-3 独立チェック判定（監督側の記録）
 
 Claude Code による独立チェックの判定は OK。検証の実測: テスト再実行で239件成功・失敗0（初回の office-mcp 期限テスト1件は負荷性で差分と無関係と切り分け済み）。期待値ファイル自体を元の XLSX と突き合わせて正しさを確認したうえで、項目の種類・番地・確度・税率区分が38/38一致し、余分な候補0。明細の列役割は5表27列すべて一致。電帳法の3項目は帳票ごとに確認され、発注書の取引先が missing_candidate であることも元ファイルで裏取りされた。空様式の残留は、セル単位・記入値の断片41種の全文検索・キャッシュ値の検索の3方法で0件。小樽市の主要項目9/9、決定性は全15入力でバイト一致し、schema のハッシュも全組一致した。
+
+## 2026-12-06 CONV-4　導入担当者向けの変換レポート
+
+専用 worktree の `converter/conv-1` で、指示書を記録した `cfdb15c` から実装した。`xlsx2report INPUT [OUTPUT_DIRECTORY]` は単一ファイルまたは入力フォルダを再帰的に処理する。`.xlsx` は大文字・小文字ともに受け付け、他形式の入力と変換エラーをファイル単位で記録する。入力内に作った本 CLI の出力は次回の走査から除く。出力先は新規または空のフォルダで、省略すると入力の隣に `入力名.report/` ができる。
+
+変換・検算・項目抽出は CONV-1〜3 の実装を使用した。元 XLSX の読み取りとハッシュ計算を共有し、記入値を保持した `workbook.jsheet`、`schema.json`、セルごとの `checks.json` を出す。中間成果物は入力の相対パス順に `files/0001/` などへ置き、元のファイル名が同じ場合も個別に参照できる。全体を同じファイルシステム上で準備してから公開する。終了コード0はレポート一式の生成成功を示し、個別ファイルの成否は `report.json` の `files[].status` で確認できる。実装は `crates/office-convert/src/report.rs` および同階層の `report/` にある。
+
+### 3区分と手直し候補の数え方
+
+| 区分 | 判定条件 |
+| --- | --- |
+| そのまま使える（`ready`） | 変換成功かつ手直し候補0件。 |
+| 手直しすれば使える（`needs_repair`） | 変換成功かつ手直し候補が1件以上。未評価・不一致・評価済み未照合の数式、`error`、`print_setting_extension` 以外の `warning`、検索項目の `missing_candidate`、帳票種別 `unknown` を候補にする。 |
+| 変換できない（`unconvertible`） | 非対応形式、読み取りエラー、または変換処理の失敗。失敗理由と error の位置を記録し、検算値は付けずに次の入力を処理する。 |
+
+数式は1セル1件。依存先の未評価による「要確認」は未評価の内数として、シート・番地・理由を表示する。警告は1件ずつ、対応外の罫線は1辺ずつ、検索候補の欠落は1項目ずつ数える。帳票種別不明は1シート1件。印刷設定を拡張領域に保持した `print_setting_extension` は警告一覧に記録する。検索項目の「対象外」は手直し0件。判定条件は HTML と JSON の `criteria` に、個別の根拠は `checks`、`diagnostics`、`sheets`、`repair_counts`、`repair_candidates` に残る。
+
+### 15入力の判定
+
+`original/` は fixtures 直下の自作6種、`cached/` は同じ6種の再計算済み版、`public/` は小樽市の公開様式。表中の「評価済み未照合」は、計算できた式に元のキャッシュ値がなく、結果を比較できなかったセルを表す。
+
+| 入力 | 区分 | 手直し候補 | 根拠 |
+| --- | --- | ---: | --- |
+| `original/sample_daily_report.xlsx` | 手直しすれば使える | 1 | 作業日報 B9 の COUNTA が未評価。 |
+| `original/sample_estimate.xlsx` | 手直しすれば使える | 6 | 見積書 E7:E9 は評価済み未照合。E10:E12 が未評価で、税額 E11 と合計 E12 が要確認。 |
+| `original/sample_grid_form.xlsx` | 手直しすれば使える | 1 | 交付申請書 G10 の加算は評価済み未照合。 |
+| `original/sample_inspection.xlsx` | 手直しすれば使える | 2 | 点検表 B10・B11 の COUNTIF が未評価。 |
+| `original/sample_invoice.xlsx` | 手直しすれば使える | 8 | 請求書 F9:F12 は評価済み未照合。F13:F16 が未評価で、合計 F16 が要確認。 |
+| `original/sample_purchase_order.xlsx` | 手直しすれば使える | 5 | 発注書 F6:F8 は評価済み未照合、F9 の SUM は未評価。検索項目の取引先は候補なし。 |
+| `cached/sample_daily_report.xlsx` | 手直しすれば使える | 1 | 作業日報 B9 の COUNTA が未評価。 |
+| `cached/sample_estimate.xlsx` | 手直しすれば使える | 3 | 見積書 E7:E9 は3件一致。E10:E12 が未評価で、E11・E12 が要確認。 |
+| `cached/sample_grid_form.xlsx` | そのまま使える | 0 | 交付申請書 G10 が一致。警告は印刷設定の拡張保持3件で、検索3項目は対象外。 |
+| `cached/sample_inspection.xlsx` | 手直しすれば使える | 2 | 点検表 B10・B11 の COUNTIF が未評価。 |
+| `cached/sample_invoice.xlsx` | 手直しすれば使える | 4 | 請求書 F9:F12 は4件一致。F13:F16 が未評価で、F16 が要確認。 |
+| `cached/sample_purchase_order.xlsx` | 手直しすれば使える | 2 | 発注書 F6:F8 は3件一致。F9 が未評価で、取引先は候補なし。 |
+| `public/otaru_invoice_construction_invoice.xlsx` | 手直しすれば使える | 157 | 工事請求書は対応外の罫線156辺、未対応のプリンター設定部品1件。 |
+| `public/otaru_invoice_goods_invoice.xlsx` | 手直しすれば使える | 833 | 物品請求書は対応外の罫線832辺、同部品1件。 |
+| `public/otaru_invoice_services_invoice.xlsx` | 手直しすれば使える | 777 | 委託請求書は対応外の罫線776辺、同部品1件。 |
+
+成功15件・失敗0件。そのまま使える1件、手直しすれば使える14件、変換できない0件。数式44セルのうち評価済み22・未評価22（うち要確認6）。比較は一致11・不一致0・未照合33。手直し候補1,802件の内訳は未評価22セル、評価済み未照合11セル、対応外の罫線1,764辺、`xl/printerSettings/printerSettings1.bin` の `unknown_part` 3件、取引先候補の欠落2件だった。
+
+### 受入照合と生成物
+
+- **中間成果物との一致**　保存した .jsheet の15,704セル・455結合・44数式・幅指定17,278列、schema の106候補および検索45項目（対応あり25・候補なし2・対象外18）、検算結果のセル別判定・理由と警告1,812件を照合した。15組45ファイルは、前段の `target/conv2/` と `target/conv3/templates/` の対応物にもバイト一致した。
+- **失敗時の継続**　空の .xlsx、非対応の .xls、OLE2 暗号化ブック、非対応 XML エンコーディングを先に置き、後続にキャッシュが1円異なる帳票と正常帳票を置いた。6件すべてを記録し、成功2・失敗4。誤差は G10 の不一致1件、正常帳票は一致1件。元の `unsupported_encoding` はパート位置つきの error として表示した。
+- **判定根拠の再現**　`crates/office-convert/tests/report.py` が保存済みの検算・警告・schema から、各ファイルの手直し候補のコード・位置・件数と区分を再計算した。15件とも一致した。複数シートに同じ G10 がある追加試験でも、一致と不一致を別々に集計し、手直し先のシート名を確認した。
+- **決定性**　同じ15入力を別プロセスで2回生成し、JSON・HTML・全中間成果物の47ファイルでバイト差0。SHA-256 は `report.json` が `efbb8589bda2b9638005cd6c699350d3f86cd5ee5d3c5a44c3d286410671e512`、`report.html` が `79e317f9763b6245931b7dd53bfa32d9cf6815ab8661296ff0e66a56a5abb024`。入力フォルダの内側に生成済みレポートがある場合も混在試験の JSON・HTML が再現した。
+
+生成物はこの worktree の `target/conv4/report/report.html`、`target/conv4/report/report.json`、`target/conv4/report/files/` にある。再生成分は `target/conv4/repeat/`、異常系は `target/conv4/mixed-report/`、集計・ハッシュ・前段との照合結果は `target/conv4/verification.json`。前段と同じく生成物は Git 管理外の `target/` に置いた。別の checkout では次の2コマンドで15入力を用意し、レポート2組を再生成して照合できる。
+
+```sh
+cargo build --locked -p office-convert --bin xlsx2report
+python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report fixtures target/conv4-replay
+```
+
+検索3項目以外の抽出漏れを網羅的に判定するには、各様式の期待項目表が必要になる。元キャッシュがない式の一致可否と、対応外罫線の描画差も現行の出力からは確定できない。HTML は数値と一覧を表示し、検索項目については対応づけの状態を示す。
+
+### ワークスペース回帰と作業範囲
+
+- **回帰**　`cargo build --locked --offline --workspace` が成功。`RUST_TEST_THREADS=2 cargo test --locked --offline --workspace` は既存239件と新規2件、計241件が成功し、失敗・無視・除外は0件。最終版の `office-convert` 単独でも21件全件成功し、CLI で生成した全47ファイルが保存版と一致した。`cargo fmt --all --check` は出力0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0件。新規依存は0件。
+- **ブラウザ**　外部の名前解決を無効にした一時プロファイルの Chrome で、ローカルの単一 HTML を開いて15入力と手直し候補1,802件の表示を確認した。HTML 解析でも外部参照0件、ページ内リンクの未解決0件。CI の Web スモークは localhost 上で3形式すべてを編集・再保存し、再保存バイトが一致した。
+- **作業範囲**　実装・入力の準備・生成・検証は `ai-native-office-suite-converter` の `converter/conv-1` 内で行った。追跡する変更は `office-convert` のレポート実装・受入試験とこの記録。既存 fixtures の差分0件。`target/conv4/` にビルド・試験のログを保存した。
+
+以上は CONV-4 の受入基準6項目についての実装者側の照合結果。push 後のローカル HEAD・リモート・作業ツリーの照合結果は `target/conv4/push-verification.json` に保存する。
