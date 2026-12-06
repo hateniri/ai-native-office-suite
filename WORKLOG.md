@@ -4730,3 +4730,11 @@ export OFFICE_MCP_BIN="$binary" OFFICE_INSPECT_BIN="$CARGO_TARGET_DIR/release/of
 ~~~
 
 この作業ツリーでは製品は `. target/batch64/env.sh` で Cargo・Poppler の場所を設定できる。デスクトップは別シェルでさらに `. target/batch62/env.sh` を読み、GTK/WebKitGTK 4.1 を使った。デスクトップと共同編集の `CARGO_TARGET_DIR` はそれぞれ `target/batch64/desktop-target` と `target/batch64/collab-target` の絶対パスに設定した。
+
+### 第64バッチの GitHub 反映
+
+実装コミット `ff3ab796ceecdd0586fd463c405f6aa60160abbe`（親 `f31573743fee1d7c185497a2e5dc47953e77ae3b`）を main に push した。2026-12-06T23:14:52Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が一致した。追跡差分0、未追跡は既存の相談メモ3件。照合原本は `target/batch64/implementation-push.json`。
+
+GitHub の main を新規クローンし、2026-12-06T23:15:12Z に同じ実装コミットとクリーンな作業ツリーを確認した。実装で変更した10ファイルは作業クローンと全バイト一致し、ファイルごとの SHA-256 を `target/batch64/published-check.json` に保存した。第64バッチ起点からの `docs/DECISIONS.md` の差分は0。
+
+この反映記録コミット自体の完全ハッシュ・三者一致・作業ツリー状態・照合時刻 UTC は、push 後の `target/batch64/push-verification.json` と完了報告に記す。第64バッチの D-013 独立判定は監督側の手配を待つ。
