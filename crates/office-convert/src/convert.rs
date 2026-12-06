@@ -27,12 +27,17 @@ pub struct Report {
     pub warnings: Vec<ir::Warning>,
 }
 
-pub fn convert_xlsx(mut input: impl Read + Seek) -> Result<Conversion> {
+pub(crate) fn read_with_digest(mut input: impl Read + Seek) -> Result<(ir::Workbook, [u8; 32])> {
     input.rewind()?;
     let mut hash = Sha256::new();
     io::copy(&mut input, &mut hash)?;
     input.rewind()?;
-    to_jsheet(&read_xlsx(input)?, hash.finalize().into())
+    Ok((read_xlsx(input)?, hash.finalize().into()))
+}
+
+pub fn convert_xlsx(input: impl Read + Seek) -> Result<Conversion> {
+    let (book, digest) = read_with_digest(input)?;
+    to_jsheet(&book, digest)
 }
 
 /// The digest is of the original XLSX bytes, not its filename or decoded IR.

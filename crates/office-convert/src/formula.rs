@@ -191,6 +191,55 @@ pub(crate) fn future_functions(formula: &str) -> Vec<String> {
     functions
 }
 
+/// Template calculations must use local references. Retain the arithmetic,
+/// tax parameters and status criteria used in forms. Arbitrary literals,
+/// defined names and sheet-qualified expressions can contain instance data.
+pub(crate) fn reusable(formula: &str) -> bool {
+    let mut has_reference = false;
+    let mut safe = true;
+    tokens(formula, |word, kind| {
+        safe &= match kind {
+            Token::Function => matches!(
+                word.to_ascii_uppercase().as_str(),
+                "SUM"
+                    | "SUMIF"
+                    | "COUNT"
+                    | "COUNTA"
+                    | "COUNTIF"
+                    | "ROUND"
+                    | "ROUNDUP"
+                    | "ROUNDDOWN"
+            ),
+            Token::ReferenceCandidate { .. } if Address::parse(word).is_ok() => {
+                has_reference = true;
+                true
+            }
+            _ => {
+                word.trim().is_empty()
+                    || matches!(
+                        word,
+                        "=" | "+"
+                            | "-"
+                            | "*"
+                            | "/"
+                            | "("
+                            | ")"
+                            | ":"
+                            | ","
+                            | "0"
+                            | "0.1"
+                            | "0.08"
+                            | "\"10%\""
+                            | "\"8%\""
+                            | "\"OK\""
+                            | "\"NG\""
+                    )
+            }
+        }
+    });
+    safe && has_reference
+}
+
 /// Reference rectangles used for diagnostics when the engine rejects a layout
 /// range before visiting its cells. Never expand a whole-column/row reference.
 pub(crate) fn references(formula: &str, mut visit: impl FnMut(Option<&str>, Address, Address)) {

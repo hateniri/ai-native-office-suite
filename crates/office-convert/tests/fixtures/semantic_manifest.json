@@ -1,0 +1,63 @@
+{
+  "invoice": {
+    "fields": {
+      "title": ["A1:F1"], "issue_date": ["B2"], "document_number": ["F2"],
+      "counterparty_name": ["A3:C3"], "issuer_name": ["D5:F5"], "issuer_registration": ["D6:F6"],
+      "line_items": ["A8:F12"], "subtotal": ["F13"], "tax": ["F14", "F15"], "total": ["F16"], "notes": ["A18:F19"]
+    },
+    "header": "A8:F8", "data": "A9:F12",
+    "columns": [
+      ["line_number", "A8", "A9:A12"], ["item", "B8", "B9:B12"], ["quantity", "C8", "C9:C12"],
+      ["unit_price", "D8", "D9:D12"], ["tax_rate", "E8", "E9:E12"], ["amount", "F8", "F9:F12"]
+    ],
+    "rates": {"F14": 10, "F15": 8}, "search": ["B2", "F16", "A3:C3"]
+  },
+  "estimate": {
+    "fields": {
+      "title": ["A1:E1"], "issue_date": ["B2"], "valid_until": ["E2"], "counterparty_name": ["A3:C3"],
+      "line_items": ["A6:E9"], "subtotal": ["E10"], "tax": ["E11"], "total": ["E12"]
+    },
+    "header": "A6:E6", "data": "A7:E9",
+    "columns": [
+      ["line_number", "A6", "A7:A9"], ["item", "B6", "B7:B9"], ["quantity", "C6", "C7:C9"],
+      ["unit_price", "D6", "D7:D9"], ["amount", "E6", "E7:E9"]
+    ],
+    "rates": {"E11": 10}, "search": ["B2", "E12", "A3:C3"]
+  },
+  "purchase_order": {
+    "fields": {
+      "title": ["A1:F1"], "issue_date": ["B2"], "document_number": ["F2"], "line_items": ["A5:F8"], "total": ["F9"]
+    },
+    "header": "A5:F5", "data": "A6:F8",
+    "columns": [
+      ["line_number", "A5", "A6:A8"], ["item", "B5", "B6:B8"], ["model", "C5", "C6:C8"],
+      ["quantity", "D5", "D6:D8"], ["unit_price", "E5", "E6:E8"], ["amount", "F5", "F6:F8"]
+    ],
+    "search": ["B2", "F9", null]
+  },
+  "daily_report": {
+    "fields": {"title": ["A1:E1"], "issue_date": ["B2"], "line_items": ["A4:E7"], "notes": ["B10:E11"]},
+    "header": "A4:E4", "data": "A5:E7",
+    "columns": [
+      ["worker", "A4", "A5:A7"], ["site", "B4", "B5:B7"], ["start_time", "C4", "C5:C7"],
+      ["end_time", "D4", "D5:D7"], ["work_description", "E4", "E5:E7"]
+    ],
+    "search": [null, null, null]
+  },
+  "inspection": {
+    "fields": {"title": ["A1:E1"], "issue_date": ["B2"], "line_items": ["A4:E8"]},
+    "header": "A4:E4", "data": "A5:E8",
+    "columns": [
+      ["asset_number", "A4", "A5:A8"], ["inspection_item", "B4", "B5:B8"], ["standard", "C4", "C5:C8"],
+      ["judgment", "D4", "D5:D8"], ["notes", "E4", "E5:E8"]
+    ],
+    "search": [null, null, null]
+  },
+  "grid_form": {
+    "fields": {
+      "title": ["A1:X1"], "issue_date": ["G2:L2"], "applicant_name": ["S2:X2"],
+      "applicant_address": ["G4:X4"], "total": ["G10:L10"], "notes": ["G12:X14"]
+    },
+    "search": [null, null, null]
+  }
+}
