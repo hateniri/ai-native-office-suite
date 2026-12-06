@@ -4235,3 +4235,7 @@ Python 標準の zipfile と ElementTree で通常版6種を独立に読み、�
 最終の受入試験 `cargo test --locked -p office-convert --test acceptance -- --nocapture` も6件成功。5万行試験の子プロセスの最大 RSS は 12,996 KiB。CI と同じ `python3 crates/office-web/tests/smoke.py` で .jmd・.jsheet・.jslide の3形式を localhost の HTTP と curl で開き、編集・保存と再保存時の全バイト一致を確認した。serde_json の preserve_order は無効で、CI の依存機能チェックも通過した。
 
 以上は実装者側の自己検証。push 後の最終 HEAD、`ls-remote` の値と作業ツリーの状態は `target/conv1/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側が行う。
+
+### CONV-1 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。検証の実測: テスト再実行で226件成功・失敗0（初回の office-mcp 期限テスト1件の失敗は他ライン同時実行の負荷によるもので、この差分と無関係と判定）、fmt 差分0、Clippy 警告0。Python 標準ライブラリでの独立照合はセル778件・値334件・数式44件・キャッシュ値22件・結合56件・列幅118列で不一致0。決定性は13ファイル×2回で SHA-256 全一致。共有数式の復元は複合式で正しくずれることを確認。未実施項目（5万行のメモリ、画像警告とハッシュ、展開上限、エラー値、非表示）は実装者のテスト合格をもって覆う。
