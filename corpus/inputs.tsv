@@ -1,0 +1,34 @@
+input	fixture	download	sha256
+cached/sample_daily_report.xlsx	cached/sample_daily_report.xlsx		5725f8d88d46fb51c4237cceab1d494cc3980991869117ce9d0f1c7a4f1b68f4
+cached/sample_estimate.xlsx	cached/sample_estimate.xlsx		9e322d9266db86b473f6ada9bdbb23c96e6bb6798b2a574a89d695c60dc0a3c0
+cached/sample_grid_form.xlsx	cached/sample_grid_form.xlsx		d34a3dd8b676fdd34a7502ec6e7f412a39f4b6c2fab681e6ed68c44beaf6415f
+cached/sample_inspection.xlsx	cached/sample_inspection.xlsx		a6cc04061717ecd85bcea61cf5640744fe05de74e265c2e67d6bf9ec9f870a4d
+cached/sample_invoice.xlsx	cached/sample_invoice.xlsx		cd83fa6efa43278a4887f3df1dacf4befb7291d8a20e1272b29020db234f2f39
+cached/sample_purchase_order.xlsx	cached/sample_purchase_order.xlsx		bf5a1609abd4539dfe6c23e36e25c702cc30c5a51d662736f624c36ef1f804e7
+field/mlit_bond_notice.xlsx	field/mlit_bond_notice.xlsx	https://www.hkd.mlit.go.jp/ky/jg/kensan/u23dsn00000014xk-att/k5m5qg0000003h6m.xlsx	8bc17472c318adb2dde60ccaef168ecca4bab7dbef491befa2f38e9b2d0cc0d9
+field/mlit_civil_amendment.xlsx		https://www.hkd.mlit.go.jp/ky/jg/gijyutu/ud49g70000004bxn-att/k5m5qg0000008ww6.xlsx	535bba715706c209b851b1222dfeb3d54055bec430671ae5b8fd1df35deefa46
+field/mlit_civil_reissue.xlsx		https://www.hkd.mlit.go.jp/ky/jg/gijyutu/ud49g70000004bxn-att/k5m5qg0000008wve.xlsx	349a05999a5d7d12f6d3ea669d32edac742e35fce578d87806656802d7439418
+field/mlit_closure.xlsx		https://www.hkd.mlit.go.jp/ky/jg/kensan/u23dsn00000014xk-att/k5m5qg0000003h6d.xlsx	2e879aef5c29c3a05e582ae544848974f1ad15eb620f5c296c847b63d8e3b0bc
+field/mlit_deposit.xlsx		https://www.hkd.mlit.go.jp/ky/jg/kensan/u23dsn00000014xk-att/k5m5qg0000003h6g.xlsx	d5e27830f7672978c1937dde9aa56c0c9d224530f0293ecd4ea660d76e0d3146
+field/mlit_freight_safety.xlsx		https://wwwtb.mlit.go.jp/hokkaido/content/000346456.xlsx	849ebc5e908382c4165253e322ff3b7f1adee827d7fb6483bdef5c13b8afd2d3
+field/mlit_taxi_check.xlsx		https://wwwtb.mlit.go.jp/hokkaido/sapporo/download/pdf/anzensoutenken/R07_tenkenhyou2.xlsx	46f8f1f2cb7ac2f67040aa2b7d75d437be4f18fba346aaa9ffc2341fdc2e26b2
+field/mlit_wheel_survey.xlsx		https://wwwtb.mlit.go.jp/hokkaido/content/000338878.xlsx	4f2c5c2e0bab98bfd6efe301bda8a365245043d1cfa67468a5ec6b2df0d17211
+field/nta_asphalt_refund.xlsx		https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/sekiyusekitan/annai/xls/0026007-052_32.xlsx	a93c05aa556ad8d3bdfd77dde0385060d0e7d46093434afeefed3663ef5db33d
+field/nta_clients.xlsx		https://www.nta.go.jp/about/organization/tokyo/topics/kanyo_jugyoin/kanyo.xlsx	ac1d8b31e309f53d9c19a4f109bffd2f26ea576a9e192ab17196fb9af139a0bb
+field/nta_importer.xlsx		https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/sekiyusekitan/annai/xls/VIX271.xlsx	f8d15a410206f41b6457cd8b5b0b2f31bfefe574bc3e27c0ef113426c404594d
+field/nta_tobacco_approval.xlsx		https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/tabako/annai/xls/VIX708.xlsx	19bda9bac7b0cb8134c0338380928bb554d41c8ad8447bf94372c8e0c16bba2b
+field/nta_tobacco_business.xlsx		https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/tabako/annai/xls/VIX707.xlsx	2e5616391d0dad5536c9cf06eb5500fb0a040bc6830aba7acceaea193f738b3d
+field/nta_tobacco_goods.xlsx		https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/tabako/annai/xls/VIX221.xlsx	2d03c4f9ca6cbf84f6f3aece97c405ca7952d83e5bbbcb15355693b92048f808
+field/tokorozawa_advance.xls		https://www.city.tokorozawa.saitama.jp/shiseijoho/jigyo/miz_nyusatukeiyaku/jogesuidokeiyaku/jougesui_seikyuu.files/2-1.maebarai_seikyuu.xls	7d942cddb0ce2c904661adcf23407f587111c19ca4be80b4115e5dcc7063d86d
+field/tokorozawa_goods.xlsx		https://www.city.tokorozawa.saitama.jp/shiseijoho/jigyo/miz_nyusatukeiyaku/jogesuidokeiyaku/jougesui_seikyuu.files/4.itakubuppin_seikyuusyo.xlsx	ec0b0fc03e909992924323d9d1c52b270cfc05747ffd8f01b7b1db09a2e933f8
+field/yawatahama_advance.xlsx		https://www.city.yawatahama.ehime.jp/doc/2023083000031/file_contents/seikyusyo_2.xlsx	e5384a26c94fa1d4036096a2151815f39e4a6ab6d6d86e27ba9613962ead9a2d
+field/yawatahama_construction.xlsx		https://www.city.yawatahama.ehime.jp/doc/2023083000031/file_contents/seikyusyo-kouji.xlsx	dd9124723144e37b8ae7078fc8e7770c36e956f999912afa1aab92775d2c5a03
+original/sample_daily_report.xlsx	sample_daily_report.xlsx		7f5450a2dfb5942987afa4e1e82c758d5245dea530e8fe614a6998cdb99495f0
+original/sample_estimate.xlsx	sample_estimate.xlsx		b4573269d5fd9ca0b91765b8f15b31b32a780e7ad1cfac166567e5ac4d75c2bb
+original/sample_grid_form.xlsx	sample_grid_form.xlsx		1cc549e5e779920e0416c9a2417054aad6eb9e2928bc571b17d4e7bc604ff153
+original/sample_inspection.xlsx	sample_inspection.xlsx		d4e82b4d54f3e1f480e2a2795986298ec871689e385f31312652885c958153e9
+original/sample_invoice.xlsx	sample_invoice.xlsx		15b21460c68be8ef8ba038f41f75c32bbf24fab3d12eb98c4f55abf97bf49fd2
+original/sample_purchase_order.xlsx	sample_purchase_order.xlsx		365c7996fb2c85332f3ad0e30248623422212d48c7f434d7fa951f497f9c8b4e
+public/otaru_invoice_construction_invoice.xlsx	public/otaru_invoice_construction_invoice.xlsx	https://www.city.otaru.lg.jp/docs/2021031600029/file_contents/excel2new.xlsx	dd628b5d0a09c1cf0a8730612853328ebb52db04c32949b8bc18c984326c560c
+public/otaru_invoice_goods_invoice.xlsx	public/otaru_invoice_goods_invoice.xlsx	https://www.city.otaru.lg.jp/docs/2021031600029/file_contents/excel1new.xlsx	f314a03d575ec85f8536bae807f878344c7a8f37d778d1178b68ee16021a1cd8
+public/otaru_invoice_services_invoice.xlsx	public/otaru_invoice_services_invoice.xlsx	https://www.city.otaru.lg.jp/docs/2021031600029/file_contents/excel3.xlsx	ef412325a2edef415ab47cb785f649ee42f8ea5033be1e39d30dd55cd770c7fd

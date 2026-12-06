@@ -1,5 +1,6 @@
 """Run the shipped CLI and verify its bundle from the serialized intermediates."""
 from collections import Counter
+from csv import DictReader
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -140,6 +142,65 @@ def fixtures(dest):
         assert text in html.text, text
 
 
+def source_structure(path):
+    counts = dict.fromkeys(["cells", "merges", "formulas", "column_widths"], 0)
+    with ZipFile(path) as package:
+        # These pinned books use the standard xl/worksheets part layout.
+        for part in package.namelist():
+            if not part.startswith("xl/worksheets/") or "/" in part[len("xl/worksheets/"):] or not part.endswith(".xml"):
+                continue
+            sheet = ET.fromstring(package.read(part))
+            cells = sheet.findall("{*}sheetData/{*}row/{*}c")
+            counts["cells"] += len(cells)
+            counts["formulas"] += sum(c.find("{*}f") is not None for c in cells)
+            counts["merges"] += len(sheet.findall("{*}mergeCells/{*}mergeCell"))
+            widths = set()
+            for col in sheet.findall("{*}cols/{*}col[@width]"):
+                widths.update(range(int(col.attrib["min"]), int(col.attrib["max"]) + 1))
+            counts["column_widths"] += len(widths)
+    return counts
+
+
+def corpus(dest):
+    inputs = dest / "inputs"
+    output = dest / "report"
+    repeat = dest / "repeat"
+    with (FIXTURES.parents[3] / "corpus/inputs.tsv").open(encoding="utf-8") as manifest:
+        sources = {r["input"]: r["sha256"] for r in DictReader(manifest, delimiter="\t")}
+    report = generate(inputs, output)
+    assert [f["input"] for f in report["files"]] == sorted(sources)
+    totals = Counter()
+    classes = Counter()
+    repairs = Counter()
+    for item in report["files"]:
+        path = inputs / item["input"]
+        assert sha256(path.read_bytes()).hexdigest() == sources[item["input"]]
+        classes[item["classification"]] += 1
+        if path.suffix == ".xls":
+            assert item["status"] == "failed" and item["classification"] == "unconvertible"
+            assert [e["code"] for e in item["diagnostics"]["errors"]] == ["unsupported_format"]
+            assert item["reason"] and "artifacts" not in item
+            continue
+        check_file(item, inputs, output)
+        assert source_structure(path) == item["structure"], item["input"]
+        totals.update(item["checks"])
+        repairs.update(item["repair_counts"])
+    summary = report["summary"]
+    assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
+    assert totals == summary["checks"] and classes == summary["classifications"]
+    assert sum(repairs.values()) == summary["repair_candidates"]
+    html = OfflineHTML(output / "report.html")
+    assert sources.keys() <= set(html.text)
+    generate(inputs, repeat)
+    def files(directory):
+        return {p.relative_to(directory) for p in directory.rglob("*") if p.is_file()}
+    paths = files(output)
+    assert paths == files(repeat) and len(paths) == 2 + 3 * summary["succeeded"]
+    for path in paths:
+        assert (output / path).read_bytes() == (repeat / path).read_bytes(), path
+    print(json.dumps({"summary": summary, "repair_counts": repairs, "identical_files": len(paths)}, indent=2))
+
+
 def modified_workbook(target, replacer):
     with ZipFile(FIXTURES / "cached/sample_grid_form.xlsx") as source, ZipFile(target, "w") as dest:
         for part in source.infolist():
@@ -196,4 +257,4 @@ def mixed(dest):
     assert (nested / "report.html").read_bytes() == (output / "report.html").read_bytes()
 
 
-{"fixtures": fixtures, "mixed": mixed}[SCENARIO](Path(DESTINATION))
+{"fixtures": fixtures, "mixed": mixed, "corpus": corpus}[SCENARIO](Path(DESTINATION))
