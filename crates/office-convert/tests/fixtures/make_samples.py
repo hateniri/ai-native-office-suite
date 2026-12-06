@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""日本の帳票様式を再現した自作サンプル .xlsx 5種を生成する。
+"""日本の帳票様式を再現した自作サンプル .xlsx 6種を生成する。
 各ファイル: 結合セル・罫線・SUM等の数式・A4印刷設定つき。
 期待値（数式セルの正解値）は manifest.json に併記する。
 openpyxl は数式のキャッシュ値を書けないため、キャッシュ値つき版が必要な場合は
-LibreOffice headless で再計算保存したものを samples/cached/ に置くこと（手順は README_Samples 参照）。
+このディレクトリで libreoffice --headless --convert-to xlsx --outdir cached sample_*.xlsx を実行する。
 """
 import json
 from pathlib import Path
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, Border, Side, Alignment, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -152,7 +152,64 @@ def inspection():
     wb.save(OUT / "sample_inspection.xlsx"); manifest["sample_inspection.xlsx"] = exp
 
 
+def grid_form():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "交付申請書"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.orientation = "portrait"
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    for col in range(1, 33):
+        ws.column_dimensions[get_column_letter(col)].width = 2.2
+    fields = [
+        ("A1:X1", "交　付　申　請　書"),
+        ("A2:F2", "申請日"), ("G2:L2", "2026年12月5日"),
+        ("M2:R2", "申請者"), ("S2:X2", "見本　太郎"),
+        ("A4:F4", "住所"), ("G4:X4", "横浜市鶴見区鶴見中央3-1-1"),
+        ("A6:F6", "事業名"), ("G6:X6", "電柱・電線点検のデジタル化事業"),
+        ("A8:F8", "交付希望額"), ("G8:L8", 1500000),
+        ("M8:R8", "自己負担額"), ("S8:X8", 500000),
+        ("A10:F10", "合計"), ("G10:L10", "=G8+S8"),
+        ("A12:F12", "備考"), ("G12:X14", "点検対象は市内の電柱120本。成果物は点検表と写真台帳。"),
+    ]
+    for area, value in fields:
+        ws.merge_cells(area)
+        for row in ws[area]:
+            for cell in row:
+                cell.border = border_all
+        cell = ws[area.split(":")[0]]
+        cell.value = value
+        title = cell.coordinate == "A1"
+        cell.font = Font(name="Yu Gothic", size=11, bold=title)
+        cell.alignment = Alignment(horizontal="center" if title else "left", vertical="center", wrap_text=True)
+    ws["G2"].number_format = '[$-ja-JP]ggge"年"m"月"d"日"'
+    for ref in ("G8", "S8", "G10"):
+        ws[ref].number_format = '#,##0" 円"'
+    wb.save(OUT / "sample_grid_form.xlsx")
+    manifest["sample_grid_form.xlsx"] = {"G10": 2000000}
+
+
+def structure_manifest():
+    structure = {}
+    for name in sorted(manifest):
+        wb = load_workbook(OUT / name)
+        ws = wb.active
+        values = [c for row in ws for c in row if c.value is not None]
+        structure[name] = {
+            "sheet": ws.title,
+            "cells_with_values": len(values),
+            "formulas": sum(c.data_type == "f" for c in values),
+            "merges": len(ws.merged_cells.ranges),
+            "paper": "A4" if str(ws.page_setup.paperSize) == str(ws.PAPERSIZE_A4) else ws.page_setup.paperSize,
+            "orientation": ws.page_setup.orientation,
+        }
+        wb.close()
+    return structure
+
+
 if __name__ == "__main__":
-    invoice(); estimate(); order(); daily_report(); inspection()
-    (OUT / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print("generated 5 samples + manifest.json")
+    for make in (invoice, estimate, order, daily_report, inspection, grid_form):
+        make()
+    for name, data in (("manifest", manifest), ("structure_manifest", structure_manifest())):
+        (OUT / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print("generated 6 samples and both manifests")

@@ -4191,3 +4191,47 @@ fmtの5点の観測は、掲載のfmt 1工程で同じ呼び出しを測った�
 実装コミット `34b8b073484ca0f5976423001bd65faec97f3171` は `git push origin main` で反映した（終了0）。2026-12-05 10:57:00 UTC に `git ls-remote origin refs/heads/main`・`origin/main`・ローカルHEADが完全一致し、未追跡を含む作業ツリーの変更は0件だった。このWORKLOGの反映記録を含む別コミットを判定対象とし、そのpush後の最終HEAD・三者一致・porcelain・照合時刻はGit管理外の `target/batch58/push-verification.json` と完了報告に残す。[GitHubの実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/34b8b073484ca0f5976423001bd65faec97f3171)
 
 次回の監督側は判定手順の雛形をリポジトリ内の手順文書から取る。判定依頼前に今回用の `/tank` 上の3パス・マウント先とツールチェーンのPATH・版を点検したシェルから新しいチェッカーセッションを起動する。チェッカーの起動準備とD-013の独立判定は監督側に引き継ぐ。[判定手順](docs/PLUGIN_AUDIT_SPELLING.md#第57バッチ以降のツールチェーンpathと全トレースの名前なし行)
+
+## 2026-12-06 CONV-1　.xlsx から LayoutIR を読み取る
+
+専用 worktree の `converter/conv-1` で実施した。起点 `6d05295` の次に指示書だけを収めた `71924aa`、次に6帳票を収めた `c64edd0` がある。実装前に HEAD と `git ls-remote origin refs/heads/converter/conv-1` がともに `c64edd0f67c246d84589675014f8ec940878228f` であることを確認した。
+
+新しい `office-convert` の `read_xlsx` と `xlsx2ir` が ZIP 内のコンテンツ型とリレーションシップをたどる。XML はクレート内のイベントリーダーで読む。LayoutIR はセルが実在する番地と結合範囲から使用寸法を計算し、元の dimension も別に持つ。共有文字列とセル書式はメモリ上で共有する。数式本文は OOXML の表記を保ち、キャッシュに型を付ける。列幅・行高・非表示・用紙・印刷範囲・改ページと、結合の従属セルを含む各セルの書式を読み取る。警告はコード・位置・重大度・説明を持つ。
+
+直接依存には、既存の serde、serde_json、zip 4（deflate）に加え、埋め込み画像の SHA-256 をストリーム計算する sha2 0.10 と、ISO 日付の検証・日数計算に chrono 0.4 を使った。両者は既存のロックファイルに収録済み。1900 年系の仮想のうるう日と 1904 年系に対応し、時差付きの ISO 日時は UTC 換算のシリアル値で記録する。日付用の数値書式を併記する。ロケールで異なる組み込みの日付書式には日本語の定義を使い、明示されたカスタム書式を優先した。[組み込み書式一覧](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.numberingformat)・[ページ設定の既定値](https://schemas.liquid-technologies.com/officeopenxml/2006/ct_pagesetup1.html)
+
+### 自己検証　帳票と期待値
+
+Python 標準の zipfile と ElementTree で通常版6種を独立に読み、実際の CLI が出力した通常版・cached 版の型付きの値、番地と式の組、結合範囲、列番号と幅を全件比較した。各項目の集合と値が一致した。各帳票の構造件数は structure_manifest.json、数式番地と cached 版の値は manifest.json にも照合した。
+
+| 帳票 | 通常値のセル | 数式・キャッシュ | 結合範囲 | 幅を指定した列 |
+| --- | ---: | ---: | ---: | ---: |
+| 作業日報 | 28 | 1 | 2 | 5 |
+| 見積書 | 26 | 6 | 2 | 5 |
+| 交付申請書 | 16 | 1 | 17 | 32 |
+| 点検表 | 31 | 2 | 1 | 5 |
+| 請求書 | 39 | 8 | 5 | 6 |
+| 発注書 | 27 | 4 | 1 | 6 |
+| 合計 | 167 | 22 | 28 | 59 |
+
+方眼紙の G2 は通常版・cached 版ともに文字列「2026年12月5日」で、元ファイルの数値書式は通常版が和暦、cached 版が General。各入力の実際の値型と書式を確認した。
+
+6組12ファイルをそれぞれ別プロセスで2回読み、JSON の全バイトが一致した。合成した警告付き帳票では ZIP の格納順を反転しても一致した。配置済みの再生成スクリプトは5帳票を生成して終わっていたため、交付申請書と構造 manifest の再生成を追加した。worktree の target 配下で openpyxl 3.1.5 により再生成し、両 manifest のバイト一致と、6帳票の通常版の IR 全項目の一致を確認した（結合範囲の列挙順は集合として比較）。
+
+### 自己検証　合成入力と CLI
+
+- Strict URI、別接頭辞、ルートからの絶対 URI、親を経由する相対 URI、XML 空白、数値文字参照、CDATA、制御文字を照合した。リッチ文字列は本文だけを連結する。省略番地、文字列・数値・真偽・エラー・空の区別、非表示シート・行・列、日付系、印刷設定、印刷範囲、改ページを照合した。
+- 共有数式は主セルより前に現れる従属セル、絶対・混合参照、範囲、シート名、文字列、LOG10、構造化参照を試した。配列式と _xlfn. 関数は本文と構造化警告を照合した。結合 A1:B2 は A1 の上・左、B1 の右、A2・B2 の下の線種を個別に確認した。
+- VBA・浮動図形・埋め込み画像・ピボット・条件付き書式・データ検証・外部リンク・未知パートを含む ZIP の終了コードは 0。埋め込み PNG の SHA-256 を Python の hashlib で突合した。2セルアンカーは B4 から E10 までの番地と各オフセット、1セルアンカーと絶対アンカーは元 XML の位置・寸法を検証した。
+- 空ファイル・壊れた ZIP・パスワード暗号化した OLE2 帳票・シート0件・欠損参照・不正 XML・DTD・外部エンティティ宣言・未宣言エンティティ・非 UTF-8 宣言は、パニックせず終了コード 1。非 UTF-8 では該当パートと重大度 error の診断を確認した。 OLE2 の試料は自作の sample_inspection.xlsx を msoffcrypto-tool 5.4.2 で暗号化し、試験用パスワード conv1-fixture で完全性を検証して復号した全バイトと元帳票の一致を確認した。このツールは試料作成時にだけ使用した。エラー値 #N/A、#DIV/0!、#REF! は各セルで型を維持した。
+- 展開サイズは未使用パートを含む ZIP 全体で 256 MiB を上限とし、上限超過の実 ZIP を拒否した。 XML の読み取りにはトークン 8 MiB、要素の深さ 256 の上限も設けた。5万行の合成シートは展開後の XML が 104,239,026 バイト。Linux のアドレス空間を 80 MiB（83,886,080 バイト）に制限した別プロセスで変換し、A1 から A50000 までの番地と値をすべて照合した。
+
+### ワークスペース回帰
+
+`cargo build --locked --workspace` と `RUST_TEST_THREADS=2 cargo test --locked --workspace` が成功。全226件のうち新規6件、既存220件。内訳は office-convert 6、office-core 77、office-inspect 2、office-mcp 118、office-pdf 12、office-web 11。失敗・無視・除外はいずれも0件。`cargo fmt --all --check` は終了0・出力0バイト、`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0件だった。
+
+実装前から並行させた先行走行では MCP の6件が失敗した。うち5件はワークスペースへのクレート追加とロックファイルの更新の間に子プロセスが `cargo run --locked` を実行したためで、残る1件は承認前に試験の30秒の期限を超えた。ロックファイル確定後の全件走行では既存の試験条件と期限を保ち、MCP の標準入出力115件を含めて通過した。ビルド、全件テスト、fmt、Clippy の実行ログはこの worktree の `target/conv1/` 配下にある。
+
+最終の受入試験 `cargo test --locked -p office-convert --test acceptance -- --nocapture` も6件成功。5万行試験の子プロセスの最大 RSS は 12,996 KiB。CI と同じ `python3 crates/office-web/tests/smoke.py` で .jmd・.jsheet・.jslide の3形式を localhost の HTTP と curl で開き、編集・保存と再保存時の全バイト一致を確認した。serde_json の preserve_order は無効で、CI の依存機能チェックも通過した。
+
+以上は実装者側の自己検証。push 後の最終 HEAD、`ls-remote` の値と作業ツリーの状態は `target/conv1/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側が行う。
