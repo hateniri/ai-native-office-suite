@@ -1,0 +1,50 @@
+{
+  "sample_daily_report.xlsx": {
+    "sheet": "作業日報",
+    "cells_with_values": 29,
+    "formulas": 1,
+    "merges": 2,
+    "paper": "A4",
+    "orientation": "portrait"
+  },
+  "sample_estimate.xlsx": {
+    "sheet": "見積書",
+    "cells_with_values": 32,
+    "formulas": 6,
+    "merges": 2,
+    "paper": "A4",
+    "orientation": "portrait"
+  },
+  "sample_grid_form.xlsx": {
+    "sheet": "交付申請書",
+    "cells_with_values": 17,
+    "formulas": 1,
+    "merges": 17,
+    "paper": "A4",
+    "orientation": "portrait"
+  },
+  "sample_inspection.xlsx": {
+    "sheet": "点検表",
+    "cells_with_values": 33,
+    "formulas": 2,
+    "merges": 1,
+    "paper": "A4",
+    "orientation": "portrait"
+  },
+  "sample_invoice.xlsx": {
+    "sheet": "請求書",
+    "cells_with_values": 47,
+    "formulas": 8,
+    "merges": 5,
+    "paper": "A4",
+    "orientation": "portrait"
+  },
+  "sample_purchase_order.xlsx": {
+    "sheet": "発注書",
+    "cells_with_values": 31,
+    "formulas": 4,
+    "merges": 1,
+    "paper": "A4",
+    "orientation": "landscape"
+  }
+}
