@@ -4373,3 +4373,7 @@ D-028 の検索項目の付与は各シートの `search_metadata` に記録し�
 | 作業範囲 | 専用 worktree `ai-native-office-suite-converter` の `converter/conv-1` で実装・試験した。既存 XLSX の変更0件。 |
 
 CI の Web スモーク試験でも3形式を localhost で編集・再保存し、それぞれのバイト一致を確認した。serde_json の `preserve_order` は無効。生成した15組と帳票別の集計はこの worktree の `target/conv3/templates/`、`target/conv3/extraction-results.json` にある。以上は実装者の自己検証。push 後の HEAD・リモート照合結果は `target/conv3/push-verification.json` に保存する。
+
+### CONV-3 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。検証の実測: テスト再実行で239件成功・失敗0（初回の office-mcp 期限テスト1件は負荷性で差分と無関係と切り分け済み）。期待値ファイル自体を元の XLSX と突き合わせて正しさを確認したうえで、項目の種類・番地・確度・税率区分が38/38一致し、余分な候補0。明細の列役割は5表27列すべて一致。電帳法の3項目は帳票ごとに確認され、発注書の取引先が missing_candidate であることも元ファイルで裏取りされた。空様式の残留は、セル単位・記入値の断片41種の全文検索・キャッシュ値の検索の3方法で0件。小樽市の主要項目9/9、決定性は全15入力でバイト一致し、schema のハッシュも全組一致した。
