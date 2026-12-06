@@ -4297,3 +4297,30 @@ git rev-list --first-parent --reverse fe712c3afd1b2793023347536587c0fec0c11c6e..
 ~~~
 
 このコミットを push した後の三者一致は `target/batch60/push-verification.json` の `ls_remote`・`origin_main`・`head` に完全ハッシュで記録する。照合処理はこの3値と上の式の一致、`tracked_clean`、既存の未追跡3件を実際の Git 出力で確認し、UTC 時刻を保存する。D-013 の独立判定は監督側に引き継ぐ。
+
+## 第61バッチ　Package 形式の画像同梱保存と形式移行の土台（2026-12-06）
+
+起点は第60バッチ判定記録 `2f17f036d03f982cdde2cfc060acc6cd69c18eb1`。指示書だけのコミット `4b53474daf67b4cba072cdff525f7392d480210c` を main に push した。2026-12-06T10:00:34Z の照合で ls-remote・origin/main・ローカル HEAD がこの完全ハッシュで一致し、作業ツリーには既存の未追跡 `CONSULT_*.md` 3件だけが残った。この確認後に実装を開始した。[第61バッチ指示書](docs/BATCH61_INSTRUCTIONS.md)
+
+### 同梱ファイルと再保存
+
+3形式とも `assets/` と `meta/` の内容をパス単位で保持する。編集用の複製は同じバイト列を共有し、明示的に置き換えたパスの内容だけが変わる。manifest と各ファイル項目の未知キーも書き戻す。ZIP の順序は manifest、正規化した主ファイル、残りをパスの昇順とした。全項目が stored、DOS 日時は 1980-01-01 00:00:00、Unix モードは 100644。manifest の既知キーは `format`、`format_version`、`main`、`files` の順で、2空白字下げ・末尾 LF 1個とした。書き出しにも展開サイズ上限（manifest 1 MiB、主ファイル 64 MiB、合計 256 MiB）とパス検査を適用する。
+
+Python 標準ライブラリで、赤・緑・青・白の2×2画素の RGBA PNG を作り、正規 JMD、未参照バイナリ、派生情報とともに ZIP を組み立てた。下表は最終ビルドで読み戻した実測。PNG 各チャンクの CRC と展開後の画素列も照合した。同じ主ファイルに逆順で3件を登録したモデルからの再生成と、正規 Package の再保存を比較する試験を追加した。外部の Deflate ZIP や別の順序で書いた入力は、初回保存時にこの順序・圧縮・主ファイル表記に正規化される。[画像入り原稿](tests/fixtures/package/image.jmd)
+
+| 対象 | バイト | SHA-256 |
+|---|---:|---|
+| Package 全体 | 1,763 | `475ff2416914da73b11db51744d7986864e8024d4ec24c296512e8b49b462337` |
+| manifest.json | 651 | `8cd1ca07e81f291cf7602db6e1166372a214afad0c9ced5fe4a0713a1c3568ad` |
+| document.jmd | 394 | `e869356d1963c4039045139a47a7c25664214e45005468443be251c50f8ce100` |
+| 参照先 PNG | 75 | `7f2538a6e81af23e034f8ca2efc2cb5f1d7d709f502fa30bdccfebe774e4ecab` |
+| 未参照の .bin | 4 | `edc81f7e4ee358fb91e94bd9bd74079c3dcba36f40f2c8a36e7ae0567afecc8f` |
+| meta/preview/info | 5 | `d3e82415d320508ee54d29f08ac69fec8b2e239dac8c55d09db3b2e95b6ede43` |
+
+Package 内で画像・リンク・添付などの参照先が欠けている場合、ファイルを開いた上で `validate` が `missing_asset`、参照位置、対象 ID、欠けたパスを返す。上の PNG を収録一覧と ZIP の両方から除くと、位置は `/blocks/1/content/0/src`。Package 保存時にも正規化後の参照先を検査する。SingleText は仕様1.8のとおり相対パスで外部ファイルを参照できる。3形式のアセットなし原稿では manifest と主ファイルだけを収録する。
+
+### 形式移行と公開入口
+
+`migrate` は入力版と文書の版を照合し、出発 major に登録された移行関数を順に適用する。登録した 0.x → 1.0 は同じ構造を引き継ぐ。0.17 のスライドで文書・ブロックの ID、未知ブロックの内容、拡張項目、同梱ファイルを照合する試験を追加した。現行 1.0 の再適用は無変更。2.0、不正な版表記、文書と異なる入力版、1.42 からの逆向き移行には `/format_version` のエラーを返す。保存時の版は仕様1.3に従い 1.0。
+
+実 stdio で色見本の ID `01J9Z3K7Q8M2N4P6R8T0V2X4Y6` を開き、題名を変更した。版は1→2、内容ハッシュは `e869356d…` → `9158e3e8…`。題名を戻した版3では ZIP の全1,763バイトが元に戻った。外部で未参照 .bin とその manifest ハッシュを更新すると版は4になり、公開内容ハッシュは主ファイルの `e869356d…` と一致した。この Package をテンプレートに生成した原稿は別 ID・版1で、同梱3件が元の実バイトと一致した。`office-inspect` のハッシュと stdio の編集・生成応答を主ファイルから独立に計算した SHA-256 と照合した。`--print-registry` は公開34件・登録60件、88,499バイトが既存定義と一致した。PDF CLI は同じ原稿から1ページ・106,444バイトを出力し、テキスト抽出で見出し「色見本」を確認した。各収録項目と入口の実測原本は `target/batch61/measurements.json`。
