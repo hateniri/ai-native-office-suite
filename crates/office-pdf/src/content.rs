@@ -253,17 +253,7 @@ fn table_sheet<'a>(
         cells: sheet
             .columns
             .iter()
-            .map(|col| {
-                let mut label = col.name.clone();
-                if let Some(currency) = &col.currency {
-                    label.push_str(&format!(" ({currency})"));
-                }
-                if let Some(formula) = &col.formula {
-                    label.push('\n');
-                    label.push_str(formula);
-                }
-                Rich::plain(label)
-            })
+            .map(|col| Rich::plain(crate::column_heading(col)))
             .collect(),
     }];
     for row in &sheet.rows {

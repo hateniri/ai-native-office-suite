@@ -55,22 +55,23 @@ pub fn seal(db: &Connection, ws: &crate::workspace::Workspace, e: &Envelope) -> 
         doc.blocks.push(Block::Known(block));
     }
     let hash = sha(&machine);
-    let (pdf, _) = office_pdf::render_archive(
-        &Document::Doc(doc),
-        &office_pdf::ArchiveSource {
-            revision: 1,
-            content_hash: &hash,
-            finalized_id: report_id,
-            finalized_at: &e.updated_at.to_rfc3339(),
-        },
-    )
-    .map_err(|err| {
-        crate::server::failure(
-            "pdf_generation_failed",
-            err,
-            json!({"artifact":"evidence_report"}),
+    let (pdf, _) = ws
+        .render_archive(
+            &Document::Doc(doc),
+            &office_pdf::ArchiveSource {
+                revision: 1,
+                content_hash: &hash,
+                finalized_id: report_id,
+                finalized_at: &e.updated_at.to_rfc3339(),
+            },
         )
-    })?;
+        .map_err(|err| {
+            crate::server::failure(
+                "pdf_generation_failed",
+                err,
+                json!({"artifact":"evidence_report"}),
+            )
+        })?;
     db.execute("INSERT INTO signing_seals(signing_id,finalized_id,final_hash,chain_hash,event_count,json_report,pdf_report,json_hash,pdf_hash)
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![e.signing_id.to_string(),e.target.finalized_id.to_string(),e.target.document_hash,
             e.evidence.chain_hash,e.evidence.count,machine,pdf,hash,sha(&pdf)]).map_err(db_error)?;

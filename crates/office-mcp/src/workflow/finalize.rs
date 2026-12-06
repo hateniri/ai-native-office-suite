@@ -287,7 +287,7 @@ fn attempt(ws: &Workspace, loc: &Location, round: Option<u64>) -> Result<Option<
     let id = Id::generate().map_err(db_error)?;
     let when = at.to_rfc3339();
     let key = format!("{}:{PDF}", loc.id);
-    let archive = office_pdf::render_archive(
+    let archive = ws.render_archive(
         &snap.document,
         &office_pdf::ArchiveSource {
             revision: snap.revision,

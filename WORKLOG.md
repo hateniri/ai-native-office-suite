@@ -4217,3 +4217,67 @@ git rev-list --first-parent --reverse f0daac94115fb1191de90720b3f4dfbab799d2d7..
 ~~~
 
 この反映記録をpushした後の照合原本は `target/batch59/push-verification.json` に保存する。`head`・`origin_main`・`ls_remote` が上の式の同一コミット、`tracked_clean=true`、`status_porcelain_v1` は既存の未追跡3件、という条件を実際のGit出力で検査する。照合時刻と最終の完全ハッシュは同JSONと完了報告に記録する。D-013の独立判定は監督側に引き継ぐ。
+
+## 第60バッチ　請求書PDFの krilla 経路（2026-12-06 JST）
+
+起点は第59バッチ判定記録 `b49d4580f50273449a50e1b46422dc144256091a`。指示書1ファイルをコミットした `7ac397f30e2d0745591c15d2ed70009f58aded6c` を main に push し、2026-12-05 20:50:08 UTC に ls-remote・origin/main・ローカル HEAD の完全一致を確認してから着手した。porcelain の残りは既存の未追跡 `CONSULT_*.md` 3件だった。[第60バッチ指示書](docs/BATCH60_INSTRUCTIONS.md)
+
+### 実装と配布資産
+
+`office-pdf --backend krilla` は明細表と請求書レイアウトを各1ページに描く。明細の計算列と帳票セルは既存の `Evaluator::table_cell`・`layout_cell` の値を使用する。通常用の文書情報はタイトル、件名 `jsheet`、作成ツール `office-pdf`。`--archive` は原稿 ID、正規化 SHA-256、原稿の作成・更新日時を埋め、PDF の日時には原稿の更新日時を使う。確定時は従来の承認済み原稿 ID・版・ハッシュ、確定 ID・日時を渡す。同じ確定 ID と日時を指定して2回生成する試験でも全バイトが一致した。`OFFICE_PDF_BACKEND=krilla` で stdio 起動時に選択できる。A4 縦の対応範囲を超える入力は理由を返す。標準ビルドの既定値は `legacy`。請求書専用の配布構成は `--no-default-features` で作る。[使用例](README.md#請求書の-krilla-出力)
+
+- krilla `=0.8.2`、上流 `3ffdf0588cf98050aad6edba51ca70162e1fb5b5`、crate SHA-256 `27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33`。採用機能は `simple-text`。Linux x86_64 の `cargo tree -e normal,build` で名前・版を一意化した件数は、指示書コミットから office-pdf が 135→164、office-mcp が 175→204。両方とも29件追加、削除0件。全対象・試験依存込みの Cargo.lock は 199→247 パッケージ。PDF の独立読み戻し用 `lopdf 0.36.0` は開発依存。照合原本は `target/batch60/evidence/dependency-impact.json`。[MIT](crates/office-pdf/assets/krilla-LICENSE-MIT.txt)・[Apache 2.0](crates/office-pdf/assets/krilla-LICENSE-APACHE.txt)・[NOTICE](crates/office-pdf/assets/krilla-NOTICE.md)
+- Noto Sans JP Regular 2.004、4,533,028バイト、SHA-256 `dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073`。配布 OTF と許諾原本を固定コミットの Git blob と照合した。[SIL OFL 1.1](crates/office-pdf/assets/OFL-1.1.txt)
+- sRGB v4 ICC は krilla 配布物の `icc/sRGB-v4.icc` と同じ 480 バイト、SHA-256 `c56e1685d888f5edb92fe07f2750f387f8fe8e91b32ff8fb0b56bfbbb9458353`。呼出側が字体と ICC のバイトを渡す。krilla が PDF の版で RGB 出力インテントを選ぶため、指定 ICC の全バイトを検査して PDF 1.7 を選択する。異なる ICC はエラーとした。資産・許諾原本の照合は `target/batch60/evidence/assets-verified.json`。[CC0 1.0](crates/office-pdf/assets/CC0-1.0.txt)・[固定版と出典](crates/office-pdf/assets/README.md)
+
+### 同じ請求書からの実測
+
+`tests/fixtures/invoice.jsheet` の SHA-256 は `9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff`。各版を CLI の別プロセスで2回生成した。Ghostscript でページごとに読み戻し、第59バッチの `target/batch59/evidence/current.txt.json` と空白正規化後の全文が2ページとも一致した。指定文字列は1ページ目11件、2ページ目5件。pypdf 6.7.0 で両ページの MediaBox は 595.2756 × 841.8898 pt（A4 縦）。数量を3から4に変えた試験では明細が360000から480000、合計が378400から498400に変わった。
+
+| 出力 | バイト | SHA-256 | 2回の全バイト比較 |
+| --- | ---: | --- | --- |
+| 通常用 | 11,638 | `20f9ec7bd5797ae763220d23cc65c10f0d7a9a677d1fdc3539c3bbd6eebf9a05` | 一致 |
+| 保存用 | 17,602 | `fc9ea1fe04f03d5b672a3ffa2044f9a5ebc572e09abc4c6286cf95d2caeb615f` | 一致 |
+
+経路指定を省いた既定 CLI の請求書も第59バッチの current.pdf と 122,010 バイトすべてが一致した。krilla 通常用には Author・Keywords・CreationDate・ModDate がなく、原稿の非公開項目と更新日時を変えても同一バイトだった。保存用は両ページから同じ `/DMRYOQ+NotoSansJP-Regular-Identity-H` を参照し、展開した FontFile3 は 8,743 バイト、ToUnicode は 1,362 バイト。`/GTS_PDFA1` の DestOutputProfile は同梱 ICC と全バイト一致、XMP は `pdfaid:part=2`・`conformance=B`。veraPDF 1.30.4 の PDF/A-2b 検査では単独保存版が 144 規則・1,746 チェック通過、実 stdio 確定版が 144 規則・4,285 チェック通過。両方とも失敗規則・失敗チェックは0。`target/batch60/evidence/pdf-measurements.json` と `verapdf.xml` に原本を保存した。
+
+実 stdio では同じサンプルが既存の業務検査で 7 件の指摘を返した。確定の実測には検査を通る `tests/fixtures/forms/invoice-valid.jsheet` を使用し、人間の承認後に 2 ページを取得した。原稿 ID `01J9Z3K7Q8M2N4P6R8T0V2X502`、版 1、承認済み `sha256:5e3b13c4f8a76b184345717d698e82e2090bfcadef0bfac9d6a078791c9052b1`、確定 ID `01M942BFS98CVA4AHQH5KAER2N`、確定日時 `2026-12-05T21:39:23.049758291+00:00` が保存版の件名と一致した。PDF 実体と公開ハッシュ `sha256:0a17a08fc458e3c53fbf780d941f992fffd698ac6706338bd803576471e98e22` も一致した。標準ビルドと請求書用 release の実 stdio は公開34ツール。両方の登録簿は60項目・88,499バイトで docs/schemas/mcp-tools.json と全バイトが一致した。週報を同じ新経路で確定すると `pdf_generation_failed` と請求書専用の理由が返り、確定 PDF の件数は増えなかった。
+
+### Linux 出荷候補と回帰
+
+`cargo build --release --locked --offline --no-default-features -p office-pdf -p office-mcp` の実行ファイルを検査した。office-pdf は 17,157,312 バイト、SHA-256 ad1cd0f85ff0f593347034da9d6d83f0019e75ad42df8d7c536a57b491fc0e12。実行ファイル2本の原本照合値は target/batch60/evidence/shipping-binaries.json に収めた。bubblewrap の独立したルートに請求書、実行ファイル、必要な共有ライブラリ、観測用 strace・BusyBox だけを配置し、空のシステム字体ディレクトリを用意した。ルートを列挙して字体ファイル0件。通常用・保存用とも `strace -f` の execve は自身の起動1件ずつ、子プロセス・外部変換・字体探索は各0件。両版とも上表の PDF と全バイト一致した。`ldd` と `readelf -d` で office-pdf の直接依存は libgcc_s.so.1, libm.so.6, libc.so.6, ld-linux-x86-64.so.2。office-pdf と office-mcp の描画系動的依存は各0件。識別したライブラリ、ルートの全ファイル、生トレース、起動引数は `target/batch60/evidence/fontless/` にある。
+
+| 試験 | 実測 |
+| --- | --- |
+| fmt・Clippy | `cargo fmt --all --check` 出力 0 バイト。`cargo clippy --locked --workspace --all-targets -- -D warnings` 警告 0 件 |
+| 製品全件 | seccomp 有効 226 件、無効 226 件成功。既存220件＋請求書5件＋実 stdio 1件、各方式で失敗・無視0 |
+| 監査プローブ | 23 件成功 |
+| サービス回帰 | seccomp 無効 39 件（1280.389秒）、有効 39 件（1089.597秒）。失敗・エラー・スキップは各0 |
+| Web・共同編集実験 | localhost で3形式の編集・再保存とハッシュを確認。別ワークスペースの共同編集実験 79 件成功 |
+
+| サービス試行 | 開始・終了（UTC） | 開始時1分負荷 | 終了コード | 試験結果 |
+| --- | --- | ---: | ---: | --- |
+| service-plain-1 | 2026-12-06T00:19:04Z / 終了記録なし | 82.40 | — | 中断、集計外 |
+| service-plain-2 | 2026-12-06T01:08:59Z / 2026-12-06T02:23:35Z | 41.65 | 1 | 39件中 29成功、失敗0・エラー10・スキップ0 |
+| service-bpf-1 | 2026-12-06T02:23:35Z / 終了記録なし | 25.42 | — | 中断、集計外 |
+| service-bpf-2 | 2026-12-06T04:06:22Z / 終了記録なし | 7.53 | — | 中断、集計外 |
+| service-bpf-3 | 2026-12-06T04:23:23Z / 2026-12-06T04:41:37Z | 419.96 | 0 | 39件中 39成功、失敗0・エラー0・スキップ0 |
+| service-plain-3 | 2026-12-06T04:41:37Z / 2026-12-06T05:03:02Z | 21.97 | 0 | 39件中 39成功、失敗0・エラー0・スキップ0 |
+
+試行別の例外は以下のとおり。各試行の全文は同名の .log に保存した。
+
+- service-plain-2 で 10件。TimeoutError: Child did not reach the test barrier（子プロセスの到達待ち180秒）。該当試験は `test_edit_after_approval_reopens_review`、`test_edit_after_pdf_before_envelope_keeps_only_pdf`、`test_finalization_deadline_records_the_parent_stage`、`test_loopback_confirmation_restart_and_concurrent_agreement`、`test_resend_an_interrupted_approval_command`、`test_cancel_running_after_restart`、`test_core_closes_race_after_service_hash_check`、`test_crash_after_core_commits_then_edit`、`test_edit_after_last_vote_before_verify`、`test_loopback_kill_restart_approve_and_reject`。
+
+service-plain-2 の全試験終了後、2026-12-06T02:23:35.300635+00:00 に後続試行の一時 DB・原稿作業領域を専用の tmpfs ディレクトリへ切り替えた。切替準備時の /tmp 空きは7,539,531,776バイト。検証ログ・トレース・ビルド・入力原本は /tank に保持した。両方式とも同じ実行ファイル・試験・期限を使用した。切替時刻と準備時のホスト I/O 負荷標本は target/batch60/evidence/service-scratch.json に保存した。
+
+有効方式の初回は 36 件成功の後、`test_sequential_steps_and_terminal_history` の途中で中断した。試験ログの最終書き込みは 2026-12-06T02:45:29.726375+00:00、トレースは 2026-12-06T02:47:05.266703+00:00 で、SIGHUP 終了が 18 行あった。timeline の終了行と終了コードは取得できず、再接続時に該当プロセスは0件で専用 tmux サーバーも終了していた。ログに容量・書き込みエラーはなく、確認時の空きは 13,646,177,107,968 バイト。詳細は target/batch60/evidence/service-bpf-1-interruption.json。再開後はユーザーの systemd サービスから未完了の工程を直列に実行した。
+
+最初の実行環境複写は /tmp の利用者クォータ上限（Errno 122）で終了した。この準備では試験は開始していない。途中の複製を target/batch60 に退避して、実行環境と試験用一時 DB の置き場を /dev/shm の専用ディレクトリへ移した。
+
+再開用に既設 venv とビルド済み office-mcp・office-inspect を専用 tmpfs に複写し、通常ファイル 4,134 件・418,639,376 バイトの複写元と先の SHA-256、シンボリックリンクの向き先、CPython 3.14.4 と LangGraph 1.2.24 を照合した。サービス有効方式2回目以降・無効方式3回目以降は複写した venv を使用した。各ファイルの実測は target/batch60/evidence/service-runtime-files.json。
+
+有効方式2回目は 28 件成功後、`test_parallel_all_real_pdf_and_attribution` の途中で中断した。systemd の記録は 04:23:20 UTC の カーネル OOM kill、ユニットの使用メモリ最大1.6G、異常終了後の自動再起動を示す。試験ログ最終書き込みは 2026-12-06T04:22:03.604281+00:00、トレースは 2026-12-06T04:23:20.271551+00:00。試験全体の終了コードは取得できなかった。ジャーナル原文は target/batch60/evidence/service-bpf-2-interruption.json。 2026-12-06T04:35:55.904279+00:00 に一時領域の office-mcp と office-inspect を元のビルド成果物と再び SHA-256 で照合し、その同一ファイルへの参照に置き換えた。一時領域で 331,806,536 バイトの重複を解消した。
+
+中断したサービス無効方式の最初の試行は合格件数から除いた。開始は 2026-12-06 00:19:04 UTC。駆動セッションの終了コードは 143、timeline に当該工程の終了行はなく、試験ログは 0 バイト（最終書き込み 2026-12-06T00:19:05.747666+00:00）だった。生トレースは 261 バイト（2026-12-06T00:25:58.130039+00:00）。PID 44237 が PID 1191556 からの SIGHUP で終了した記録がある。送信元が終了を指示した理由は特定できなかった。再開時に対象の生存プロセスは0件、ファイルシステムの空きは 13,805,736,820,736 バイト。ログとトレースに容量不足・書き込みエラーの記録はなかった。原本を保持し、専用 tmux で service-plain-2 から残りを直列に実行した。調査記録は target/batch60/evidence/service-plain-1-interruption.json にある。
+
+製品回帰の名前付き connect・bind は両方式とも各0回。名前なし行は有効 1 件（410行目の detached、同一 PID の後続行なし）、無効 0 件で別計数した。サービス試験には既設の target/batch18/venv（CPython 3.14.4、LangGraph 1.2.24）を使用した。工程を直列で実行し、各開始 UTC・負荷・終了コードを `target/batch60/evidence/timeline.jsonl` に保存した。`serde_json` の `preserve_order` は無効。回帰の生ログ・各方式の trace・`regression-summary.json` は同じ evidence 配下。開発中に新規 stdio 試験が業務検査直後の未作成テーブルを検索したため、未生成 PDF の有無を出力先で確認する形に修正した。D-013 の独立判定は監督側へ引き継ぐ。

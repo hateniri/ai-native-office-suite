@@ -6,6 +6,7 @@ use std::{
 
 pub struct Workspace {
     pub root: PathBuf,
+    pdf_backend: office_pdf::Backend,
 }
 impl Workspace {
     pub fn new(path: &Path) -> std::io::Result<Self> {
@@ -15,7 +16,24 @@ impl Workspace {
                 "ワークスペースのディレクトリを指定してください。",
             ));
         }
-        Ok(Self { root })
+        let pdf_backend = match std::env::var_os("OFFICE_PDF_BACKEND") {
+            None => office_pdf::Backend::default(),
+            Some(name) => name
+                .to_str()
+                .unwrap_or("")
+                .parse()
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?,
+        };
+        Ok(Self { root, pdf_backend })
+    }
+
+    pub fn render_archive(
+        &self,
+        doc: &Document,
+        source: &office_pdf::ArchiveSource<'_>,
+    ) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
+        self.pdf_backend
+            .render(doc, office_pdf::PdfOutput::Finalized(source))
     }
     pub fn path(&self, name: &str) -> Result<PathBuf, Problem> {
         let mut result = self.root.clone();

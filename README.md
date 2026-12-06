@@ -228,7 +228,7 @@ cargo run --locked -p office-pdf -- "/tmp/office-mcp-demo/<生成結果のpath>"
 
 `office-pdf <入力ファイル> <出力.pdf>` は文書を読み取り、検索・コピーできる日本語テキストを持つ配布・印刷用の PDF を作ります。単体テキストと、同じ拡張子の ZIP パッケージを開けます。成功すると出力先とページ数を表示します。入力の拡張子と形式を照合し、指定した PDF は全ページの生成が完了した時点で置き換えます。
 
-Debian 12・Ubuntu 24.04 以降の例です。PDF 生成には Pango 1.50 以降・PangoCairo・Cairo 1.16 以降と、日本語の Noto ゴシック・明朝が必要です。テストでは Python 3 と Ghostscript で生成物を別途読み戻します。
+Debian 12・Ubuntu 24.04 以降の例です。既定の `legacy` 経路には Pango 1.50 以降・PangoCairo・Cairo 1.16 以降と、日本語の Noto ゴシック・明朝が必要です。テストでは Python 3 と Ghostscript で生成物を別途読み戻します。
 
 ```sh
 sudo apt-get install libcairo2 libpangocairo-1.0-0 fonts-noto-cjk python3 ghostscript
@@ -242,6 +242,18 @@ cargo run --locked -p office-pdf -- tests/fixtures/proposal.jslide proposal.pdf
 - **スライド**は原稿の縦横比で1枚につき1ページです。タイトル・本文・表を配布対象とし、発表者ノートは省きます。`hidden: true` のスライドも原稿順に含み、「非表示」と表示します。
 
 PDF の文書情報で元のタイトルと形式（件名）を確認できます。`gothic` と `mincho` はシステムの Noto 日本語フォントに解決し、使用した文字のフォントを PDF に埋め込みます。
+
+### 請求書の krilla 出力
+
+`--backend krilla` は、明細表と請求書レイアウトが各1枚の JSHEET を A4 縦2ページで出力します。通常用はタイトルと形式を公開し、`--archive` は原稿 ID・正規化原稿の SHA-256・原稿の日時を持つ PDF/A-2b を生成します。字体と sRGB プロファイルは実行ファイルに同梱します。用紙、セルの構造、字体、幅や行数が対応範囲を超える場合は理由を返します。[同梱資産と許諾](crates/office-pdf/assets/README.md)
+
+```sh
+cargo run --locked -p office-pdf -- --backend krilla tests/fixtures/invoice.jsheet invoice.pdf
+cargo run --locked -p office-pdf -- --backend krilla --archive tests/fixtures/invoice.jsheet invoice-archive.pdf
+OFFICE_PDF_BACKEND=krilla cargo run --locked -p office-mcp -- --workspace /tmp/office-mcp-demo
+```
+
+stdio の確定では従来の原稿検査と人間の承認を経て、保存版に承認済みの版・ハッシュと確定 ID・日時を埋め込みます。業務検査を通る請求書の例は [invoice-valid.jsheet](tests/fixtures/forms/invoice-valid.jsheet) です。既定ビルドでは `legacy` が有効です。週報・スライドや L1 署名証跡レポートを生成するワークスペースには `legacy` を使います。Linux で同梱資産のみの請求書用実行ファイルを作るには `cargo build --release --locked --no-default-features -p office-pdf -p office-mcp` を使います。この構成の PDF 出力は請求書専用です。
 
 ## ブラウザーで文書・表・スライドを編集する
 

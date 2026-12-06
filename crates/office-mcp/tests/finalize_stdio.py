@@ -287,6 +287,25 @@ def replay(h):
     )
 
 
+def krilla_invoice(h):
+    os.environ["OFFICE_PDF_BACKEND"] = "krilla"
+    name = "invoice.jsheet"
+    args = request([{"assignees": [A]}], "team/" + name)
+    shutil.copyfile(FIXTURES / name, h.folder / name)
+    invalid = h.call(OWNER, "workflow_start", args, "validation_failed")
+    assert invalid["error"]["details"]["issues"] and not list(h.folder.glob("*.pdf"))
+
+    valid = "invoice-valid.jsheet"
+    shutil.copyfile(FIXTURES / "forms" / valid, h.folder / valid)
+    wf = h.call(OWNER, "workflow_start", request([{"assignees": [A]}], "team/" + valid))
+    h.vote(A, wf)
+    state, path = verify(h, wf)
+    assert state["result"]["pages"] == 2 and b"NotoSansJP-Regular" in path.read_bytes()
+    unsupported = start(h)
+    err = h.vote(A, unsupported, error="pdf_generation_failed")
+    assert "請求書専用" in err["error"]["message"] and len(archive_rows(h)) == 1
+
+
 def forms(h):
     shutil.copy2(FIXTURES / "forms" / TEMPLATE, h.folder / TEMPLATE)
     invalid = h.call(
@@ -547,6 +566,7 @@ CASES = {
         authority,
         replay,
         forms,
+        krilla_invoice,
         recover_action,
         original_lost_after_approval,
         slides,

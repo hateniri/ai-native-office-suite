@@ -1,17 +1,10 @@
-use crate::{Result, render_pdf};
-use office_core::{Document, Id};
+use crate::{ArchiveSource, Result, render_pdf};
+use office_core::Document;
 use std::{
     env, fs, io,
     path::PathBuf,
     process::{Command, Stdio},
 };
-
-pub struct ArchiveSource<'a> {
-    pub revision: u64,
-    pub content_hash: &'a str,
-    pub finalized_id: Id,
-    pub finalized_at: &'a str,
-}
 
 // The interpreter reads only our rendered PDF, fixed PostScript and local sRGB profile.
 // Source identity goes through Cairo's PDF string encoder, never through PostScript.
@@ -24,17 +17,11 @@ const OUTPUT_INTENT: &str = r#"[/_objdef {OfficeICC} /type /stream /OBJ pdfmark
 [{Catalog} << /OutputIntents [{OfficeIntent}] >> /PUT pdfmark
 "#;
 
-pub fn render_archive(document: &Document, source: &ArchiveSource<'_>) -> Result<(Vec<u8>, usize)> {
-    let subject = format!(
-        "document_id={} revision={} content_hash={} finalized_id={} finalized_at={} source_created_at={} source_updated_at={}",
-        document.id(),
-        source.revision,
-        source.content_hash,
-        source.finalized_id,
-        source.finalized_at,
-        document.meta().created_at.to_rfc3339(),
-        document.meta().updated_at.to_rfc3339()
-    );
+pub(super) fn render_archive(
+    document: &Document,
+    source: &ArchiveSource<'_>,
+) -> Result<(Vec<u8>, usize)> {
+    let subject = source.subject(document);
     let (input, pages) = render_pdf(document, &subject, Some(source.finalized_at))?;
     let dir = tempfile::tempdir()?;
     fs::write(dir.path().join("input.pdf"), input)?;

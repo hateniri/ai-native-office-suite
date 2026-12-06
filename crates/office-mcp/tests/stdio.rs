@@ -175,6 +175,11 @@ fn finalize_deduplicates_concurrent_starts_and_actions() {
 }
 
 #[test]
+fn krilla_finalizes_approved_invoices_and_reports_unsupported_documents() {
+    scenario("finalize/krilla_invoice");
+}
+
+#[test]
 fn finalize_validates_invoices_and_reuses_resubmission() {
     scenario("finalize/forms");
 }
