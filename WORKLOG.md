@@ -4609,3 +4609,11 @@ python3 -B crates/office-web/tests/smoke.py
 ~~~
 
 実測は Rust/Cargo 1.100.0、Cargo はロックファイルを使い、依存取得後は `--offline`。デスクトップは第62バッチで展開済みの GTK/WebKitGTK 4.1 と `target/batch62/env.sh`、サービスは `target/batch18/venv/bin/python` を使った。生成器を外部で止めていた旧テストは、明示指定した ICC の読み込みを FIFO で同期し、描画中の原稿変更と期限切れを引き続き実ワークフローで検査する。
+
+### 第63バッチの GitHub 反映
+
+実装コミット `79e69117248a5b876533bafbcfff51116a026e43`（親の指示書コミット `abc810dda629e3a48dfed37c4f3df42d28650b32`）を GitHub の main に push した。2026-12-06T20:39:24Z の `git ls-remote origin refs/heads/main`、取得し直した `origin/main`、作業用クローンの `HEAD` はすべて上記の完全ハッシュと一致した。追跡差分は0、未追跡は既存の相談メモ3件。原本は `target/batch63/implementation-push.json`。
+
+さらに GitHub の main を新規クローンし、2026-12-06T20:39:42Z に同じ HEAD とクリーンな状態を確認した。指示書コミットから変更した31パスについて、存在する25ファイルは作業ツリーと SHA-256 が一致し、削除した6パスは両方で消えていた。`docs/DECISIONS.md` の起点からの差分も0。原本は `target/batch63/published-check.json`。
+
+反映記録コミット自体の完全ハッシュ・三者一致・作業ツリーの状態・照合時刻 UTC は、push 後の `target/batch63/push-verification.json` と完了報告に保存する。D-013 の独立判定は監督側の手配を待つ。
