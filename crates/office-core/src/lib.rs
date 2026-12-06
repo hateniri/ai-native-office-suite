@@ -5,6 +5,7 @@ mod error;
 pub mod forms;
 mod json;
 mod markdown;
+mod migration;
 pub mod model;
 pub mod operations;
 mod package;
@@ -16,6 +17,7 @@ pub use edit::{
     edit_file, edit_jmd_text,
 };
 pub use error::{Issue, IssueTarget, LoadError, SaveError};
+pub use migration::migrate;
 pub use model::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -35,7 +37,7 @@ pub enum SaveMode {
 
 /// Detect the container and format from the bytes, independently of the filename.
 pub fn load(bytes: &[u8]) -> Result<Document, LoadError> {
-    if bytes.starts_with(b"PK\x03\x04") {
+    if package::is_package(bytes) {
         package::read(bytes)
     } else {
         load_text(bytes)
@@ -143,13 +145,21 @@ fn load_text(bytes: &[u8]) -> Result<Document, LoadError> {
     Ok(doc)
 }
 
-/// Produce UTF-8/NFC text, with LF line endings and exactly one final newline.
+/// Write the canonical main file, optionally accompanied by its Package sidecars.
 pub fn save(doc: &Document, mode: SaveMode) -> Result<Vec<u8>, SaveError> {
-    if mode == SaveMode::Package {
-        return Err(SaveError(
-            "package writing is unavailable in batch 1".into(),
-        ));
+    let main = save_text(doc)?;
+    match mode {
+        SaveMode::SingleText => Ok(main),
+        SaveMode::Package => package::write(
+            doc.format(),
+            &main,
+            doc.package().unwrap_or(&Default::default()),
+        ),
     }
+}
+
+/// Produce UTF-8/NFC text, with LF line endings and exactly one final newline.
+fn save_text(doc: &Document) -> Result<Vec<u8>, SaveError> {
     let text = match doc {
         Document::Doc(d) => markdown::encode(d)?,
         Document::Sheet(s) => {
@@ -172,26 +182,4 @@ pub fn save(doc: &Document, mode: SaveMode) -> Result<Vec<u8>, SaveError> {
 /// SHA-256 over exactly the bytes returned by SingleText.
 pub fn content_hash(doc: &Document) -> Result<[u8; 32], SaveError> {
     Ok(Sha256::digest(save(doc, SaveMode::SingleText)?).into())
-}
-
-/// Both supported majors currently share the batch-1 structure.
-pub fn migrate(mut doc: Document, from_version: &str) -> Result<Document, LoadError> {
-    let from: Version = from_version
-        .parse()
-        .map_err(|e| LoadError::new(1, 1, "/format_version", e))?;
-    if &from != doc.version() {
-        return Err(LoadError::new(
-            1,
-            1,
-            "/format_version",
-            "source version differs from document",
-        ));
-    }
-    let current = CURRENT_VERSION.parse().expect("valid current version");
-    match &mut doc {
-        Document::Doc(d) => d.header.format_version = current,
-        Document::Sheet(s) => s.format_version = current,
-        Document::Slides(s) => s.format_version = current,
-    }
-    Ok(doc)
 }

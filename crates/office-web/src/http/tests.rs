@@ -190,7 +190,7 @@ fn simultaneous_saves_commit_only_one_revision() {
 }
 
 #[test]
-fn extension_and_content_must_match_and_packages_stay_untouched() {
+fn extension_and_content_must_match_and_invalid_packages_stay_untouched() {
     let sample = Sample::new(REPORT);
     for bytes in [INVOICE, PROPOSAL, b"PK\x03\x04"] {
         fs::write(&sample.file, bytes).unwrap();
@@ -212,6 +212,39 @@ fn extension_and_content_must_match_and_packages_stay_untouched() {
     assert_eq!(mixed.request("GET", "/api/document", None).status, 422);
 }
 
+#[test]
+fn editing_a_package_keeps_the_container_assets_and_original_block_id() {
+    let original = include_bytes!("../../../../tests/fixtures/package/image.jmd");
+    let sample = Sample::new(original);
+    let before = sample.model();
+    assert_eq!(sample.save(&before, json!([])).status, 200);
+    assert_eq!(fs::read(&sample.file).unwrap(), original);
+    let reply = sample.save(&before, json!([heading(&before, "新版の色見本")]));
+    assert_eq!(
+        reply.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let after = sample.model();
+    assert_eq!(before["blocks"][0]["id"], after["blocks"][0]["id"]);
+    assert_ne!(before["content_hash"], after["content_hash"]);
+    let new = office_core::load(&fs::read(&sample.file).unwrap()).unwrap();
+    assert_eq!(
+        new.package().unwrap(),
+        office_core::load(original).unwrap().package().unwrap()
+    );
+    assert_eq!(
+        after["content_hash"],
+        format!(
+            "sha256:{}",
+            office_core::snapshot::digest(
+                &office_core::save(&new, office_core::SaveMode::SingleText).unwrap()
+            )
+        )
+    );
+}
+
 fn quantity(view: &Value, value: &str) -> Value {
     let sheet = &view["sheets"][0];
     json!({"sheet_id":sheet["id"],"target":{"kind":"table","row_id":sheet["rows"][0]["id"],
@@ -219,6 +252,36 @@ fn quantity(view: &Value, value: &str) -> Value {
 }
 fn slide_body(view: &Value, text: &str) -> Value {
     json!({"block_id":view["slides"][0]["blocks"][0]["items"][0]["id"],"inline_path":[0],"text":text})
+}
+
+#[test]
+fn sheet_and_slide_edits_repack_the_original_sidecars() {
+    for (name, main) in [("invoice.jsheet", INVOICE), ("proposal.jslide", PROPOSAL)] {
+        let mut doc = office_core::load(main).unwrap();
+        doc.package_mut()
+            .files
+            .insert("meta/original".into(), b"\x00\xff".as_slice().into());
+        let sample = Sample::named(name, &office_core::save(&doc, doc.save_mode()).unwrap());
+        let before = sample.model();
+        let edit = if name == "invoice.jsheet" {
+            quantity(&before, "4")
+        } else {
+            slide_body(&before, "改訂案")
+        };
+        let reply = sample.save(&before, json!([edit]));
+        assert_eq!(
+            reply.status,
+            200,
+            "{}",
+            String::from_utf8_lossy(&reply.body)
+        );
+        let updated = office_core::load(&fs::read(&sample.file).unwrap()).unwrap();
+        assert_eq!(updated.package().unwrap(), doc.package().unwrap());
+        assert_ne!(
+            office_core::content_hash(&updated).unwrap(),
+            office_core::content_hash(&doc).unwrap()
+        );
+    }
 }
 
 #[test]

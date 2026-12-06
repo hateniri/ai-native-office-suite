@@ -257,7 +257,7 @@ stdio の確定では従来の原稿検査と人間の承認を経て、保存�
 
 ## ブラウザーで文書・表・スライドを編集する
 
-`office-web` は起動時に選んだ1ファイルを開きます。拡張子と内容が一致する単体テキストの `.jmd`・`.jsheet`・`.jslide` に対応しています。週報はコピーを作って起動できます。
+`office-web` は起動時に選んだ1ファイルを開きます。拡張子と内容が一致する `.jmd`・`.jsheet`・`.jslide` に対応し、単体テキストと ZIP パッケージのどちらも元の形式で保存します。週報はコピーを作って起動できます。
 
 ```sh
 cp tests/fixtures/weekly-report.jmd /tmp/weekly-report.jmd
@@ -311,7 +311,7 @@ python3 crates/office-web/tests/smoke.py
 
 ## 第1バッチの読み書きコア
 
-`office-core` はバイト列から形式を判別し、文書を編集可能な Rust のモデルに読み込みます。出力は UTF-8、NFC、LF の単体テキストで、末尾に改行を1つ置きます。`content_hash` はこの出力の SHA-256 です。
+`office-core` はバイト列から形式を判別し、文書を編集可能な Rust のモデルに読み込みます。単体テキストと Package 内の主ファイルには UTF-8、NFC、LF を使い、末尾に改行を1つ置きます。`content_hash` はこの正規化テキストの SHA-256 です。
 
 | 拡張子 | 内容 | サンプル |
 |---|---|---|
@@ -349,7 +349,7 @@ CLI は形式、題名、文書 ID、内容ハッシュと件数を表示しま�
 ### ライブラリから使う
 
 ```rust
-use office_core::{load, save, validate, content_hash, SaveMode};
+use office_core::{load, save, validate, content_hash};
 
 fn rename(input: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut doc = load(input)?;
@@ -358,10 +358,12 @@ fn rename(input: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     }
     doc.meta_mut().title = "十一月の報告".into();
     let _digest = content_hash(&doc)?;
-    Ok(save(&doc, SaveMode::SingleText)?)
+    Ok(save(&doc, doc.save_mode())?)
 }
 ```
 
-ZIP は先頭のマジックで判別します。`manifest.json` の `format`、`format_version`、`main` と `files` を読みます。`files` は主ファイル・アセット・派生物について `path` と SHA-256 の16進表記 `sha256` を持つ配列です。主ファイルは `document.jmd`、`sheet.jsheet`、`slides.jslide` のいずれかです。単体テキストに保存すると、アセットへの参照パスが本文に残ります。画像を利用する場合は同じ相対パスに実体を配置してください。
+ZIP は先頭のマジックで判別します。`manifest.json` の `format`、`format_version`、`main` と `files` を読みます。`files` は主ファイル・アセット・派生物について `path` と SHA-256 の16進表記 `sha256` を持つ配列です。主ファイルは `document.jmd`、`sheet.jsheet`、`slides.jslide` のいずれかです。
+
+`save(&doc, SaveMode::Package)` は主ファイルに加え、`doc.package_mut().files` に登録された `assets/<ULID>.<拡張子>` と `meta/` 配下のファイルをパス順に格納します。画像を含む原稿の例は [色見本](tests/fixtures/package/image.jmd) です。Package 内の画像・添付参照が欠けている場合、`validate` は `missing_asset` と参照の位置を返します。単体テキストに保存すると、アセットへの参照パスが本文に残ります。画像を利用する場合は同じ相対パスに実体を配置してください。
 
 JSON の構造検証には同梱の [JSON Schema 2020-12](docs/schemas/office-file.json) を使います。形式 0.x と 1.x を読み、保存時は 1.0 に揃えます。JMD の手書き文書には初回読み込みで再現可能なブロック ID を割り当てます。保存後は表のセルや箇条書き内部の段落も同じ ID で再編集できます。仕様の補足と実測結果は [作業記録](WORKLOG.md) にあります。

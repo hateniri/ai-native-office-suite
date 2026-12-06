@@ -10,9 +10,10 @@ use serde_json::{Map, Value};
 pub use sheets::*;
 pub use slides::*;
 use std::{
+    collections::BTreeMap,
     fmt,
     str::FromStr,
-    sync::{LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex},
 };
 use ulid::{Generator, Ulid};
 
@@ -70,6 +71,15 @@ pub struct Version(String);
 impl Version {
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    pub(crate) fn major(&self) -> u64 {
+        self.0
+            .split_once('.')
+            .unwrap()
+            .0
+            .parse()
+            .expect("validated major")
     }
 }
 
@@ -203,6 +213,16 @@ pub struct DocFile {
     pub header: DocHeader,
     pub blocks: Vec<Block>,
     pub warnings: Vec<crate::Issue>,
+    pub package: Option<PackageContents>,
+}
+
+/// Sidecars keyed by their exact ZIP path. Cloning a document for an edit
+/// shares the immutable bytes, including files no block currently references.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PackageContents {
+    pub files: BTreeMap<String, Arc<[u8]>>,
+    pub(crate) manifest_extra: Extra,
+    pub(crate) member_extra: BTreeMap<String, Extra>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +233,37 @@ pub enum Document {
 }
 
 impl Document {
+    pub fn package(&self) -> Option<&PackageContents> {
+        match self {
+            Self::Doc(d) => d.package.as_ref(),
+            Self::Sheet(s) => s.package.as_ref(),
+            Self::Slides(s) => s.package.as_ref(),
+        }
+    }
+
+    pub(crate) fn package_slot(&mut self) -> &mut Option<PackageContents> {
+        match self {
+            Self::Doc(d) => &mut d.package,
+            Self::Sheet(s) => &mut s.package,
+            Self::Slides(s) => &mut s.package,
+        }
+    }
+
+    /// Attach, replace or remove sidecars, preparing a text document for Package saving.
+    pub fn package_mut(&mut self) -> &mut PackageContents {
+        self.package_slot()
+            .get_or_insert_with(PackageContents::default)
+    }
+
+    /// Preserve the source container when editing in place, including an empty Package.
+    pub fn save_mode(&self) -> crate::SaveMode {
+        if self.package().is_some() {
+            crate::SaveMode::Package
+        } else {
+            crate::SaveMode::SingleText
+        }
+    }
+
     pub fn format(&self) -> Format {
         match self {
             Self::Doc(_) => Format::Jmd,
@@ -246,6 +297,13 @@ impl Document {
             Self::Doc(d) => &d.header.format_version,
             Self::Sheet(s) => &s.format_version,
             Self::Slides(s) => &s.format_version,
+        }
+    }
+    pub(crate) fn version_mut(&mut self) -> &mut Version {
+        match self {
+            Self::Doc(d) => &mut d.header.format_version,
+            Self::Sheet(s) => &mut s.format_version,
+            Self::Slides(s) => &mut s.format_version,
         }
     }
     pub(crate) fn warnings_mut(&mut self) -> &mut Vec<crate::Issue> {

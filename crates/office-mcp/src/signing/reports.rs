@@ -23,6 +23,7 @@ pub fn seal(db: &Connection, ws: &crate::workspace::Workspace, e: &Envelope) -> 
         header,
         blocks: Vec::new(),
         warnings: Vec::new(),
+        package: None,
     };
     let mut lines=vec![format!("対象文書　{}",e.target.source_name),format!("依頼者　{}",e.created_by),
         format!("確定 PDF　{}",e.target.finalized_id),format!("最終ハッシュ　{}",e.target.document_hash),

@@ -79,10 +79,7 @@ impl Editor {
             .ok_or_else(|| Error::new(422, "対応する拡張子は .jmd、.jsheet、.jslide です。"))?;
         let path = path.canonicalize()?;
         if !path.is_file() {
-            return Err(Error::new(
-                422,
-                "単体テキストの通常ファイルを指定してください。",
-            ));
+            return Err(Error::new(422, "文書の通常ファイルを指定してください。"));
         }
         let editor = Self { path, name, format };
         editor.get()?;
@@ -90,12 +87,6 @@ impl Editor {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Document, Error> {
-        if bytes.starts_with(b"PK\x03\x04") {
-            return Err(Error::new(
-                422,
-                "ZIP パッケージは再保存できません。単体テキストを開いてください。",
-            ));
-        }
         let doc = load(bytes).map_err(|e| Error::new(422, e))?;
         if doc.format() != self.format {
             return Err(Error::new(

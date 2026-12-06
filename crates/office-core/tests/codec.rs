@@ -276,7 +276,16 @@ fn current_previous_and_unsupported_majors() {
         let doc = load(&bytes(&v)).unwrap();
         assert_eq!(doc.version().as_str(), version);
         assert_eq!(json(&canonical(&doc))["format_version"], "1.0");
-        assert_eq!(migrate(doc, version).unwrap().version().as_str(), "1.0");
+        if version == "0.7" {
+            assert_eq!(migrate(doc, version).unwrap().version().as_str(), "1.0");
+        } else {
+            assert!(
+                migrate(doc, version)
+                    .unwrap_err()
+                    .message
+                    .contains("previous major")
+            );
+        }
     }
     for version in ["-1.0", "2.0", "v1", "1.0.0"] {
         let input = format!("{{\n \"format\":\"jsheet\",\n \"format_version\":\"{version}\"\n}}");
@@ -401,7 +410,11 @@ fn zip_stored_and_deflated_open_as_the_same_three_documents() {
                 content_hash(&single).unwrap(),
                 content_hash(&from_zip).unwrap()
             );
-            assert!(save(&from_zip, SaveMode::Package).is_err());
+            let written = save(&from_zip, SaveMode::Package).unwrap();
+            assert_eq!(
+                save(&load(&written).unwrap(), SaveMode::Package).unwrap(),
+                written
+            );
         }
     }
 }

@@ -72,6 +72,7 @@ impl View {
             header: SEED.header.clone(),
             blocks,
             warnings: Vec::new(),
+            package: None,
         };
         save(&Document::Doc(doc), SaveMode::SingleText).unwrap()
     }

@@ -1,13 +1,17 @@
-use crate::{Document, Extra, Format, Id, LoadError, Version};
-use serde::Deserialize;
+mod references;
+pub(crate) use references::missing_assets;
+
+use crate::{Document, Extra, Format, Id, LoadError, PackageContents, SaveError, Version};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::BTreeSet,
     io::{Cursor, Read, Write},
 };
-use zip::ZipArchive;
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Manifest {
     format: Format,
     format_version: Version,
@@ -15,15 +19,15 @@ struct Manifest {
     main: String,
     files: Vec<Member>,
     #[serde(flatten)]
-    _extra: Extra,
+    extra: Extra,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Member {
     path: String,
     sha256: String,
     #[serde(flatten)]
-    _extra: Extra,
+    extra: Extra,
 }
 
 struct Limits {
@@ -40,6 +44,10 @@ const DEFAULT_LIMITS: Limits = Limits {
 
 pub(crate) fn read(bytes: &[u8]) -> Result<Document, LoadError> {
     read_with_limits(bytes, DEFAULT_LIMITS)
+}
+
+pub(crate) fn is_package(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04")
 }
 
 fn at(path: &str, message: impl std::fmt::Display) -> LoadError {
@@ -76,10 +84,14 @@ fn check_directory(mut directory: &[u8], unique: usize) -> Result<(), LoadError>
     Ok(())
 }
 
-fn permitted_member(path: &str, main: &str) -> bool {
-    if path.split('/').any(|part| {
+fn safe_path(path: &str) -> bool {
+    !path.split('/').any(|part| {
         matches!(part, "" | "." | "..") || part.contains('\\') || part.chars().any(char::is_control)
-    }) {
+    })
+}
+
+fn permitted_sidecar(path: &str) -> bool {
+    if !safe_path(path) {
         return false;
     }
     if let Some(asset) = path.strip_prefix("assets/") {
@@ -87,7 +99,11 @@ fn permitted_member(path: &str, main: &str) -> bool {
             id.parse::<Id>().is_ok() && !ext.contains('/') && ext.split('.').all(|s| !s.is_empty())
         });
     }
-    path == main || path.starts_with("meta/")
+    path.starts_with("meta/")
+}
+
+fn permitted_member(path: &str, main: &str) -> bool {
+    path == main || permitted_sidecar(path)
 }
 
 /// Enforce the limit on both the declared length and the bytes actually read.
@@ -143,50 +159,214 @@ fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError>
             format!("expected {}", manifest.format.main_file()),
         ));
     }
-    let mut remaining: BTreeSet<_> = zip
-        .file_names()
-        .filter(|n| *n != "manifest.json" && !n.ends_with('/'))
-        .map(str::to_owned)
-        .collect();
+    let mut remaining = BTreeSet::new();
+    for name in zip.file_names() {
+        if let Some(dir) = name.strip_suffix('/') {
+            if !safe_path(dir) || !(dir == "assets" || dir == "meta" || dir.starts_with("meta/")) {
+                return Err(at(name, "unexpected ZIP directory"));
+            }
+        } else if name != "manifest.json" {
+            remaining.insert(name.to_owned());
+        }
+    }
     if !remaining.contains(main) {
         return Err(at(main, "main file is missing"));
     }
     let mut main_bytes = Vec::new();
-    for member in &manifest.files {
+    let mut contents = PackageContents {
+        manifest_extra: manifest.extra,
+        ..Default::default()
+    };
+    for member in manifest.files {
         let path = &member.path;
         if !permitted_member(path, main) || !remaining.remove(path) {
             return Err(at(path, "unexpected, missing or duplicate manifest entry"));
         }
-        let mut hash = Sha256::new();
-        let used = if path == main {
-            let used = copy_member(&mut zip, path, limits.main.min(budget), &mut main_bytes)?;
-            hash.update(&main_bytes);
-            used
+        let limit = if path == main {
+            limits.main.min(budget)
         } else {
-            copy_member(&mut zip, path, budget, &mut hash)?
+            budget
         };
-        budget -= used;
-        if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&member.sha256) {
+        let mut data = Vec::new();
+        budget -= copy_member(&mut zip, path, limit, &mut data)?;
+        if !format!("{:x}", Sha256::digest(&data)).eq_ignore_ascii_case(&member.sha256) {
             return Err(at(path, "SHA-256 differs from manifest"));
+        }
+        if !member.extra.is_empty() {
+            contents.member_extra.insert(path.clone(), member.extra);
+        }
+        if path == main {
+            main_bytes = data;
+        } else {
+            contents.files.insert(member.path, data.into());
         }
     }
     if let Some(path) = remaining.first() {
         return Err(at(path, "file missing from manifest"));
     }
-    let doc = crate::load_text(&main_bytes).map_err(|mut e| {
+    let mut doc = crate::load_text(&main_bytes).map_err(|mut e| {
         e.location = format!("{}{}", main, e.location);
         e
     })?;
     if doc.format() != manifest.format || doc.version() != &manifest.format_version {
         return Err(at(main, "format or version differs from manifest"));
     }
+    *doc.package_slot() = Some(contents);
     Ok(doc)
+}
+
+/// Original main bytes for the editor's explicit-null/omitted-member guard.
+/// Callers have already opened and verified the source with load.
+pub(crate) fn source_main(bytes: &[u8], format: Format) -> Result<Cow<'_, [u8]>, SaveError> {
+    if !is_package(bytes) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| SaveError(e.to_string()))?;
+    let mut main = Vec::new();
+    copy_member(&mut zip, format.main_file(), DEFAULT_LIMITS.main, &mut main)
+        .map_err(|e| SaveError(e.to_string()))?;
+    Ok(Cow::Owned(main))
+}
+
+pub(crate) fn write(
+    format: Format,
+    main: &[u8],
+    contents: &PackageContents,
+) -> Result<Vec<u8>, SaveError> {
+    write_with_limits(format, main, contents, DEFAULT_LIMITS)
+}
+
+fn write_with_limits(
+    format: Format,
+    main: &[u8],
+    contents: &PackageContents,
+    limits: Limits,
+) -> Result<Vec<u8>, SaveError> {
+    let main_name = format.main_file();
+    for path in contents.files.keys() {
+        if !permitted_sidecar(path) || path.len() > usize::from(u16::MAX) {
+            return Err(SaveError(format!("{path}: invalid package sidecar path")));
+        }
+    }
+    let entries = std::iter::once((main_name, main)).chain(
+        contents
+            .files
+            .iter()
+            .map(|(path, data)| (path.as_str(), data.as_ref())),
+    );
+    let mut budget = limits.total;
+    let mut files = Vec::new();
+    for (path, data) in entries.clone() {
+        let limit = if path == main_name {
+            limits.main.min(budget)
+        } else {
+            budget
+        };
+        if data.len() as u64 > limit {
+            return Err(SaveError(format!(
+                "{path}: uncompressed data exceeds the {limit}-byte limit"
+            )));
+        }
+        budget -= data.len() as u64;
+        files.push(Member {
+            path: path.to_owned(),
+            sha256: format!("{:x}", Sha256::digest(data)),
+            extra: contents.member_extra.get(path).cloned().unwrap_or_default(),
+        });
+    }
+    // Check the actual serialized references after Unicode normalization and
+    // the format of the main file before publishing its manifest.
+    let canonical = crate::load_text(main).map_err(|e| SaveError(e.to_string()))?;
+    if canonical.format() != format {
+        return Err(SaveError(format!(
+            "{main_name}: incorrect main file format"
+        )));
+    }
+    if let Some(issue) = missing_assets(&canonical, contents).first() {
+        return Err(SaveError(format!("{}: {}", issue.location, issue.message)));
+    }
+    let manifest = Manifest {
+        format,
+        format_version: canonical.version().clone(),
+        main: main_name.to_owned(),
+        files,
+        extra: contents.manifest_extra.clone(),
+    };
+    let mut json = serde_json::to_vec_pretty(&manifest).map_err(|e| SaveError(e.to_string()))?;
+    json.push(b'\n');
+    if json.len() as u64 > limits.manifest.min(budget) {
+        return Err(SaveError(
+            "manifest.json: uncompressed data exceeds package limit".into(),
+        ));
+    }
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::default())
+        .unix_permissions(0o644);
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (path, data) in std::iter::once(("manifest.json", json.as_slice())).chain(entries) {
+        zip.start_file(path, options)
+            .map_err(|e| SaveError(e.to_string()))?;
+        zip.write_all(data).map_err(|e| SaveError(e.to_string()))?;
+    }
+    Ok(zip
+        .finish()
+        .map_err(|e| SaveError(e.to_string()))?
+        .into_inner())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    #[test]
+    fn writer_obeys_reader_size_limits_including_manifest_bytes() {
+        let doc =
+            crate::load_text(include_bytes!("../../../tests/fixtures/invoice.jsheet")).unwrap();
+        let main = crate::save_text(&doc).unwrap();
+        let mut contents = PackageContents::default();
+        contents
+            .files
+            .insert("meta/info".into(), b"note".as_slice().into());
+        let bytes = write(doc.format(), &main, &contents).unwrap();
+        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+        let m = zip.by_name("manifest.json").unwrap().size();
+        let d = main.len() as u64;
+        for (manifest, main_limit, total) in [
+            (m - 1, d, m + d + 4),
+            (m, d - 1, m + d + 4),
+            (m, d, m + d + 3),
+        ] {
+            assert!(
+                write_with_limits(
+                    doc.format(),
+                    &main,
+                    &contents,
+                    Limits {
+                        manifest,
+                        main: main_limit,
+                        total
+                    }
+                )
+                .unwrap_err()
+                .0
+                .contains("limit")
+            );
+        }
+        let limits = || Limits {
+            manifest: m,
+            main: d,
+            total: m + d + 4,
+        };
+        assert_eq!(
+            write_with_limits(doc.format(), &main, &contents, limits()).unwrap(),
+            bytes
+        );
+        assert_eq!(
+            read_with_limits(&bytes, limits()).unwrap().package(),
+            Some(&contents)
+        );
+    }
 
     #[test]
     fn member_names_require_package_relative_paths_and_asset_ids() {

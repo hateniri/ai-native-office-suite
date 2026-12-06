@@ -17,6 +17,8 @@ pub struct SheetFile {
     pub extra: Extra,
     #[serde(skip)]
     pub warnings: Vec<crate::Issue>,
+    #[serde(skip)]
+    pub package: Option<super::PackageContents>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

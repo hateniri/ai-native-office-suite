@@ -72,6 +72,7 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
         header: wire.header,
         blocks,
         warnings: Vec::new(),
+        package: None,
     }))
 }
 

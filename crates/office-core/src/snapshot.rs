@@ -58,6 +58,17 @@ type Result<T> = std::result::Result<T, Error>;
 pub fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
+/// Public revision hash for a checked core write. Its main file is already
+/// canonical. For arbitrary input, open a Snapshot to normalize the document.
+pub fn saved_content_hash(
+    bytes: &[u8],
+    format: Format,
+) -> std::result::Result<String, crate::SaveError> {
+    Ok(format!(
+        "sha256:{}",
+        digest(&crate::package::source_main(bytes, format)?)
+    ))
+}
 /// Hash a file of arbitrary size without copying it into memory.
 pub fn digest_reader(mut reader: impl std::io::Read) -> std::io::Result<String> {
     let mut digest = Sha256::new();

@@ -127,6 +127,11 @@ pub fn validate(doc: &Document) -> Vec<Issue> {
             }
         }
     }
+    if let Some(contents) = doc.package() {
+        check
+            .issues
+            .extend(crate::package::missing_assets(doc, contents));
+    }
     check.issues
 }
 

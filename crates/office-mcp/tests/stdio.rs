@@ -38,6 +38,10 @@ fn edit_move_confirm_delete_and_replay_blocks() {
     scenario("document_changes");
 }
 #[test]
+fn editing_and_generating_packages_publish_the_canonical_main_hash() {
+    scenario("package_edits");
+}
+#[test]
 fn update_typed_rows_and_layout_then_confirm_deletion() {
     scenario("sheet_changes");
 }

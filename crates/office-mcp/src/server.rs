@@ -454,9 +454,10 @@ impl Server {
         }
         let changed = prepared.bytes.as_deref().filter(|b| *b != s.bytes);
         let rev = s.revision + u64::from(changed.is_some());
-        // Checked core writes produce precisely the bytes used by content_hash.
         let hash = changed
-            .map(|b| format!("sha256:{}", digest(b)))
+            .map(|b| snapshot::saved_content_hash(b, s.document.format()))
+            .transpose()
+            .map_err(|e| problem(e.into()))?
             .unwrap_or_else(|| s.content_hash.clone());
         let mut result = success(s, prepared.result);
         result["revision"] = json!(rev);
@@ -500,7 +501,8 @@ impl Server {
         let relative = path
             .strip_prefix(&self.workspace.root)
             .expect("workspace template");
-        let hash = format!("sha256:{}", digest(&generated.bytes));
+        let hash = snapshot::saved_content_hash(&generated.bytes, generated.format)
+            .map_err(|e| problem(e.into()))?;
         let result = json!({"ok":true,"document_id":generated.id,"revision":1,"content_hash":hash,"path":relative,"template_id":s.document.id()});
         let mut audit = req.audit(s, "applied", 1, &hash, false);
         audit["template_id"] = json!(s.document.id());

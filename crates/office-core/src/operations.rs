@@ -113,9 +113,6 @@ pub struct Prepared {
 }
 
 pub fn prepare(source: &[u8], original: &Document, change: Change) -> Result<Prepared> {
-    if source.starts_with(b"PK\x03\x04") {
-        return Err(Problem::unsupported("パッケージは読み取り専用です。"));
-    }
     let mut next = original.clone();
     let (result, removed) = match &mut next {
         Document::Doc(d) => blocks::apply(d, change)?,
@@ -140,8 +137,8 @@ pub fn prepare(source: &[u8], original: &Document, change: Change) -> Result<Pre
             book => {
                 // Verify that unchanged source extensions and explicit members survive
                 // canonicalization before allowing a structural update or row removal.
-                edit::checked_json_save(source, original.clone())?;
-                edit::checked_json_model(book)?
+                edit::check_json_source(source, original.clone())?;
+                edit::checked_json_save(None, book)?
             }
         })
     };

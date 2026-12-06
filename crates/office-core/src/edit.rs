@@ -2,7 +2,7 @@
 //! and opaque source stay with the original model rather than coming from a UI.
 use crate::{
     Block, BlockKind, CURRENT_VERSION, DocFile, Document, Format, Id, Inline, InlineKind,
-    InlineValue, KnownBlock, SaveError, SaveMode, load, save,
+    InlineValue, KnownBlock, SaveError, load, save,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -10,7 +10,7 @@ mod structured;
 pub use structured::{
     CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, edit_file,
 };
-pub(crate) use structured::{checked_json_model, checked_json_save};
+pub(crate) use structured::{check_json_source, checked_json_save};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,7 +33,7 @@ pub struct TextEdit {
     pub text: String,
 }
 
-/// Apply the batch atomically and return canonical single-text bytes. None
+/// Apply the batch atomically and return bytes in the original container. None
 /// means keep the original file verbatim, including its Markdown/YAML spelling.
 pub fn edit_jmd_text(doc: &DocFile, edits: &[TextEdit]) -> Result<Option<Vec<u8>>, SaveError> {
     if edits.is_empty() {
@@ -54,7 +54,7 @@ fn edit_jmd<'a>(
 
 pub(crate) fn checked_jmd_save(expected: DocFile) -> Result<Vec<u8>, SaveError> {
     let document = Document::Doc(expected);
-    let bytes = save(&document, SaveMode::SingleText)?;
+    let bytes = save(&document, document.save_mode())?;
     let Document::Doc(mut actual) = load(&bytes).map_err(|e| SaveError(e.to_string()))? else {
         return Err(SaveError("JMD として再読込できません".into()));
     };

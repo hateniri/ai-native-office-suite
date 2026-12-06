@@ -209,11 +209,6 @@ pub fn generate_from_template(
     title: &str,
     actor: &str,
 ) -> Result<Generated> {
-    if source.starts_with(b"PK\x03\x04") {
-        return Err(Problem::unsupported(
-            "テンプレートは単体テキストで指定してください。",
-        ));
-    }
     if title.trim().is_empty() {
         return Err(Problem::invalid("/title", "題名を指定してください。"));
     }
@@ -251,7 +246,7 @@ pub fn generate_from_template(
             fill_blocks(&mut d.blocks, &data.fields)?;
         }
         Document::Sheet(s) => {
-            edit::checked_json_save(source, template.clone())?;
+            edit::check_json_source(source, template.clone())?;
             s.id = id;
             fill_book(s, data)?;
         }
@@ -266,7 +261,7 @@ pub fn generate_from_template(
     }
     let bytes = match doc {
         Document::Doc(d) => edit::checked_jmd_save(d)?,
-        book => edit::checked_json_model(book)?,
+        book => edit::checked_json_save(None, book)?,
     };
     Ok(Generated { id, format, bytes })
 }

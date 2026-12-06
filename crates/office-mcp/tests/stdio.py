@@ -1,6 +1,7 @@
 """Exercise the shipped MCP executable as a JSON-RPC stdio client."""
 import concurrent.futures
 import contextlib
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = ROOT / "tests/fixtures"
@@ -104,6 +106,39 @@ def inspect(path):
 def check_save(path, result, revision):
     assert result["revision"] == revision
     assert result["content_hash"] == inspect(path), result
+
+
+def package_edits(binary, root):
+    path = root / DOC
+    shutil.copyfile(FIXTURES / "package/image.jmd", path)
+
+    def contents(path):
+        with zipfile.ZipFile(path) as archive:
+            return {k: archive.read(k) for k in archive.namelist() if k.startswith(("assets/", "meta/"))}
+
+    def check(path, metadata, revision):
+        with zipfile.ZipFile(path) as archive:
+            main = archive.read("document.jmd")
+        assert metadata["content_hash"] == "sha256:" + sha256(main).hexdigest()
+        assert contents(path) == files
+        check_save(path, metadata, revision)
+
+    files = contents(path)
+    with client(binary, root) as c:
+        before = c.call("file_read_meta", {"path": DOC})
+        check(path, before, 1)
+        edit = {"path": DOC, "base_revision": 1, "meta": {"title": "改訂色見本"}, "idempotency_key": "color-edit"}
+        after = c.call("doc_update_meta", edit)
+        check(path, after, 2)
+        assert before["document_id"] == after["document_id"] and before["content_hash"] != after["content_hash"]
+        assert c.call("doc_update_meta", edit) == after
+        readback = c.call("file_read_meta", {"document_id": after["document_id"]})
+        check(path, readback, 2)
+
+        generated = c.call("generate_from_template", {
+            "template_id": DOC, "base_revision": 2, "data": {}, "title": "控え", "idempotency_key": "color-copy"})
+        assert generated["document_id"] != after["document_id"]
+        check(root / generated["path"], generated, 1)
 
 
 def audit(root):
@@ -433,7 +468,7 @@ def boundaries(binary, root):
 
 
 if __name__ == "__main__":
-    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots, computed_table, limits, boundaries)}
+    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots, computed_table, limits, boundaries, package_edits)}
     with tempfile.TemporaryDirectory(prefix="office-mcp-") as tmp:
         root = Path(tmp)
         for name in GOLDEN:

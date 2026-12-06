@@ -1,7 +1,7 @@
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
 use crate::{
-    CURRENT_VERSION, Document, Id, SaveError, SaveMode, Sheet, SheetFile, SlidesFile, load_text,
-    save,
+    CURRENT_VERSION, Document, Id, SaveError, Sheet, SheetFile, SlidesFile, load, load_text,
+    package, save_text,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -90,13 +90,13 @@ pub enum FileEdit {
     Slide(SlideTextEdit),
 }
 
-/// Apply edits to one single-text source. None instructs a caller to retain
+/// Apply edits in the source container. None instructs a caller to retain
 /// its original bytes. No failed or partially applied batch produces output.
 pub fn edit_file(source: &[u8], edits: &[FileEdit]) -> Result<Option<Vec<u8>>, SaveError> {
     if edits.is_empty() {
         return Ok(None);
     }
-    let doc = load_text(source).map_err(|e| SaveError(e.to_string()))?;
+    let doc = load(source).map_err(|e| SaveError(e.to_string()))?;
     let (changed, doc) = match doc {
         Document::Doc(jmd) => {
             let blocks = edits
@@ -114,7 +114,7 @@ pub fn edit_file(source: &[u8], edits: &[FileEdit]) -> Result<Option<Vec<u8>>, S
     if !changed {
         return Ok(None);
     }
-    checked_json_save(source, doc).map(Some)
+    checked_json_save(Some(source), doc).map(Some)
 }
 
 fn wrong_format() -> SaveError {
@@ -211,32 +211,38 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
     Ok(edit_blocks(groups, blocks, crate::Format::Jslide)? || changed)
 }
 
-pub(crate) fn checked_json_model(mut expected: Document) -> Result<Vec<u8>, SaveError> {
-    let bytes = save(&expected, SaveMode::SingleText)?;
+// Structural changes can intentionally remove keys. Verify the unedited source
+// before performing such a change, including the original main file of a ZIP.
+pub(crate) fn check_json_source(source: &[u8], mut original: Document) -> Result<(), SaveError> {
+    original.package_slot().take();
+    checked_json_save(Some(source), original).map(|_| ())
+}
+
+pub(crate) fn checked_json_save(
+    source: Option<&[u8]>,
+    mut expected: Document,
+) -> Result<Vec<u8>, SaveError> {
+    let contents = expected.package_slot().take();
+    let bytes = save_text(&expected)?;
     let actual = load_text(&bytes).map_err(|e| SaveError(e.to_string()))?;
-    let current = CURRENT_VERSION.parse().expect("current version");
-    match &mut expected {
-        Document::Sheet(s) => s.format_version = current,
-        Document::Slides(s) => s.format_version = current,
-        Document::Doc(_) => unreachable!(),
-    }
+    *expected.version_mut() = CURRENT_VERSION.parse().expect("current version");
     expected.warnings_mut().clear();
     if expected != actual {
         return Err(SaveError("保存すると指定した編集以外の値が変わります。数式列の保存値と空セルを確認してください。".into()));
     }
-    Ok(bytes)
-}
-
-pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec<u8>, SaveError> {
-    let bytes = checked_json_model(expected)?;
     // The typed model cannot distinguish omitted optional fields from an
     // explicit null or empty list. Refuse a write that would erase a source key.
-    let read_json =
-        |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
-    let mut original = read_json(source)?;
-    crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
-    check_members(&original, &read_json(&bytes)?, "")?;
-    Ok(bytes)
+    if let Some(source) = source {
+        let read_json =
+            |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
+        let mut original = read_json(&package::source_main(source, expected.format())?)?;
+        crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
+        check_members(&original, &read_json(&bytes)?, "")?;
+    }
+    match contents {
+        Some(contents) => package::write(actual.format(), &bytes, &contents),
+        None => Ok(bytes),
+    }
 }
 
 fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveError> {

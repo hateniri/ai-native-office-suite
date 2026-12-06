@@ -115,6 +115,7 @@ impl Tree {
             header: self.header.clone(),
             blocks,
             warnings: vec![],
+            package: None,
         }
     }
     fn children(
