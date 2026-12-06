@@ -4324,3 +4324,26 @@ Package 内で画像・リンク・添付などの参照先が欠けている場
 `migrate` は入力版と文書の版を照合し、出発 major に登録された移行関数を順に適用する。登録した 0.x → 1.0 は同じ構造を引き継ぐ。0.17 のスライドで文書・ブロックの ID、未知ブロックの内容、拡張項目、同梱ファイルを照合する試験を追加した。現行 1.0 の再適用は無変更。2.0、不正な版表記、文書と異なる入力版、1.42 からの逆向き移行には `/format_version` のエラーを返す。保存時の版は仕様1.3に従い 1.0。
 
 実 stdio で色見本の ID `01J9Z3K7Q8M2N4P6R8T0V2X4Y6` を開き、題名を変更した。版は1→2、内容ハッシュは `e869356d…` → `9158e3e8…`。題名を戻した版3では ZIP の全1,763バイトが元に戻った。外部で未参照 .bin とその manifest ハッシュを更新すると版は4になり、公開内容ハッシュは主ファイルの `e869356d…` と一致した。この Package をテンプレートに生成した原稿は別 ID・版1で、同梱3件が元の実バイトと一致した。`office-inspect` のハッシュと stdio の編集・生成応答を主ファイルから独立に計算した SHA-256 と照合した。`--print-registry` は公開34件・登録60件、88,499バイトが既存定義と一致した。PDF CLI は同じ原稿から1ページ・106,444バイトを出力し、テキスト抽出で見出し「色見本」を確認した。各収録項目と入口の実測原本は `target/batch61/measurements.json`。
+
+### 回帰試験と自己検証
+
+| 試験 | 結果 |
+|---|---|
+| 製品 `cargo test --locked --offline --workspace` | 239件成功、失敗・無視0件。第60バッチの226件から13件増。実 stdio の117件を含む |
+| 監査プローブ `plugin_row_audit_` の単独実行 | 23件成功、失敗・無視0件 |
+| サービス `python -B -m unittest discover -v -s tests` | 39件成功、3,773.196秒。失敗・エラー・スキップ0件 |
+| 共同編集実験 `experiments/collab-proto` | 79件成功、失敗・無視0件 |
+| fmt・Clippy | 製品・共同編集実験の fmt 検査はともに出力0バイト。製品ワークスペースの全ターゲットで Clippy 警告0件 |
+| Web | localhost の HTTP で3形式を編集・再保存し、未編集保存の全バイトと編集後の office-inspect ハッシュを照合 |
+
+追加13件は Package の統合試験9件、書き出し上限1件、実 stdio 1件、Web 2件。正規 Package の2回生成・再保存がフィクスチャの全バイトと一致し、3形式とも SingleText と Package の主ファイルが双方向で一致した。改変 PNG の ZIP CRC を再計算しても manifest の SHA-256 不一致を検出した。既存の重複、manifest 不一致、上限、パスの負例も通過した。JSON の編集では Package 内の元の主ファイルを使って、明示された項目が失われる書き込みも検出する。共同編集実験側は既存のテキスト文書を作る2箇所で同梱ファイルなしを指定した。
+
+開発中のフィクスチャでは Markdown の画像リンクを手書きの表記で格納したため、最初の比較2件で主ファイルに差が出た。Python 側でリンク先を JMD の正規表記にそろえ、実 stdio で書き戻した Package と全バイトを照合した。回帰の初回は実行環境の切り替えで終了143になり、製品のコンパイル中とサービスの途中結果を集計から除外した。上表は最終ビルドの全件実行で終了0を確認した結果である。サービスには既設 venv と内容を照合した一時複製（CPython 3.14.4、LangGraph 1.2.24）を使った。原本は `target/batch61/checks.jsonl`、`regression-summary.json`、`interruption.json` と各試験ログ。
+
+### 第61バッチの GitHub 反映
+
+回帰試験中に、共有作業ツリーの実装26ファイルが `cd25f682a18946b85887e7ea03fed2898015e038`、ここまでの Package 実測が `5d60aa6e4fcbd6b427d4161cd47db46ca5cb19c6` として main に反映された。`git push origin main` は終了0で反映済みと応答した。2026-12-06T12:03:28Z に ls-remote・origin/main・ローカル HEAD の完全ハッシュが後者で一致し、追跡差分0件、未追跡は着手時の相談メモ3件だった。[実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/cd25f682a18946b85887e7ea03fed2898015e038)・[実測コミット](https://github.com/hateniri/ai-native-office-suite/commit/5d60aa6e4fcbd6b427d4161cd47db46ca5cb19c6)
+
+GitHub から新しく複製し、2026-12-06T12:03:41Z に検証時の実装・試験・フィクスチャ等26ファイルの SHA-256 と WORKLOG の全バイトを照合した。指示書コミット以降の変更27ファイルがすべて一致し、複製の作業ツリーは清浄だった。照合原本は `target/batch61/published-main.json` と `self-check.json`。
+
+この回帰結果と反映記録を加えたコミットが第61バッチの最終報告対象である。push 後の完全ハッシュ、三者一致、作業ツリー状態と照合時刻（UTC）は Git 管理外の `target/batch61/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側へ引き継ぐ。
