@@ -41,13 +41,13 @@ impl std::error::Error for Error {}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct SaveRequest {
+pub struct SaveRequest {
     pub base_revision: String,
     pub edits: Vec<FileEdit>,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct View {
+pub struct View {
     pub file_name: String,
     #[serde(flatten)]
     content: Content,
@@ -69,6 +69,10 @@ pub struct Editor {
 
 impl Editor {
     pub fn open(path: &Path) -> Result<Self, Error> {
+        Self::open_with_view(path).map(|(editor, _)| editor)
+    }
+
+    pub fn open_with_view(path: &Path) -> Result<(Self, View), Error> {
         let name = path
             .file_name()
             .ok_or_else(|| Error::new(422, "文書のファイル名を指定してください。"))?
@@ -82,8 +86,8 @@ impl Editor {
             return Err(Error::new(422, "文書の通常ファイルを指定してください。"));
         }
         let editor = Self { path, name, format };
-        editor.get()?;
-        Ok(editor)
+        let view = editor.get()?;
+        Ok((editor, view))
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Document, Error> {
@@ -112,12 +116,12 @@ impl Editor {
         })
     }
 
-    pub(crate) fn get(&self) -> Result<View, Error> {
+    pub fn get(&self) -> Result<View, Error> {
         let bytes = fs::read(&self.path)?;
         self.view(self.decode(&bytes)?, revision(&bytes))
     }
 
-    pub(crate) fn save(&self, request: &SaveRequest) -> Result<View, Error> {
+    pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
         let original = fs::read(&self.path)?;
         let base = revision(&original);
         if base != request.base_revision {

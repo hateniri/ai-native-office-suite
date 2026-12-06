@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/office-core", "crates/office-inspect", "crates/office-web", "crates/office-pdf", "crates/office-mcp"]
+exclude = ["crates/office-desktop"]
 resolver = "2"
 
 [workspace.package]

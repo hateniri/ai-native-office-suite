@@ -4347,3 +4347,67 @@ Package 内で画像・リンク・添付などの参照先が欠けている場
 GitHub から新しく複製し、2026-12-06T12:03:41Z に検証時の実装・試験・フィクスチャ等26ファイルの SHA-256 と WORKLOG の全バイトを照合した。指示書コミット以降の変更27ファイルがすべて一致し、複製の作業ツリーは清浄だった。照合原本は `target/batch61/published-main.json` と `self-check.json`。
 
 この回帰結果と反映記録を加えたコミットが第61バッチの最終報告対象である。push 後の完全ハッシュ、三者一致、作業ツリー状態と照合時刻（UTC）は Git 管理外の `target/batch61/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側へ引き継ぐ。
+
+## 第62バッチ　Tauri 2 のデスクトップ版
+
+指示書の起点は第61バッチ判定記録 `e1b8e19e85e0a663d01b84235ab09c0cbde36403`。指示書だけのコミット `cda397c49f20f47fda9b15e1cc0c1b6008c657f5` を main に push した。2026-12-06T16:41:47Z に `git ls-remote origin refs/heads/main`、`origin/main`、ローカル HEAD の完全ハッシュと、未追跡の相談メモ3件だけが残ることを検査してから着手した。原本は `target/batch62/instructions-verification.json`。既設の `.git` はこの実行環境から読み取り専用で、通常の `git add` は index.lock の作成で終了128だった。そこで GitHub から `target/batch62/main` に main を複製し、複製の `core.worktree` を元の作業ツリーに設定している。本バッチのローカル参照と状態は `git -C target/batch62/main rev-parse HEAD origin/main`、`git -C target/batch62/main status --porcelain=v1 --untracked-files=all` で再現できる。[指示書](docs/BATCH62_INSTRUCTIONS.md)
+
+### 構成と保存
+
+製品の他の実行ファイルと同じ `crates/office-*` の命名で `crates/office-desktop` を追加した。GUI のプラットフォーム依存・Cargo 機能の統合を既存のサーバーと CLI から切り離すため、ルートのワークスペースから除外し、専用の Cargo.lock を管理する。ウィンドウは1枚。Tauri の `frontendDist` が `../office-web/ui` を直接取り込むため、同じ HTML・CSS・生成済み JS がブラウザーと WebView で動く。開発用サーバーも不要で、標準の debug ビルドから組み込み資産を使う。バンドルは Office Editor 0.1.0、仮識別子 `org.example.office-editor`。PNG・ICO・ICNS は既存の文書アイコンを基にした仮画像。識別子と配布用の図案の正式決定は監督側に引き継ぐ。[バンドル設定](crates/office-desktop/tauri.conf.json)
+
+「開く」で OS のファイル選択を呼ぶ。IPC には現在の選択番号と文書ビューを返し、保存先のパスは Rust 側が保持する。ファイルを開けなかった場合とダイアログのキャンセル時は、前の文書と未保存の入力が残る。未保存の入力を破棄するファイル切り替えには確認がある。選択番号の照合で、同じバイト列の別ファイルに古い画面から書き込むことも防ぐ。読み込みと保存は HTTP 版と同じ `office_web::Editor` から `office-core` を使う。競合検出の `base_revision` はファイル全体の SHA-256、公開用の `content_hash` は正規化した主ファイルの SHA-256。無編集の保存、Package の同梱物、変更時の決定的直列化と比較付き置換は既存の処理を通る。デスクトップの未対応形式・読み込み失敗・競合は既存画面のエラー欄に表示する。[文書セッション](crates/office-desktop/src/lib.rs)・[編集層](crates/office-web/src/document.rs)
+
+### 再現手順
+
+リポジトリのルートで実行する。Linux は GTK 3 と WebKitGTK 4.1 の開発パッケージが必要。Ubuntu では Rust ツールチェーンと `build-essential pkg-config libdbus-1-dev libgtk-3-dev libwebkit2gtk-4.1-dev` を使う。画面を変更した場合は `tsc -p crates/office-web/ui` で同梱の JS を更新する。Rust だけでコマンド層を検証する手順も同じマニフェストから実行できる。[Tauri のプラットフォーム要件](https://v2.tauri.app/start/prerequisites/)
+
+~~~sh
+app=crates/office-desktop/Cargo.toml
+cargo test --locked --manifest-path "$app" --no-default-features
+cargo check --locked --manifest-path "$app" --all-targets
+cargo build --locked --manifest-path "$app"
+cargo run --locked --manifest-path "$app"
+cargo test --locked --manifest-path "$app"
+cargo clippy --locked --manifest-path "$app" --all-targets -- -D warnings
+~~~
+
+この機は Ubuntu 26.04.1 x86_64、rustc/cargo 1.100.0。着手時の pkg-config は GTK 3.24.52 を検出したが `webkit2gtk-4.1`、`javascriptcoregtk-4.1`、`libsoup-3.0` の3件は失敗した。システム用の導入ヘルパーは存在しなかったため、Ubuntu の APT が選択した26パッケージを `apt-get download` で取得し、`dpkg-deb -x` で作業領域へ展開した。WebKitGTK と JavaScriptCoreGTK は 2.52.6、libsoup は 3.6.6。取得記録は `target/batch62/apt-download.log`、パッケージ名は `native-packages.txt` にある。この配置では `. target/batch62/env.sh` で pkg-config、リンカー、ローダーを展開先に向ける。Cargo は `target/batch62/desktop-target` に未最適化の debug ビルドを出力する。ビルド時の `CARGO_PROFILE_DEV_DEBUG=0` はデバッグ情報の生成量を抑えるための測定条件。
+
+リンクの初回は `-lsoup-3.0` の解決で失敗した。開発パッケージの相対リンクが指す実体はシステム側だけにあったため、展開先に同じ Ubuntu 版の `libsoup-3.0-0` も追加して再ビルドした。Tauri 2.13.0、tauri-build 2.8.0、tauri-plugin-dialog 2.9.0。成功した実行ファイルは `target/batch62/desktop-target/debug/office-desktop`、47,140,648 バイト、SHA-256 は `6f7cecd2564e11cd81cdcaa344b4003cb2bf3cf9df78bf6a8c64c038499f23aa`。初回のリンカー出力は `desktop-build-first.log`、終了0の再ビルドは `desktop-build.log` にある。
+
+ディストリビューション版 WebKit は補助プロセスの場所に絶対パスを使う。ユーザー領域へ展開した状態で直接起動すると `WebKitNetworkProcess` が見つからなかった。仮想 X ディスプレイ上で PRoot により展開済みの補助プロセスをそのパスに対応付け、実行ファイルを起動した。これはこの機の測定用で、通常のシステムインストールでは不要。PRoot は ptrace 方式（`PROOT_NO_SECCOMP=1`）で動かし、アプリ本体とシステムの WebKit 設定を変更せずに測定した。通常起動では「文書エディター」のウィンドウ1枚と WebKit の補助プロセスを観測。アプリのプロセスグループが保有する待受状態の TCP ソケットは IPv4・IPv6 合計0件だった。観測原本は `target/batch62/plain-window.json`。WebDriver は別の GUI 試験でのみ起動した。
+
+### コマンド層の検証
+
+`cargo test --locked --manifest-path crates/office-desktop/Cargo.toml` と、同じコマンドに `--no-default-features` を付けた構成で、同じ6件が各1回ずつ成功した。下の3件はそれぞれ新規セッションで再読み込みし、保存前後の無編集保存が全バイト一致することも確認した。期待値は既存の HTTP スモークと共通。残る3件は画像入り Package を編集・再読み込みして戻した全1,763バイトの一致、主ファイルのハッシュが等しい外部変更との競合、読み込み失敗後の選択保持と同一内容の別ファイルへの古い保存拒否を検査する。[コマンド層の往復試験](crates/office-desktop/tests/documents.rs)
+
+| 原稿 | 編集 | 保存後の content_hash |
+|---|---|---|
+| weekly-report.jmd | 見出しに「（確認済み）」を追加 | `sha256:7578a66ba578eab28a990a3152f60f26759b9ab672c7a2e52847e402d80ad081` |
+| invoice.jsheet | 明細の数量を3から4に変更 | `sha256:16ab070b0413099655b921c3cdf4ed2bc2e5a6cc60b793b60ecec553b4a766fc` |
+| proposal.jslide | 1枚目の本文を「初週は三つの現場で試します。」に変更 | `sha256:07d3cbc9a13cbb7aa7bfc93de790ec3422e0861d3a27cc61a0f08067defeb096` |
+
+Xvfb 上の実 WebView で `tauri://localhost/` を確認した。「開く」から GTK のファイル選択で上表の3原稿の複製を順に選び、既存の見出し入力・セル入力・スライド本文入力で編集した。保存後の画面に出たハッシュ、`current_document` によるディスクからの読み戻し、別プロセスの `office-inspect` が3件とも上表と一致した。保存時の実体は順に2,170・3,026・2,043バイト。最後のスライドに外部から LF を1バイト追加して画面から再び保存すると、競合のメッセージと入力中の「競合確認」が画面に残り、外部変更後の2,044バイトがそのまま保持された。生ログと保存直後の検査値は `target/batch62/gui-smoke.log`・`gui-cases.jsonl`、画面は同ディレクトリの `desktop-window.png`（通常起動）、`desktop-saved.png`（週報の保存）、`desktop-conflict.png`（競合）にある。実画面の操作には作業領域に展開した WebKitWebDriver、Xvfb と Openbox を使用した。
+
+同じ週報1ファイルを保存した後、Xvfb・PRoot 下で WebKitWebDriver の `POST /session/<id>/refresh` が一度 `Session terminated without a reply` を返した。ページ全体の再描画に関するこの試行は合格件数に含めていない。上の「読み戻し」はアプリ自身の `current_document` が保存先を再読した結果で、コマンド層の試験では選択状態を新しく作って再度ファイルを開いた。再現入力と試行ログは `tests/fixtures/weekly-report.jmd` と `target/batch62/gui-smoke-fifth.log`。通常起動と保存操作は別途確認した。
+
+### 回帰試験と自己検証
+
+| 対象 | 実測 |
+|---|---|
+| デスクトップ | GUI 有効の debug 実ビルド・全ターゲットの `cargo check` 成功。コマンド層は6件成功、GUI 依存なしでも同じ6件成功 |
+| 監査プローブ | `cargo test --locked --offline -p office-mcp --test stdio plugin_row_audit_` で23件成功・失敗0・無視0。製品の stdio 試験の内数 |
+| サービス | `services/workflow-langgraph` で `python -B -m unittest discover -v -s tests` を実行。39件成功、2,302.205秒、失敗・エラー・スキップ0 |
+| 共同編集実験 | `cargo test --locked --offline --manifest-path experiments/collab-proto/Cargo.toml` で79件成功・失敗0・無視0 |
+| HTTP 版 | `python3 -B crates/office-web/tests/smoke.py`。実際の loopback 接続で3形式を開いて編集・再保存。無編集保存は編集の前後各3回で全バイト一致し、保存結果は上表のハッシュと一致 |
+| fmt・Clippy | 製品ワークスペース、デスクトップ、共同編集実験で `cargo fmt --all --check` の出力は各0バイト。製品ワークスペースとデスクトップはそれぞれ全ターゲットの `cargo clippy --locked --offline --all-targets -- -D warnings` が警告0件（製品は `--workspace` 付き） |
+| UI の生成物 | TypeScript 6.0.3 で別の出力先に再生成。app.js・dom.js・sheets.js の3ファイルすべてが同梱 JS と全バイト一致 |
+
+サービスは既設 venv の一時複製（CPython 3.14.4）と既存の debug の office-mcp・office-inspect を使った。UTC 16:43:20 開始、17:21:48 終了。原本は `target/batch62/service-first.log`、他の各検査は同ディレクトリの `probes-debug.log`・`collab.log`・`web-final.log`・`desktop-check.log`・`desktop-clippy.log`・`product-clippy-final.log` にある。
+
+製品の初回 debug 実行では stdio の117件中116件成功、1件失敗だった。既存の `composite_expires_parent_and_envelope_together` は週報を使う複合承認に30秒の期限を設定する。この試行は署名段階に進む前の `workflow_approve` で既に `status=expired`、`validation_failed` が返った。単独の再現コマンド `python3 -B crates/office-mcp/tests/composite_stdio.py expiry "$PWD/target/debug/office-mcp"` は終了0。同じテストは製品全体の release 再実行でも成功した。期限・テスト本体・製品の承認処理に変更は加えていない。初回ログは `target/batch62/product.log`、原稿は `tests/fixtures/weekly-report.jmd`。
+
+今回のソースでビルドした release の office-mcp・office-inspect を `OFFICE_MCP_BIN`・`OFFICE_INSPECT_BIN` に指定したサービスの再実行も、同じ39件が全件成功（1,965.614秒）。原本は `target/batch62/service.log`。
+
+製品ワークスペースの全件を `CARGO_BUILD_JOBS=3 RUST_TEST_THREADS=2 CARGO_TARGET_DIR="$PWD/target/batch62/product-release" cargo test --release --locked --offline --workspace` で検証した。239件成功、失敗・無視0件。内訳は office-core 87件、office-inspect 2件、office-mcp 120件（実 stdio の117件を含む）、office-pdf 17件、office-web 13件。第61バッチの製品239件、監査23件、サービス39件、共同編集実験79件を維持し、別クレートのデスクトップ試験6件が加わった。製品全件の出力は `target/batch62/product-release.log`、試験件数・実行ファイル・画面と HTTP のハッシュの照合結果は `target/batch62/regression-summary.json` に保存した。

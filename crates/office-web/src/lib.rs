@@ -1,7 +1,7 @@
 mod document;
 mod http;
 
-pub use document::Editor;
+pub use document::{Editor, Error as EditorError, SaveRequest, View};
 use std::io::{self, BufRead, Write};
 
 /// Read one HTTP request and write its full response on the given streams.

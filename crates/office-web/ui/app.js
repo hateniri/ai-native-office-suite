@@ -1,16 +1,18 @@
 import { element } from "./dom.js";
 import { sheetSection } from "./sheets.js";
+const desktop = window.__TAURI__?.core;
 function byId(id) {
     return document.getElementById(id);
 }
 let model;
 let editing = false;
-let busy = false;
+let busy;
 const changes = new Map();
 const cellChanges = new Map();
 const readButton = byId("read");
 const editButton = byId("edit");
 const saveButton = byId("save");
+const openButton = byId("open-file");
 const status = byId("status");
 const paper = byId("document");
 const toc = byId("contents");
@@ -25,10 +27,12 @@ function current(id, path, part, original = "") {
     return changes.get(key(id, path, part))?.text ?? original;
 }
 function controls() {
-    readButton.disabled = editButton.disabled = saveButton.disabled = busy || !model;
+    openButton.disabled = !!busy;
+    readButton.disabled = editButton.disabled = saveButton.disabled = !!busy || !model;
     readButton.setAttribute("aria-pressed", String(!editing));
     editButton.setAttribute("aria-pressed", String(editing));
-    status.textContent = busy ? "保存中…" : changes.size || cellChanges.size ? "未保存の変更あり" : "保存済み";
+    status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
+        !model ? "「開く」で文書を選択してください" : changes.size || cellChanges.size ? "未保存の変更あり" : "保存済み";
 }
 function dirty() { receipt.hidden = true; controls(); }
 function input(id, path, part, original, label) {
@@ -348,8 +352,10 @@ function showError(e) {
     errorBox.textContent = e instanceof Error ? e.message : String(e);
     errorBox.hidden = false;
 }
-async function request(init) {
-    const res = await fetch("/api/document", init);
+async function webDocument(payload) {
+    const res = await fetch("/api/document", payload && {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
     const data = await res.json();
     if (!res.ok)
         throw new Error(data.error ?? "文書を読み書きできませんでした。");
@@ -361,19 +367,48 @@ function mode(next) {
     editing = next;
     render();
 }
+async function openFile() {
+    if (!desktop || busy)
+        return;
+    busy = "open";
+    paper.inert = true;
+    controls();
+    try {
+        const view = await desktop.invoke("open_document", {
+            hasChanges: changes.size + cellChanges.size > 0
+        });
+        if (!view)
+            return;
+        model = view;
+        editing = false;
+        changes.clear();
+        cellChanges.clear();
+        errorBox.hidden = receipt.hidden = true;
+        render();
+    }
+    catch (e) {
+        showError(e);
+    }
+    finally {
+        busy = undefined;
+        paper.inert = false;
+        controls();
+    }
+}
 async function save() {
     if (!model || busy)
         return;
     const active = document.activeElement;
     const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
         [active.selectionStart, active.selectionEnd] : null;
-    busy = true;
+    busy = "save";
     paper.inert = true;
     errorBox.hidden = receipt.hidden = true;
     controls();
     try {
-        model = await request({ method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ base_revision: model.revision, edits: [...changes.values(), ...cellChanges.values()] }) });
+        const request = { base_revision: model.revision, edits: [...changes.values(), ...cellChanges.values()] };
+        model = desktop ? await desktop.invoke("save_document", { selection: model.selection, request })
+            : await webDocument(request);
         changes.clear();
         cellChanges.clear();
         render();
@@ -384,7 +419,7 @@ async function save() {
         showError(e);
     }
     finally {
-        busy = false;
+        busy = undefined;
         paper.inert = false;
         controls();
         if (active instanceof HTMLElement && active.id) {
@@ -398,6 +433,8 @@ async function save() {
 readButton.addEventListener("click", () => mode(false));
 editButton.addEventListener("click", () => mode(true));
 saveButton.addEventListener("click", save);
+openButton.hidden = !desktop;
+openButton.addEventListener("click", openFile);
 document.addEventListener("keydown", e => {
     if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -410,8 +447,27 @@ window.addEventListener("beforeunload", e => {
         e.returnValue = "";
     }
 });
-request().then(view => { model = view; render(); }).catch(e => {
-    status.textContent = "読込エラー";
-    paper.setAttribute("aria-busy", "false");
-    showError(e);
-});
+async function loadDocument() {
+    busy = "open";
+    controls();
+    try {
+        const view = desktop ? await desktop.invoke("current_document") : await webDocument();
+        busy = undefined;
+        if (view) {
+            model = view;
+            render();
+        }
+        else
+            controls();
+    }
+    catch (e) {
+        busy = undefined;
+        controls();
+        status.textContent = "読込エラー";
+        showError(e);
+    }
+    finally {
+        paper.setAttribute("aria-busy", "false");
+    }
+}
+void loadDocument();

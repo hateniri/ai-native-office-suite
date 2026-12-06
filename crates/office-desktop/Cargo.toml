@@ -1,0 +1,28 @@
+[package]
+name = "office-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[[bin]]
+name = "office-desktop"
+path = "src/main.rs"
+required-features = ["gui"]
+
+[features]
+default = ["gui", "custom-protocol"]
+gui = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
+custom-protocol = ["tauri?/custom-protocol"]
+
+[dependencies]
+office-web = { path = "../office-web" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
