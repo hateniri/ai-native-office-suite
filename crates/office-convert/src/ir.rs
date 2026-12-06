@@ -10,7 +10,7 @@ pub struct Workbook {
     pub warnings: Vec<Warning>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Warning {
     pub code: &'static str,
     pub location: String,
@@ -100,7 +100,7 @@ pub struct Cell {
 pub enum Value {
     Empty,
     String(Rc<str>),
-    Number(f64),
+    Number(serde_json::Number),
     Boolean(bool),
     Error(String),
 }

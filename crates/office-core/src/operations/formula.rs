@@ -111,6 +111,12 @@ pub struct Evaluator<'a> {
     active: HashSet<Key>,
 }
 impl<'a> Evaluator<'a> {
+    /// Compare calculated and stored JSON values using the formula engine's
+    /// exact decimal and displayed-text equality rules.
+    pub fn values_equal(left: &Value, right: &Value) -> Result<bool> {
+        Ok(Scalar::read(left)?.equals(&Scalar::read(right)?))
+    }
+
     pub fn new(book: &'a SheetFile) -> Self {
         Self::with_book(Some(book))
     }

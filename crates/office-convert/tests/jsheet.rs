@@ -1,0 +1,551 @@
+use office_convert::{
+    convert::{Comparison, Conversion, Report, convert_xlsx, to_jsheet},
+    ir::{self, Warning},
+    read_xlsx,
+};
+use office_core::{
+    Document, LayoutSheet, SaveMode, Sheet, SheetFile, load, operations::Evaluator, save,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{Cursor, Write},
+    path::{Path, PathBuf},
+    process::Command,
+};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+fn layout(book: &SheetFile, index: usize) -> &LayoutSheet {
+    let Sheet::Layout(s) = &book.sheets[index] else {
+        panic!("expected layout")
+    };
+    s
+}
+
+fn roundtrip(book: SheetFile) -> SheetFile {
+    let doc = Document::Sheet(book);
+    let bytes = save(&doc, SaveMode::SingleText).unwrap();
+    let restored = load(&bytes).unwrap();
+    assert!(doc == restored, "core save/load changed the model");
+    assert!(office_core::validate(&restored).is_empty());
+    assert!(
+        save(&restored, SaveMode::SingleText).unwrap() == bytes,
+        "second save changed bytes"
+    );
+    let Document::Sheet(book) = restored else {
+        panic!("expected jsheet")
+    };
+    book
+}
+
+fn expected_scalar(value: &ir::Value) -> Value {
+    match value {
+        ir::Value::Empty => Value::Null,
+        ir::Value::String(s) => json!(s),
+        ir::Value::Number(n) => json!(n),
+        ir::Value::Boolean(b) => json!(b),
+        ir::Value::Error(code) => json!({"x-xlsx:error":code}),
+    }
+}
+
+fn check_borders(source: &ir::Sheet, sheet: &LayoutSheet, warnings: &[Warning]) {
+    let bordered: Vec<_> = source
+        .cells
+        .iter()
+        .filter(|c| !c.style.borders.is_empty())
+        .collect();
+    assert_eq!(sheet.borders.len(), bordered.len());
+    for (cell, saved) in bordered.into_iter().zip(&sheet.borders) {
+        assert_eq!(saved.range, cell.reference);
+        let mut edges = BTreeMap::new();
+        match saved.preset.as_deref().unwrap() {
+            "all-thin" | "outer-thick-inner-thin" => {
+                let line = if saved.preset.as_deref() == Some("all-thin") {
+                    "thin"
+                } else {
+                    "thick"
+                };
+                for side in ["top", "bottom", "left", "right"] {
+                    edges.insert(side, line);
+                }
+            }
+            "none" => {}
+            other => panic!("unexpected preset {other}"),
+        }
+        for side in ["top", "bottom", "left", "right"] {
+            if let Some(line) = saved.extra.get(side) {
+                edges.insert(side, line.as_str().unwrap());
+            }
+        }
+        if let Some(unmapped) = saved.extra.get("x-xlsx:unmapped_edges") {
+            for (side, line) in unmapped.as_object().unwrap() {
+                let location = format!("{}!{}/{side}", source.name, cell.reference);
+                assert!(
+                    warnings
+                        .iter()
+                        .any(|w| w.code == "unsupported_border" && w.location == location)
+                );
+                edges.insert(side, line.as_str().unwrap());
+            }
+        }
+        let expected: BTreeMap<_, _> = cell
+            .style
+            .borders
+            .iter()
+            .filter(|(_, line)| line.as_str() != "none")
+            .map(|(s, l)| (s.as_str(), l.as_str()))
+            .collect();
+        assert_eq!(edges, expected, "{}!{}", source.name, cell.reference);
+    }
+}
+
+/// Check every physical cell, including styled blanks and merge followers.
+fn check_fixture(path: &Path) -> (SheetFile, Report) {
+    let bytes = fs::read(path).unwrap();
+    let ir = read_xlsx(Cursor::new(&bytes)).unwrap();
+    let Conversion { sheet_file, report } = convert_xlsx(Cursor::new(&bytes)).unwrap();
+    let book = roundtrip(sheet_file);
+    assert_eq!(
+        book.meta.source.as_ref().unwrap(),
+        json!({
+            "sha256":format!("{:x}", Sha256::digest(&bytes)),
+            "converter_version":concat!("office-convert/", env!("CARGO_PKG_VERSION"))
+        })
+        .as_object()
+        .unwrap()
+    );
+    assert_eq!(book.sheets.len(), ir.sheets.len());
+    let mut evaluator = Evaluator::new(&book);
+    for (i, source) in ir.sheets.iter().enumerate() {
+        let s = layout(&book, i);
+        assert_eq!(s.name, source.name);
+        assert_eq!(
+            (s.grid.rows, s.grid.columns),
+            (source.max_row, source.max_column)
+        );
+        assert_eq!(s.cells.len(), source.cells.len());
+        assert_eq!(
+            s.merges.iter().map(|r| &r.range).collect::<Vec<_>>(),
+            source.merges.iter().collect::<Vec<_>>()
+        );
+        let dimensions = &s.extra["x-xlsx:dimensions"];
+        assert_eq!(
+            dimensions,
+            &json!({
+                "column_width_unit":"excel_character", "row_height_unit":"pt",
+                "default_column_width":source.default_column_width, "base_column_width":source.base_column_width,
+                "default_row_height":source.default_row_height, "column_widths":source.columns, "row_heights":source.rows,
+            })
+        );
+        let page = s.grid.page.as_ref().unwrap();
+        assert_eq!(page.size.as_deref(), Some("A4"));
+        assert_eq!(
+            page.orientation.as_deref(),
+            Some(source.page.orientation.as_str())
+        );
+        let print = s.print.as_ref().unwrap();
+        assert_eq!(print.fit_to_page, Some(source.page.fit_to_page));
+        assert_eq!(
+            print.extra["x-xlsx:margins_inches"],
+            json!(source.page.margins)
+        );
+        if !source.page.print_areas.is_empty() {
+            assert_eq!(
+                print.extra["x-xlsx:print_areas"],
+                json!(source.page.print_areas)
+            );
+        }
+        check_borders(source, s, &report.warnings);
+        for (original, cell) in source.cells.iter().zip(&s.cells) {
+            assert_eq!(cell.reference, original.reference);
+            assert_eq!(
+                cell.format.as_deref(),
+                Some(original.number_format.as_ref())
+            );
+            if let Some(formula) = &original.formula {
+                let check = report
+                    .cells
+                    .iter()
+                    .find(|c| c.sheet == s.name && c.reference == cell.reference)
+                    .unwrap();
+                assert_eq!(check.formula, *formula);
+                if check.evaluated {
+                    assert_eq!(cell.value, format!("={formula}"));
+                    assert!(!cell.extra.contains_key("x-xlsx:formula"));
+                    let calculated = evaluator.layout_cell(s, cell).unwrap();
+                    assert_eq!(Some(calculated), check.calculated_value);
+                } else {
+                    assert_eq!(cell.extra["x-xlsx:formula"], *formula);
+                    assert_eq!(
+                        cell.value,
+                        original
+                            .cached_value
+                            .as_ref()
+                            .map_or(Value::Null, expected_scalar)
+                    );
+                    assert_eq!(check.comparison, Comparison::NotCompared);
+                    assert!(!check.reasons.is_empty());
+                }
+            } else {
+                assert_eq!(cell.value, expected_scalar(&original.value));
+                assert!(!cell.extra.contains_key("x-xlsx:formula"));
+            }
+        }
+    }
+    (book, report)
+}
+
+#[test]
+fn six_originals_and_six_cached_forms_match_ir_and_manifest() {
+    let manifest: BTreeMap<String, BTreeMap<String, Value>> =
+        serde_json::from_slice(&fs::read(fixtures().join("manifest.json")).unwrap()).unwrap();
+    let forms: &[(&str, &[&str], &[&str])] = &[
+        ("daily_report", &[], &[]),
+        ("estimate", &["E7", "E8", "E9"], &["E11", "E12"]),
+        ("grid_form", &["G10"], &[]),
+        ("inspection", &[], &[]),
+        ("invoice", &["F9", "F10", "F11", "F12"], &["F16"]),
+        ("purchase_order", &["F6", "F7", "F8"], &[]),
+    ];
+    assert_eq!(manifest.len(), forms.len());
+    assert_eq!(manifest.values().map(BTreeMap::len).sum::<usize>(), 22);
+    for &(form, evaluated, review) in forms {
+        let file = format!("sample_{form}.xlsx");
+        let expected = &manifest[&file];
+        for cached in [false, true] {
+            let path = fixtures()
+                .join(if cached { "cached" } else { "" })
+                .join(&file);
+            let (_, report) = check_fixture(&path);
+            let n = &report.summary;
+            assert_eq!(
+                (
+                    n.total,
+                    n.matched,
+                    n.mismatched,
+                    n.unevaluated,
+                    n.needs_review
+                ),
+                (
+                    expected.len(),
+                    if cached { evaluated.len() } else { 0 },
+                    0,
+                    expected.len() - evaluated.len(),
+                    review.len()
+                ),
+                "{path:?}"
+            );
+            assert_eq!(report.cells.len(), expected.len());
+            for check in &report.cells {
+                let r = check.reference.as_str();
+                assert_eq!(check.evaluated, evaluated.contains(&r), "{form}!{r}");
+                assert_eq!(check.needs_review, review.contains(&r), "{form}!{r}");
+                if cached {
+                    assert!(
+                        Evaluator::values_equal(check.cached_value.as_ref().unwrap(), &expected[r])
+                            .unwrap()
+                    );
+                    if check.evaluated {
+                        assert_eq!(check.comparison, Comparison::Matched);
+                        assert!(
+                            Evaluator::values_equal(
+                                check.calculated_value.as_ref().unwrap(),
+                                &expected[r]
+                            )
+                            .unwrap()
+                        );
+                    }
+                } else {
+                    assert_eq!(check.comparison, Comparison::NotCompared);
+                    assert!(
+                        check.cached_value.is_none()
+                            && check.reasons.iter().any(|r| r.code == "missing_cache")
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn three_otaru_public_forms_preserve_physical_structure() {
+    for (form, cells, merges, columns, rows) in [
+        ("construction", 2106, 116, 16384, 60),
+        ("goods", 5590, 165, 388, 500),
+        ("services", 7230, 118, 388, 500),
+    ] {
+        let path = fixtures()
+            .join("public")
+            .join(format!("otaru_invoice_{form}_invoice.xlsx"));
+        let (book, report) = check_fixture(&path);
+        let s = layout(&book, 0);
+        let dims = &s.extra["x-xlsx:dimensions"];
+        assert_eq!(
+            (
+                book.sheets.len(),
+                s.cells.len(),
+                s.merges.len(),
+                report.summary.total
+            ),
+            (1, cells, merges, 0)
+        );
+        assert_eq!(dims["column_widths"].as_object().unwrap().len(), columns);
+        assert_eq!(dims["row_heights"].as_object().unwrap().len(), rows);
+    }
+}
+
+#[test]
+fn hidden_layout_print_images_and_merge_follower_edges_roundtrip() {
+    let mut ir =
+        read_xlsx(fs::File::open(fixtures().join("sample_grid_form.xlsx")).unwrap()).unwrap();
+    let s = &mut ir.sheets[0];
+    s.visibility = "veryHidden".into();
+    s.hidden_columns.insert(2);
+    s.default_rows_hidden = true;
+    s.hidden_rows.insert(8);
+    s.visible_rows.insert(9);
+    s.columns.clear();
+    s.rows.insert(9, 21.5);
+    s.base_column_width = Some(8);
+    s.default_column_width = None;
+    s.default_row_height = None;
+    s.page.paper_size = 999;
+    s.page.orientation = "default".into();
+    s.page.fit_to_width = 0;
+    s.page.fit_to_height = 3;
+    s.page.row_breaks = vec![11];
+    s.page.column_breaks = vec![4];
+    s.page.print_areas = vec!["A1:C11".into(), "E1:E2".into()];
+    s.merges = vec!["A1:B2".into()];
+    s.images.push(ir::Image {
+        part: "xl/media/image1.png".into(),
+        sha256: "ab".repeat(32),
+        anchor: ir::Anchor {
+            kind: "twoCellAnchor".into(),
+            from: Some(ir::Marker {
+                cell: "B4".into(),
+                column_offset: 300,
+                row_offset: 500,
+            }),
+            to: Some(ir::Marker {
+                cell: "E10".into(),
+                column_offset: 20,
+                row_offset: 40,
+            }),
+            ..Default::default()
+        },
+    });
+    for (cell, reference, edges) in [
+        (0, "A1", vec![("top", "medium"), ("left", "thin")]),
+        (1, "B1", vec![("right", "double")]),
+        (2, "A2", vec![("bottom", "thick")]),
+        (3, "B2", vec![("bottom", "dashed")]),
+    ] {
+        let c = &mut s.cells[cell];
+        c.reference = reference.into();
+        std::rc::Rc::make_mut(&mut c.style).borders = edges
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+    }
+    s.cells.truncate(4);
+    let Conversion { sheet_file, report } = to_jsheet(&ir, [1; 32]).unwrap();
+    let book = roundtrip(sheet_file);
+    let s = layout(&book, 0);
+    assert_eq!(s.extra["x-xlsx:images"], json!(ir.sheets[0].images));
+    assert_eq!(
+        s.extra["x-xlsx:visibility"],
+        json!({"sheet":"veryHidden","hidden_columns":[2],"hidden_rows":[8],"default_rows_hidden":true,"visible_rows":[9]})
+    );
+    let dims = &s.extra["x-xlsx:dimensions"];
+    assert_eq!(dims["default_column_width"], Value::Null);
+    assert_eq!(dims["default_row_height"], Value::Null);
+    assert_eq!(dims["base_column_width"], 8);
+    assert_eq!(dims["row_heights"]["9"], 21.5);
+    assert!(
+        s.cells
+            .iter()
+            .all(|c| !c.extra.contains_key("x-xlsx:dimensions"))
+    );
+    assert!(s.grid.page.as_ref().unwrap().size.is_none());
+    let print = &s.print.as_ref().unwrap().extra;
+    for (key, expected) in [
+        ("paper_size", json!(999)),
+        ("orientation", json!("default")),
+        ("row_breaks", json!([11])),
+        ("column_breaks", json!([4])),
+        ("print_areas", json!(["A1:C11", "E1:E2"])),
+        ("fit_pages", json!({"width":0,"height":3})),
+    ] {
+        assert_eq!(print[&format!("x-xlsx:{key}")], expected);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.code == "print_setting_extension" && w.location.ends_with(key))
+        );
+    }
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.code == "visibility_extension")
+    );
+    check_borders(&ir.sheets[0], s, &report.warnings);
+}
+
+// Reuse a real workbook package and replace just its worksheet XML.
+fn workbook_with_rows(rows: &str) -> Vec<u8> {
+    let mut source =
+        ZipArchive::new(fs::File::open(fixtures().join("sample_invoice.xlsx")).unwrap()).unwrap();
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..source.len() {
+        let file = source.by_index(i).unwrap();
+        if file.name() == "xl/worksheets/sheet1.xml" {
+            zip.start_file(file.name(), SimpleFileOptions::default())
+                .unwrap();
+            write!(zip, r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#).unwrap();
+        } else {
+            zip.raw_copy_file(file).unwrap();
+        }
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
+    let bytes = workbook_with_rows(
+        r#"
+        <row r="1"><c r="A1"><v>+05.75</v></c><c r="B1"><v>.1</v></c><c r="C1"><f>A1*B1</f><v>0.5750</v></c>
+          <c r="D1"><f>ROUNDDOWN(C1,1)</f><v>0.5</v></c><c r="E1"><f>ROUNDDOWN(C1,1)</f><v>0.51</v></c></row>
+        <row r="2"><c r="A2"><f>UNKNOWN()</f><v>500</v></c><c r="B2"><f>1/3</f><v>0.333</v></c>
+          <c r="C2"><f>A3+1</f><v>502</v></c><c r="D2" t="str"><v> =1+1</v></c><c r="E2"><v>9007199254740993</v></c></row>
+        <row r="3"><c r="A3"><f>A2+1</f><v>501</v></c><c r="B3"><f>ROUNDDOWN(B2,0)</f><v>0</v></c>
+          <c r="C3"><f>1+2</f></c><c r="D3" t="str"><f>D2</f><v> =1+1</v></c><c r="E3"><f>E2+1</f><v>9007199254740993</v></c></row>
+        <row r="4"><c r="A4"><f>SUM($A$1:$B$3)</f><v>506</v></c><c r="B4"><f>IF(true,4,B2)</f><v>4</v></c>
+          <c r="C4"><f>UNKNOWN()</f></c><c r="D4" t="e"><v>#REF!</v></c><c r="E4"><f>1-0.000000000000000001</f><v>1</v></c></row>
+        <row r="5"><c r="D5" t="str"><v>#REF!</v></c><c r="E5" t="str"><f>UNKNOWN()</f><v>=9+9</v></c>
+          <c r="F5" t="b"><f>1=1</f><v>1</v></c></row>"#,
+    );
+    let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
+    let book = roundtrip(converted.sheet_file);
+    let s = layout(&book, 0);
+    let stored = |r: &str| s.cells.iter().find(|c| c.reference == r).unwrap();
+    let check = |r: &str| {
+        converted
+            .report
+            .cells
+            .iter()
+            .find(|c| c.reference == r)
+            .unwrap()
+    };
+    for r in ["C1", "D1", "B4", "D3", "F5"] {
+        assert_eq!(check(r).comparison, Comparison::Matched, "{r}");
+        assert!(!check(r).needs_review);
+    }
+    for r in ["E1", "E3", "E4"] {
+        assert_eq!(check(r).comparison, Comparison::Mismatched, "{r}");
+    }
+    assert_eq!(
+        check("E3").calculated_value,
+        Some(json!(9007199254740994u64))
+    );
+    for r in ["C2", "A3", "A4", "B3"] {
+        assert!(!check(r).evaluated && check(r).needs_review, "{r}");
+        assert!(
+            check(r)
+                .reasons
+                .iter()
+                .any(|v| v.code == "unevaluated_reference")
+        );
+        assert_eq!(check(r).comparison, Comparison::NotCompared);
+        assert_eq!(stored(r).extra["x-xlsx:formula"], check(r).formula);
+    }
+    assert!(
+        check("A2")
+            .reasons
+            .iter()
+            .any(|v| v.message.contains("UNKNOWN"))
+    );
+    assert!(check("C3").evaluated && check("C3").comparison == Comparison::NotCompared);
+    for r in ["C3", "C4"] {
+        assert!(check(r).reasons.iter().any(|v| v.code == "missing_cache"));
+    }
+    assert!(stored("C4").value.is_null());
+    assert_eq!(stored("D4").value, json!({"x-xlsx:error":"#REF!"}));
+    assert_eq!(stored("D5").value, "#REF!");
+    assert_eq!(stored("D2").value, json!([{"t":"text","text":" =1+1"}]));
+    assert_eq!(stored("E5").value, json!([{"t":"text","text":"=9+9"}]));
+}
+
+#[test]
+fn cli_emits_deterministic_core_json_and_a_separate_report() {
+    let exe = env!("CARGO_BIN_EXE_xlsx2jsheet");
+    let path = fixtures().join("cached/sample_invoice.xlsx");
+    for flags in [&[][..], &["--report"][..]] {
+        let run = || Command::new(exe).args(flags).arg(&path).output().unwrap();
+        let out = run();
+        let repeat = run();
+        assert!(out.status.success() && repeat.status.success());
+        assert_eq!(out.stdout, repeat.stdout);
+        assert_eq!(out.stderr, repeat.stderr);
+        if flags.is_empty() {
+            let doc = load(&out.stdout).unwrap();
+            assert_eq!(save(&doc, SaveMode::SingleText).unwrap(), out.stdout);
+            let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(diagnostics["summary"]["needs_review"], 1);
+            assert!(diagnostics["warnings"].is_array());
+        } else {
+            let value: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(
+                value["summary"],
+                json!({"total":8,"matched":4,"mismatched":0,"unevaluated":4,"needs_review":1})
+            );
+            assert!(out.stderr.is_empty());
+        }
+    }
+    for p in [
+        fixtures().join("errors/encrypted_inspection.xlsx"),
+        fixtures().join("absent.xlsx"),
+    ] {
+        let out = Command::new(exe).arg(p).output().unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty() && !out.stderr.is_empty());
+    }
+}
+
+#[test]
+fn review_covers_qualified_ranges_and_keeps_other_sheets_independent() {
+    let main_xml = r#"<row r="1"><c r="A1"><f>SUM('別''紙'!$B$1:$D$1)</f><v>99</v></c></row>
+        <row r="2"><c r="A2"><f>SUM(B1:D1)</f><v>0</v></c></row>
+        <row r="3"><c r="A3"><f>IF(true,7,'別''紙'!C1)</f><v>7</v></c></row>"#;
+    let mut ir = read_xlsx(Cursor::new(workbook_with_rows(main_xml))).unwrap();
+    let other_xml = r#"<row><c r="C1"><f>UNKNOWN()</f><v>99</v></c></row>"#;
+    let mut other = read_xlsx(Cursor::new(workbook_with_rows(other_xml)))
+        .unwrap()
+        .sheets
+        .remove(0);
+    other.name = "別'紙".into();
+    ir.sheets.push(other);
+    ir.sheets.push(ir::Sheet {
+        name: "空白".into(),
+        visibility: "visible".into(),
+        ..Default::default()
+    });
+    let Conversion { sheet_file, report } = to_jsheet(&ir, [7; 32]).unwrap();
+    let book = roundtrip(sheet_file);
+    let empty = layout(&book, 2);
+    assert!(empty.cells.is_empty());
+    assert_eq!((empty.grid.rows, empty.grid.columns), (1, 1));
+    let checks = &report.cells;
+    assert_eq!(checks[0].reference, "A1");
+    assert!(checks[0].needs_review && checks[0].reasons.iter().any(|r| r.location == "別'紙!C1"));
+    assert!(!checks[1].needs_review && !checks[1].evaluated);
+    assert_eq!(checks[2].comparison, Comparison::Matched);
+    assert!(!checks[2].needs_review);
+}

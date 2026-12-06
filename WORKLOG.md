@@ -4239,3 +4239,63 @@ Python 標準の zipfile と ElementTree で通常版6種を独立に読み、�
 ### CONV-1 独立チェック判定（監督側の記録）
 
 Claude Code による独立チェックの判定は OK。検証の実測: テスト再実行で226件成功・失敗0（初回の office-mcp 期限テスト1件の失敗は他ライン同時実行の負荷によるもので、この差分と無関係と判定）、fmt 差分0、Clippy 警告0。Python 標準ライブラリでの独立照合はセル778件・値334件・数式44件・キャッシュ値22件・結合56件・列幅118列で不一致0。決定性は13ファイル×2回で SHA-256 全一致。共有数式の復元は複合式で正しくずれることを確認。未実施項目（5万行のメモリ、画像警告とハッシュ、展開上限、エラー値、非表示）は実装者のテスト合格をもって覆う。
+
+## 2026-12-06 CONV-2　LayoutIR を .jsheet に変換して数式を検算する
+
+専用 worktree の `converter/conv-1` で実施した。開始時の HEAD とリモートはともに `c49486f`。CONV-1 の独立チェック OK の記録と、小樽市の公開様式3件が fixtures にあることを確認した。
+
+`xlsx2jsheet FILE.xlsx` は単体テキストの .jsheet を標準出力へ、検算の件数と構造化警告を標準エラーへ出す。`xlsx2jsheet --report FILE.xlsx` はセル単位の検算レポートを JSON で標準出力へ出す。どちらも同じ変換処理を使う。
+
+### 変換規則と暫定規則
+
+| 項目 | 対応と実装箇所 |
+| --- | --- |
+| 列幅・行高（ISSUE-1） | `crates/office-convert/src/convert.rs` の `dimensions` に集約。シートの `x-xlsx:dimensions` に1始まりの列番号・行番号と明示値を保存する。列幅の単位は Excel の最大数字幅基準の文字数（`excel_character`）、行高はポイント（`pt`）。未指定の既定値は `null` とし、`base_column_width` を別に保持する。使用範囲外の幅・高さも保持する。 |
+| 数式・キャッシュ（ISSUE-5） | `crates/office-convert/src/convert/check.rs` に集約。評価できた式は先頭に `=` を付けて `Cell.value` に保存する。未評価なら型付きキャッシュを `value` に、IR の式本文を `Cell.extra` の `x-xlsx:formula` に保存する。キャッシュ欠落時の値は `null`。 |
+| セル値・型・数値書式 | 番地、空セル、数値書式を保持する。先頭の空白を除くと `=` で始まる文字列は帳場のテキストインラインに、Excel エラー値は `x-xlsx:error` を持つオブジェクトに写し、同じ字面の数式・通常文字列と区別する。元ブックが1904年日付系の場合は `x-xlsx:date_1904` を記録する。 |
+| 結合・罫線 | 結合は元の範囲を保持する。辺とプリセットの対応表は `convert.rs` の `border`。物理セルの四辺すべてが細線なら `all-thin`、すべてが太線なら単一セルの `outer-thick-inner-thin`。残りは `none` を基底に、上・下・左・右の thin / medium / thick / double を個別指定する。結合の従属セルも同じ規則で処理する。未対応辺・線種は番地と辺を指定した警告を出し、元の辺を `x-xlsx:unmapped_edges` に保持する。 |
+| 印刷・表示・画像 | `convert.rs` の `print_settings` と `layout`。用紙と向きは `grid.page`、四辺共通余白は既存の `margin_mm`、ページへのフィットは `print.fit_to_page`。辺別・ヘッダー等の余白（インチ）、印刷範囲、改ページ、幅・高さ別 fit、プリンター依存項目は `print` の名前空間付き拡張と警告に残す。非表示のシート・行列、既定で非表示の行に対する表示例外はシートの `x-xlsx:visibility` と警告に残す。画像は `x-xlsx:images` に SHA-256、アンカーとそのオフセット・寸法を保持する。 |
+| 来歴・決定性 | `Meta.source` は元 XLSX 全体の SHA-256 と `office-convert/0.1.0`。文書とシートの ULID は入力ハッシュと順番から導出する。必須の `created_at`・`updated_at` は IR に日時がないため Unix epoch 固定。題名には先頭シート名を使う。 |
+
+用紙番号12・13は Excel の実装で使われる JIS の用紙名に従って B4・B5 に対応付けた。今回の15入力はいずれも A4。追加したクレート間依存は `office-convert → office-core` で、新規の外部クレートは0件。[Office の用紙番号表](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/8ffbeaeb-0d29-4ab7-8360-3f7b61509929)
+
+### 検算　cached 版6帳票
+
+全数式を有効にした layout を帳場の `Evaluator::layout_cell` で計算した。参照先の式が値を返せない場合、そのキャッシュは計算に使わない。循環小数など、式の内部で扱えてもセル値として出力できない場合も参照時に確認する。範囲集計などの式自体で評価が止まり、エンジンが依存元を返せない場合は、式本文の A1 参照・範囲内に未評価セルがあるものを要確認に含める。
+
+| 帳票 | 対象 | 一致 | 不一致 | 未評価 | うち要確認 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 作業日報 | 1 | 0 | 0 | 1 | 0 |
+| 見積書 | 6 | 3 | 0 | 3 | 2 |
+| 交付申請書 | 1 | 1 | 0 | 0 | 0 |
+| 点検表 | 2 | 0 | 0 | 2 | 0 |
+| 請求書 | 8 | 4 | 0 | 4 | 1 |
+| 発注書 | 4 | 3 | 0 | 1 | 0 |
+| **合計** | **22** | **11** | **0** | **11** | **3** |
+
+`manifest.json` の22番地とキャッシュ値が全件一致し、評価できた11件は差額0円。未評価の内訳は layout の A1 範囲を使う SUM・SUMIF・COUNTIF が7件、COUNTA が1件、未評価セルに依存する式が3件。要確認は見積書の税額 E11 と合計 E12、請求書の合計 F16。通常版の22件はすべてキャッシュがなく、評価可否を記録した上で照合結果を `not_compared` とした。
+
+元のセル値・キャッシュ値の十進数は `ir::Value::Number` に `serde_json::Number` で保持し、IR JSON の数値型を維持した。比較には帳場が式の等値判定に使う有理数・文字列の比較処理を公開して再利用した。合成入力で 2⁵³ を超える金額の1円差、1円未満の差、式内の ROUNDDOWN、キャッシュ欠落、未評価の参照先、他シートの範囲内の未評価セル、IF の未選択枝を照合した。
+
+### 受入照合　セル・構造・往復
+
+`crates/office-convert/tests/jsheet.rs` で、通常版6件・cached 版6件・公開様式3件をすべて `office_core::save → load → save` に通した。再読込したモデルが元のモデルと等しく、再保存した全バイトも初回保存と一致した。IR と照合した自作帳票の物理セルは通常版365件・cached 版413件。各6件につき、数式22件・結合28件の番地、保存形、数値書式、辺、列幅・行高を確認した。
+
+| 小樽市の公開様式（各1シート） | 物理セル | 結合 | 数式 | 幅指定の列 | 高さ指定の行 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 工事請求書 | 2,106 | 116 | 0 | 16,384 | 60 |
+| 物品請求書 | 5,590 | 165 | 0 | 388 | 500 |
+| 委託請求書 | 7,230 | 118 | 0 | 388 | 500 |
+| **合計** | **14,926** | **399** | **0** | **17,160** | **1,060** |
+
+入力はすべて `crates/office-convert/tests/fixtures/public/` の実物の写し。IR と再読込結果の構造カウント・各セルの番地・各結合範囲が一致した。Python 標準の ZIP・XML 読み取りでも、3件の元シート上に同数のセル・結合・数式があることを確認した。
+
+実際の両 CLI の出力も全15入力で突き合わせた。Python の十進数で JSON 数値を読み、SHA-256、番地、値、数値書式、結合、幅・高さ、数式の保存形、cached 版の検算結果を照合した。生成した .jsheet と検算 JSON はこの worktree の `target/conv2/{original,cached,public}/` にある。
+
+公開様式の罫線警告は工事156辺、物品832辺、委託776辺。合計1,764辺の内訳はヘアライン1,746辺と物品様式の斜め細線18辺で、全件の元の辺・線種が保存後も取得できた。
+
+### ワークスペース回帰と作業範囲
+
+`cargo build --locked --workspace` が成功。`RUST_TEST_THREADS=2 cargo test --locked --workspace` は全232件成功（既存226件、新規6件）で、失敗・無視・除外は0件。内訳は office-convert 12、office-core 77、office-inspect 2、office-mcp 118、office-pdf 12、office-web 11。`cargo fmt --all --check` は終了0・出力0バイト、`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0件だった。
+
+CI と同じ Web スモーク試験で3形式を localhost 上で編集・再保存し、各形式でバイト一致を確認した。serde_json の arbitrary_precision が有効で、preserve_order は無効。実行ログと生成物はこの worktree の `target/conv2/` に保存した。作業範囲は `ai-native-office-suite-converter`、コミットと push の対象は `converter/conv-1`。以上を CONV-2 の受入基準6項目についての実装者側の自己検証結果とする。

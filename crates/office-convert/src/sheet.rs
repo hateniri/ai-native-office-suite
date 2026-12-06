@@ -4,6 +4,7 @@ use crate::styles::CellFormat;
 use crate::xml::{Attrs, Event, Ns, Path};
 use crate::{Error, Result, boolean, formula, number, strings, uint};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike};
+use serde_json::Number;
 use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Default)]
@@ -59,7 +60,7 @@ impl RawCell {
             return Ok(Value::Empty);
         }
         Ok(match self.kind.as_str() {
-            "n" | "" => Value::Number(number(v)?),
+            "n" | "" => Value::Number(cell_number(v)?),
             "s" => Value::String(
                 shared
                     .get(uint(v)? as usize)
@@ -69,10 +70,33 @@ impl RawCell {
             "str" => Value::String(strings::unescape(v).into()),
             "b" => Value::Boolean(boolean(v)?),
             "e" => Value::Error(v.to_owned()),
-            "d" => Value::Number(date_serial(v, date_1904)?),
+            "d" => Value::Number(
+                Number::from_f64(date_serial(v, date_1904)?).expect("finite date serial"),
+            ),
             _ => Value::String(strings::unescape(v).into()),
         })
     }
+}
+
+/// Keep the source decimal for both input cells and caches. Rounding either
+/// through f64 before the recheck can hide a difference of one yen.
+fn cell_number(raw: &str) -> Result<Number> {
+    number(raw)?; // Keep the reader's finite-number validation.
+    let raw = raw.trim();
+    if let Ok(value) = raw.parse() {
+        return Ok(value);
+    }
+    // OOXML also permits +01, .5 and 1., which are not JSON numbers.
+    let (mantissa, exponent) = raw.split_at(raw.find(['e', 'E']).unwrap_or(raw.len()));
+    let sign = if mantissa.starts_with('-') { "-" } else { "" };
+    let unsigned = mantissa.trim_start_matches(['-', '+']);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let digits = whole.trim_start_matches('0');
+    let whole = if digits.is_empty() { "0" } else { digits };
+    let point = if fraction.is_empty() { "" } else { "." };
+    format!("{sign}{whole}{point}{fraction}{exponent}")
+        .parse()
+        .map_err(|_| Error::new(format!("invalid cell number {raw:?}")))
 }
 
 pub(crate) struct Worksheet<'a> {

@@ -113,13 +113,14 @@ fn translate(word: &str, range_endpoint: bool, dc: i64, dr: i64) -> Option<Strin
     Some(result)
 }
 
+#[derive(Clone, Copy)]
 enum Token {
     Other,
     Function,
     ReferenceCandidate { range_endpoint: bool },
 }
 
-fn tokens(formula: &str, mut token: impl FnMut(&str, Token)) {
+fn tokens<'a>(formula: &'a str, mut token: impl FnMut(&'a str, Token)) {
     let mut pos = 0;
     while pos < formula.len() {
         let rest = &formula[pos..];
@@ -188,4 +189,71 @@ pub(crate) fn future_functions(formula: &str) -> Vec<String> {
         }
     });
     functions
+}
+
+/// Reference rectangles used for diagnostics when the engine rejects a layout
+/// range before visiting its cells. Never expand a whole-column/row reference.
+pub(crate) fn references(formula: &str, mut visit: impl FnMut(Option<&str>, Address, Address)) {
+    let mut words = Vec::new();
+    tokens(formula, |word, kind| {
+        if !word.trim().is_empty() {
+            words.push((word, kind));
+        }
+    });
+    let endpoint = |mut i: usize, last: bool| {
+        let mut sheet = None;
+        if words.get(i + 1).is_some_and(|t| t.0 == "!") {
+            let name = words[i].0;
+            sheet = Some(
+                name.strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .unwrap_or(name)
+                    .replace("''", "'"),
+            );
+            i += 2;
+        }
+        let &(word, Token::ReferenceCandidate { range_endpoint }) = words.get(i)? else {
+            return None;
+        };
+        // The core also accepts sheet.A1. OOXML normally spells it sheet!A1.
+        let word = if let Some((name, address)) = word.rsplit_once('.') {
+            sheet = Some(name.to_owned());
+            address
+        } else {
+            word
+        };
+        let address = Address::parse(word).ok().or_else(|| {
+            if !range_endpoint {
+                return None;
+            }
+            let axis = word.strip_prefix('$').unwrap_or(word);
+            if let Some(col) = column_number(axis) {
+                Some(Address {
+                    col,
+                    row: if last { MAX_ROW } else { 1 },
+                })
+            } else {
+                Address::new(if last { MAX_COL } else { 1 }, axis.parse().ok()?).ok()
+            }
+        })?;
+        Some((sheet, address, i + 1))
+    };
+    let mut i = 0;
+    while i < words.len() {
+        let Some((sheet, start, next)) = endpoint(i, false) else {
+            i += 1;
+            continue;
+        };
+        i = next;
+        if words.get(i).is_some_and(|t| t.0 == ":")
+            && let Some((other_sheet, end, next)) = endpoint(i + 1, true)
+        {
+            i = next;
+            if other_sheet.is_none() || sheet == other_sheet {
+                visit(sheet.as_deref(), start, end);
+            }
+        } else {
+            visit(sheet.as_deref(), start, start);
+        }
+    }
 }

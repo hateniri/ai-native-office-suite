@@ -9,6 +9,7 @@ mod styles;
 mod workbook;
 mod xml;
 
+pub mod convert;
 pub mod ir;
 pub use package::MAX_EXPANDED_BYTES;
 pub use workbook::read_xlsx;

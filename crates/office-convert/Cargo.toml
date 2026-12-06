@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+office-core = { path = "../office-core" }
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
