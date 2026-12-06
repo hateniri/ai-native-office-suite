@@ -4299,3 +4299,7 @@ Claude Code による独立チェックの判定は OK。検証の実測: テス
 `cargo build --locked --workspace` が成功。`RUST_TEST_THREADS=2 cargo test --locked --workspace` は全232件成功（既存226件、新規6件）で、失敗・無視・除外は0件。内訳は office-convert 12、office-core 77、office-inspect 2、office-mcp 118、office-pdf 12、office-web 11。`cargo fmt --all --check` は終了0・出力0バイト、`cargo clippy --locked --workspace --all-targets -- -D warnings` は終了0・警告0件だった。
 
 CI と同じ Web スモーク試験で3形式を localhost 上で編集・再保存し、各形式でバイト一致を確認した。serde_json の arbitrary_precision が有効で、preserve_order は無効。実行ログと生成物はこの worktree の `target/conv2/` に保存した。作業範囲は `ai-native-office-suite-converter`、コミットと push の対象は `converter/conv-1`。以上を CONV-2 の受入基準6項目についての実装者側の自己検証結果とする。
+
+### CONV-2 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。検証の実測: テスト232件成功・失敗0（初回の office-mcp 2件の失敗は負荷による期限切れで、差分と無関係を確認し単独再実行で成功）。照合は全15ファイル・15,704セルで不一致0。検算の分類（一致11・不一致0・未評価11・要確認3）をチェッカーが実物で再現し、未評価の理由（範囲集計7、COUNTA 1、依存3）も一致した。小樽市の公開様式で対応外の罫線1,764辺は全て原情報の保持と警告化を確認。往復は3回の保存までバイト一致し、来歴の SHA-256 は実ファイルと全件一致した。備考として、斜線の向き（diagonalUp 等）が IR に無い点が挙がった（CONV-1 の範囲の問題として記録）。
