@@ -4619,3 +4619,7 @@ Claude Code による独立チェックの判定は OK。検証の実測: テス
 品質確認には `cargo build --locked --offline --workspace`、`RUST_TEST_THREADS=2 cargo test --locked --offline --workspace --no-fail-fast`、`cargo fmt --all --check`、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings`、`python3 -B crates/office-web/tests/smoke.py` を使用し、すべて終了0。
 
 指示書の参照先 `ISSUES.md` はこの worktree とローカルの Git 履歴に収録されていない。リモートの main（`abc810d`）のツリー一覧も worktree 内の bare リポジトリで確認したが同名の文書はなく、ISSUE-1 の背景には CONV-2 指示書と既存の作業記録を用いた。同じコミットの `RangeStyle` の定義、現行版 `1.0`、形式仕様 §4.4 は調査対象と一致した。
+
+### CONV-6 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。検証の実測: 差分は文書と集計スクリプトの4ファイルのみで、実装コードの変更0件を確認。テスト247件全成功。集計はハッシュシードを変えた2回の実行でバイト一致し、チェッカー自作の集計器でも総辺数86,845・線種別の内訳（極細8,100、点線235、破線233、斜線18）まで全て一致した。削減見積もりは3案とも内訳から検算され、案Aの995件はセル単位の再計算でも一致した。styles.xml を直接読むスポットチェック2帳票も表と一致した。
