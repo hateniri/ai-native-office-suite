@@ -4281,3 +4281,19 @@ service-plain-2 の全試験終了後、2026-12-06T02:23:35.300635+00:00 に後�
 中断したサービス無効方式の最初の試行は合格件数から除いた。開始は 2026-12-06 00:19:04 UTC。駆動セッションの終了コードは 143、timeline に当該工程の終了行はなく、試験ログは 0 バイト（最終書き込み 2026-12-06T00:19:05.747666+00:00）だった。生トレースは 261 バイト（2026-12-06T00:25:58.130039+00:00）。PID 44237 が PID 1191556 からの SIGHUP で終了した記録がある。送信元が終了を指示した理由は特定できなかった。再開時に対象の生存プロセスは0件、ファイルシステムの空きは 13,805,736,820,736 バイト。ログとトレースに容量不足・書き込みエラーの記録はなかった。原本を保持し、専用 tmux で service-plain-2 から残りを直列に実行した。調査記録は target/batch60/evidence/service-plain-1-interruption.json にある。
 
 製品回帰の名前付き connect・bind は両方式とも各0回。名前なし行は有効 1 件（410行目の detached、同一 PID の後続行なし）、無効 0 件で別計数した。サービス試験には既設の target/batch18/venv（CPython 3.14.4、LangGraph 1.2.24）を使用した。工程を直列で実行し、各開始 UTC・負荷・終了コードを `target/batch60/evidence/timeline.jsonl` に保存した。`serde_json` の `preserve_order` は無効。回帰の生ログ・各方式の trace・`regression-summary.json` は同じ evidence 配下。開発中に新規 stdio 試験が業務検査直後の未作成テーブルを検索したため、未生成 PDF の有無を出力先で確認する形に修正した。D-013 の独立判定は監督側へ引き継ぐ。
+
+### 第60バッチのGitHub反映と最終HEAD
+
+実装コミット `fe712c3afd1b2793023347536587c0fec0c11c6e` を main に push し、2026-12-06T05:16:27Z に `git ls-remote origin refs/heads/main`・`origin/main`・ローカル HEAD がこの完全ハッシュで一致した。追跡差分0件、未追跡は着手時の `CONSULT_*.md` 3件。照合原本は `target/batch60/implementation-push.json`。[GitHub 上の実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/fe712c3afd1b2793023347536587c0fec0c11c6e)
+
+push 後に GitHub から `target/batch60/self-checkout` に新しく複製し、同じ完全ハッシュを checkout した。指示書コミットからの変更は 24 ファイル。WORKLOG の全バイトと実装・試験・同梱資産等 23 ファイルの検証時 SHA-256 を複製上で照合した。既存の実行証跡を用い、通常用・保存用の各3出力（初回・再生成・字体隔離）と前節の SHA-256、実 stdio の公開 PDF ハッシュ、固定資産・許諾7件、登録簿2本、veraPDF 1.30.4 の合格2件を再照合した。複製は未追跡込みで差分0件だった。自己検証を終えた時刻は 2026-12-06T05:16:30+00:00、原本は `target/batch60/evidence/self/result.json`。
+
+同梱した krilla の NOTICE は、上流と同じ Git blob `b4e73a7ca16b3eeb9edf4e4d06f8372d761c9382` の1,366バイトを保持した。10行目の末尾空白は上流原本に含まれる。これを除く実装差分の `git diff --cached --check` は指摘0件だった。
+
+第60バッチの最終 HEAD は、この反映記録を含む実装コミットの直後の子である。次の式は後続バッチが main に加わった後も、この最終コミットの40桁を返す。
+
+~~~sh
+git rev-list --first-parent --reverse fe712c3afd1b2793023347536587c0fec0c11c6e..main | head -n 1
+~~~
+
+このコミットを push した後の三者一致は `target/batch60/push-verification.json` の `ls_remote`・`origin_main`・`head` に完全ハッシュで記録する。照合処理はこの3値と上の式の一致、`tracked_clean`、既存の未追跡3件を実際の Git 出力で確認し、UTC 時刻を保存する。D-013 の独立判定は監督側に引き継ぐ。
