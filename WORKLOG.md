@@ -4582,3 +4582,7 @@ Claude Code による独立チェックの判定は OK。検証の実測: レポ
 [conv5-mlit_sapporo]: https://wwwtb.mlit.go.jp/hokkaido/sapporo/download/index.htm
 [conv5-yawatahama]: https://www.city.yawatahama.ehime.jp/doc/2023083000031/
 [conv5-tokorozawa]: https://www.city.tokorozawa.saitama.jp/shiseijoho/jigyo/miz_nyusatukeiyaku/jogesuidokeiyaku/jougesui_seikyuu.html
+
+### CONV-5 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。検証の実測: テスト247件全成功。コーパスの来歴は、公開様式17件を記録された公式 URL から取り直して全33件の SHA-256 が一致し、配布ページ6件で原本へのリンク掲載を確認した。全33入力の集計は WORKLOG の帳票別表167項目と原因別合計15種がすべて一致し、修正前の版（候補9,511件）の再現もバイト一致した。欠陥修正8件のうち5件を実物で確認（種別が付いた20シート、八幡浜市の請求金額欄、車両の登録番号の誤抽出なし、斜線の向き18件、所沢市の桁枠）。従来15入力は135項目で後退なし。不一致59件は北海道開発局の2帳票に集中し、評価器が null を返す一方で Excel のキャッシュは空文字46件・印字用文字列13件であることを実物の数式で確認した（本体側の課題として ISSUE-8 に記録）。
