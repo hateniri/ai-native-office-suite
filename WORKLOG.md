@@ -4721,3 +4721,7 @@ CONV-2 当時の保存版（自作原本6件、キャッシュ付き6件、小�
 - **ビルドと周辺機能**　`cargo fmt --all --check` は差分0（出力0バイト）、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0、`cargo build --locked --offline --workspace` は成功した。Web の TCP スモーク試験は JMD・JSHEET・JSLIDE の3形式で成功し、編集後の再保存もバイト一致した。Python ワークフローでは3経路の正規化ハッシュの一致と、旧請求書の入力エラーを承認前に検出する試験の2件が成功した。
 - **既存テストと追加試験**　`RUST_TEST_THREADS=2 cargo test --locked --offline --workspace --no-fail-fast` を doc-test まで完走し、全252件（既存249件＋追加3件）のうち251件成功、1件失敗、無視・除外0件だった。失敗は CONV-7 の独立チェックでも記録された MCP の `composite_expires_parent_and_envelope_together`。JMD の承認要求時点で実時間30秒の親期限を過ぎていた。ほかの試験の終了後、同じデバッグビルドで期限と試験コードを変えず単独で再実行すると成功した（49.28秒、期限後の検証を含む）。リリースビルドでも同じ試験が成功した。全252件それぞれの成功を確認した。全体実行は `target/conv8/workspace-final.log`、デバッグ単独実行は `target/conv8/mcp-expiry-debug-isolated.log`。
 - **作業範囲**　実装、試験、測定、Git 操作は指定 worktree で行った。共有 Git 管理領域が読み取り専用のため、コミットと push にはこの作業フォルダを作業ツリーとする `target/conv8/git` の `converter/conv-1` を使用した。push 前のリモートのブランチ先端は着手時と同じ `c10acb9`。本体側の作業ツリーには触れていない。
+
+### CONV-8 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は NG。ブランチ単体の実装は検証項目1・2・4〜8をすべて満たした（移行の完全性は CONV-3〜6 の保存版243冊でも全件一致、全コーパスの数値は CONV-7 と一致、決定性も確認）。NG の理由は本体（origin/main）との競合で、実害のある欠陥が再現された。(1) CONV-8 がシート本体だけを "1.1" とし共通の Version は "1.0" のままにしたため、main の package::write が書く manifest（1.0）と食い違い、マージ後にパッケージ保存した .jsheet が読み戻せなくなる。(2) main が migration.rs へ移した migrate 等の同じ関数を変更し、新しい文字上の衝突が3件できていた。着手前確認で本体の移行設計を把握しながら競合として報告しなかった点も指摘された。対応は CONV-8R として、版を全形式共通の単一の版（1.1）に統一し、移行規則を本体に合わせる。
