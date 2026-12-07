@@ -5925,3 +5925,11 @@ cargo clippy --manifest-path "$collab" --locked --offline --all-targets -- -D wa
 `cargo fmt --all --check` は製品・デスクトップ・共同編集の3構成で終了0・出力0バイト。`cargo clippy --all-targets -- -D warnings` は製品・デスクトップ GUI 有効／無効・共同編集の4構成で終了0・警告0件。サービスは release ビルドから別置きした office-mcp と office-inspect、Chrome は同じビルドの office-web を使用した。3実行ファイルの SHA-256 はコピー元と同じで、試験前後でも一致した。製品の stdio、inspect、PDF の export・invoice 試験の実行先4件も照合した。 全回帰後、最終ソースから release を再ビルドし、office-mcp・office-inspect・office-web の3本が試験に使った実行ファイルと SHA-256 で一致した（`target/batch72/log/final-bin.sha256`）。
 
 全コマンドで `TMPDIR=/tank/userdata/codex-tmp` を使用した。この環境ではリポジトリ直下で `target/batch72/regress.sh` に `bins`、`product`、`desktop`、`service`、`collab`、`browser`、`quality` を渡すと再実行できる。製品本体は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`。デスクトップは単独 manifest の既定構成と `--no-default-features`、共同編集は専用 manifest、サービスは実行ファイル指定の `unittest discover`、Chrome は `node --test crates/office-web/tests/legacy-blocks.cjs` を使った。回帰対象を個別に再現するには、リポジトリ直下で `cargo test --release -p office-core --test structured_edit empty_and_populated_slide_notes_round_trip_through_a_neighboring_edit`、`cargo test --release -p office-web slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_changes`、`python3 -B crates/office-web/tests/smoke.py` を実行する。構成別のログ・開始終了時刻と終了コードは `target/batch72/log/`、試験名の差分と集計は `target/batch72/regression-summary.json`。D-013 独立判定は監督側の手配待ち。
+
+### 第72バッチの main 反映
+
+指示書 `866c1b2e06a27571298270c48461d3b938db4922` に続けて、実装・試験・実測記録 `92e189c2568a97f30851cba158007e428e82f6e9` を main に push した。2026-12-07T23:28:08Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローン HEAD がこのコミットに一致した。追跡差分0件、未追跡は起点と同じ5件。照合票は `target/batch72/implementation-push.json`。
+
+2026-12-07T23:28:39Z に、公開 main から取得した別クローン `target/batch72/public` と共有作業ツリーを全件比較した。Git オブジェクトの共有はなく、変更7ファイルを含む全386ファイル（93,393,368バイト）がバイト単位で一致した。ファイル別の SHA-256 は `target/batch72/published-files.json`。
+
+この反映記録だけを追記した最終コミットの照合票は `target/batch72/push-verification.json`（三者の完全ハッシュ、照合時刻、作業ツリー状態）と `target/batch72/final-published-files.json`（同じ別クローンで公開 main を取り直して比較した全386ファイル・93,394,621バイト）に記録する。D-013 独立判定は監督側の手配待ち。
