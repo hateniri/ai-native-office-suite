@@ -4774,3 +4774,7 @@ Claude Code による独立チェックの判定は NG。ブランチ単体の�
 ブランチの Rust workspace 全252件は、並列実行で250件成功、MCP の期限テスト2件が失敗した（無視0件）。`composite_expires_parent_and_envelope_together` は署名確認前に30秒の期限を超過し、`finalize_rechecks_external_changes_and_deadline_at_publication` は変換器の起動待ち5.737秒を超過した。他の試験の終了後、同じデバッグビルドで `--exact --test-threads=1` を付けて1件ずつ実行し、それぞれ54.95秒・58.12秒で成功した。試験の期限設定は全実行で同じ。ワークフローサービスの Python 試験も39件すべて成功した。ログは `target/conv8r/workspace.log`、`mcp-composite-isolated.log`、`mcp-finalize-isolated.log`、`workflow.log`。
 
 実装、入力の照合、合成ツリー、試験出力はすべて指定 worktree 内に置いた。共有の Git 管理領域が読み取り専用のため、この worktree を作業ツリーとする `target/conv8r/git` の `converter/conv-1` でコミット・push する。直前の fetch でもリモートの作業ブランチは `cf81d91`、本体は `fb61c95`。本体の比較には取得した Git オブジェクトを使った。
+
+### CONV-8R 独立チェック判定（監督側の記録）
+
+Claude Code による再チェックの判定は OK。前回 NG の欠陥は2件とも解消を確認した（前回と同じ再現手順を現在の origin/main で再実行し成功。全形式で本文・ZIP 内本文・manifest がすべて 1.1 に一致）。移行規則も期待どおり（0.7・1.0・1.1 は 1.1 へ、1.42・1.10・1.2 は逆向き移行としてエラー、1.10 が 1.1 より新しい版として正しく扱われる）。本体との合成で残る文字上の衝突は Cargo.toml、WORKLOG.md、migration.rs、tests/codec.rs の4件で実装者の記録と一致し、いずれも解き方が定まっている（migration.rs はブランチ側の採用が必須）。後退なし: 全コーパスの数値は CONV-8 と一致し、新出力98ファイルは CONV-8 の保存版と全バイト一致、旧保存版322冊の移行も全件一致した。テストは252件中251件成功で、失敗1件は負荷による office-mcp 期限テスト（単独再実行で成功、差分と無関係）。申し送り: 本体側だけにある tests/package.rs の版の期待値4件は、取り込み時に同梱パッチで更新する。
