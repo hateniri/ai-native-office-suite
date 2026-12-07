@@ -5357,3 +5357,9 @@ A  docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md
 ~~~
 
 `git diff --cached --check` は出力0件。`git diff --cached --exit-code eb8de82f91b271e65156435c8e3e2fb2cbade739 -- . ':(exclude)WORKLOG.md' ':(exclude)docs/BATCH68_INSTRUCTIONS.md' ':(exclude)docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md'` は終了0。本番・試験コード、試験登録、字体、manifest、`docs/DECISIONS.md` の差分はいずれも0件。第68バッチの D-013 独立判定は監督側が手配する。
+
+### 第68バッチの main 反映
+
+指示書 `032bb1919a216e7872c7ce3547ea9d77060006c7` を親とする調査の実装コミット `c83b76985db2eb5450a78c7a7a8a7058d33add70` を main に push した。2026-12-07T12:00:28Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` がこの完全ハッシュで一致した。追跡差分は0件、未追跡は起点からの相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の計4件。照合原本は `target/batch68/implementation-push.json`。
+
+2026-12-07T12:01:04Z に別クローンでも公開 main を fetch し、同じコミットの指示書、調査文書、本ログが作業ツリーと全バイト一致することを確認した。SHA-256 は `target/batch68/published-documents.json` に記録した。この追記だけを載せた反映記録コミットの完全ハッシュ、三者一致、作業ツリー状態、照合時刻 UTC は `target/batch68/push-verification.json` に残す。第68バッチの D-013 独立判定は監督側の手配事項である。
