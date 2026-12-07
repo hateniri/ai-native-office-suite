@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/schemas/office-file.json",
-  "title": "Office 1.0 — JMD front matter, JSheet and JSlide",
+  "title": "JMD 1.0 front matter, JSheet 1.1 and JSlide 1.0",
   "type": "object",
   "required": [
     "format",
@@ -292,6 +292,25 @@
       },
       "additionalProperties": true
     },
+    "indexedSizes": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[1-9][0-9]*$" },
+      "additionalProperties": { "type": "number" }
+    },
+    "layoutDimensions": {
+      "type": "object",
+      "required": ["column_width_unit", "row_height_unit", "column_widths", "row_heights"],
+      "properties": {
+        "column_width_unit": { "const": "excel_character" },
+        "row_height_unit": { "const": "pt" },
+        "default_column_width": { "type": ["number", "null"] },
+        "base_column_width": { "type": ["integer", "null"], "minimum": 0 },
+        "default_row_height": { "type": ["number", "null"] },
+        "column_widths": { "$ref": "#/$defs/indexedSizes" },
+        "row_heights": { "$ref": "#/$defs/indexedSizes" }
+      },
+      "additionalProperties": true
+    },
     "cell": {
       "type": "object",
       "required": [
@@ -303,6 +322,7 @@
           "type": "string"
         },
         "value": {},
+        "cached_value": {},
         "style": {
           "type": "string"
         },
@@ -310,7 +330,12 @@
           "type": "string"
         }
       },
-      "additionalProperties": true
+      "additionalProperties": true,
+      "dependentSchemas": {
+        "cached_value": {
+          "properties": { "value": { "type": "string", "pattern": "^\\s*=" } }
+        }
+      }
     },
     "rangeStyle": {
       "type": "object",
@@ -402,6 +427,12 @@
             "properties": {
               "grid": {
                 "$ref": "#/$defs/grid"
+              },
+              "dimensions": {
+                "$ref": "#/$defs/layoutDimensions"
+              },
+              "x-xlsx:dimensions": {
+                "$ref": "#/$defs/layoutDimensions"
               },
               "cells": {
                 "type": "array",

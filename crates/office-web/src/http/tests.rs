@@ -228,7 +228,7 @@ fn unchanged_sheet_and_slide_keep_every_byte_including_noncanonical_json() {
             "invoice.jsheet",
             INVOICE,
             "jsheet",
-            "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
+            "b6efe307ce39aa7b3b6107c8a8673a42514d2b6021e5927c38674b9b9356770e",
         ),
         (
             "proposal.jslide",
@@ -279,6 +279,7 @@ fn editing_one_invoice_cell_changes_its_hash_and_preserves_the_whole_book() {
     let after = sample.model();
     assert_ne!(after["content_hash"], view["content_hash"]);
     assert_eq!(after["sheets"][0]["rows"][0]["cells"][key]["value"], "4");
+    source["format_version"] = json!("1.1");
     source["sheets"][0]["rows"][0]["cells"][key] = json!(4);
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),

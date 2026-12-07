@@ -9,6 +9,7 @@ use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const REPORT: &[u8] = include_bytes!("../../../tests/fixtures/weekly-report.jmd");
 const INVOICE: &[u8] = include_bytes!("../../../tests/fixtures/invoice.jsheet");
+const CURRENT_INVOICE: &[u8] = include_bytes!("../../../tests/fixtures/canonical/invoice.jsheet");
 const PROPOSAL: &[u8] = include_bytes!("../../../tests/fixtures/proposal.jslide");
 
 fn canonical(doc: &Document) -> Vec<u8> {
@@ -89,9 +90,9 @@ fn report_round_trips_through_editable_blocks() {
 fn invoice_round_trip_keeps_definition_order_and_formula_nulls() {
     let doc = round_trip(INVOICE);
     let text = String::from_utf8(canonical(&doc)).unwrap();
-    assert_eq!(text.as_bytes(), INVOICE);
+    assert_eq!(text.as_bytes(), CURRENT_INVOICE);
     assert!(
-        text.starts_with("{\n  \"format\": \"jsheet\",\n  \"format_version\": \"1.0\",\n  \"id\":")
+        text.starts_with("{\n  \"format\": \"jsheet\",\n  \"format_version\": \"1.1\",\n  \"id\":")
     );
     let Document::Sheet(ref file) = doc else {
         panic!()
@@ -102,6 +103,40 @@ fn invoice_round_trip_keeps_definition_order_and_formula_nulls() {
     assert_eq!(table.columns[4].formula.as_deref(), Some("= 数量 * 単価"));
     assert!(table.rows[0].cells[&table.columns[4].id.to_string()].is_null());
     assert!(validate(&doc).is_empty());
+}
+
+#[test]
+fn layout_caches_distinguish_missing_empty_and_exact_values() {
+    let mut source = json(CURRENT_INVOICE);
+    let exact: Value = serde_json::from_str("9007199254740993.01234567890123456789").unwrap();
+    let sheet = &mut source["sheets"][1];
+    sheet["dimensions"] = json!({
+        "column_width_unit":"excel_character", "row_height_unit":"pt",
+        "default_column_width":null, "base_column_width":8, "default_row_height":null,
+        "column_widths":{"20":exact}, "row_heights":{}, "x-note":"outside used grid"
+    });
+    sheet["cells"] = json!([
+        {"ref":"A1","value":"=1+1","cached_value":exact},
+        {"ref":"A2","value":"=A1+1","cached_value":null},
+        {"ref":"A3","value":"=A2+1"}
+    ]);
+    let doc = round_trip(&bytes(&source));
+    assert_eq!(json(&canonical(&doc)), source);
+    let Document::Sheet(book) = &doc else {
+        panic!()
+    };
+    let Sheet::Layout(sheet) = &book.sheets[1] else {
+        panic!()
+    };
+    let mut evaluator = office_core::operations::Evaluator::new(book);
+    for (cell, n) in sheet.cells.iter().zip([2, 3, 4]) {
+        assert_eq!(evaluator.layout_cell(sheet, cell).unwrap(), json!(n));
+    }
+    let mut mixed = source.clone();
+    mixed["sheets"][1]["x-xlsx:dimensions"] = source["sheets"][1]["dimensions"].clone();
+    assert!(load(&bytes(&mixed)).is_err());
+    source["sheets"][1]["cells"][0]["x-xlsx:formula"] = json!("OTHER()");
+    assert!(load(&bytes(&source)).is_err());
 }
 
 #[test]
@@ -138,7 +173,7 @@ fn unknown_json_elements_survive_adjacent_edits_at_every_depth() {
 
 #[test]
 fn unknown_sheet_fields_stay_in_their_objects() {
-    let mut v = json(INVOICE);
+    let mut v = json(CURRENT_INVOICE);
     v["x-root"] = json!({"nested":["記録",false]});
     v["sheets"][0]["columns"][0]["x-tag"] = json!(null);
     v["sheets"][1]["grid"]["x-spacing"] = json!(1.5);
@@ -149,7 +184,7 @@ fn unknown_sheet_fields_stay_in_their_objects() {
 
 #[test]
 fn individual_border_lines_round_trip_alongside_legacy_and_unknown_styles() {
-    let mut source = json(INVOICE);
+    let mut source = json(CURRENT_INVOICE);
     let legacy = json!({"range":"A3:L20","preset":"outer-only","left":"thin","right":"future-line",
                         "x-xlsx:unmapped_edges":{"top":"hair"},"x-plugin:color":[1,2,3]});
     source["sheets"][1]["borders"] = json!([legacy]);
@@ -309,13 +344,13 @@ fn malformed_json_and_wrong_format_report_positions() {
 
 #[test]
 fn current_previous_and_unsupported_majors() {
-    for version in ["0.7", "1.42"] {
+    for version in ["0.7", "1.0", "1.42"] {
         let mut v = json(INVOICE);
         v["format_version"] = json!(version);
         let doc = load(&bytes(&v)).unwrap();
         assert_eq!(doc.version().as_str(), version);
-        assert_eq!(json(&canonical(&doc))["format_version"], "1.0");
-        assert_eq!(migrate(doc, version).unwrap().version().as_str(), "1.0");
+        assert_eq!(json(&canonical(&doc))["format_version"], "1.1");
+        assert_eq!(migrate(doc, version).unwrap().version().as_str(), "1.1");
     }
     for version in ["-1.0", "2.0", "v1", "1.0.0"] {
         let input = format!("{{\n \"format\":\"jsheet\",\n \"format_version\":\"{version}\"\n}}");
@@ -578,11 +613,11 @@ fn unfamiliar_arguments_on_a_known_directive_keep_the_entire_source() {
 }
 
 #[test]
-fn canonical_fixture_bytes_match_batch_one() {
+fn canonical_fixture_bytes_match_the_current_formats() {
     let golden = include_bytes!("../../../tests/fixtures/canonical/weekly-report.jmd");
     for (input, expected) in [
         (REPORT, golden.as_slice()),
-        (INVOICE, INVOICE),
+        (INVOICE, CURRENT_INVOICE),
         (PROPOSAL, PROPOSAL),
     ] {
         assert_eq!(canonical(&load(input).unwrap()), expected);
@@ -951,6 +986,7 @@ fn zip_requires_a_manifest_with_each_file_listed_once() {
 #[test]
 fn previous_major_and_future_minor_rewrite_to_current_in_all_formats() {
     for fixture in [REPORT, INVOICE, PROPOSAL] {
+        let current = load(fixture).unwrap().format().current_version();
         for version in ["0.7", "1.7"] {
             let input = std::str::from_utf8(fixture).unwrap().replacen(
                 "\"1.0\"",
@@ -959,10 +995,7 @@ fn previous_major_and_future_minor_rewrite_to_current_in_all_formats() {
             );
             let doc = load(input.as_bytes()).unwrap();
             assert_eq!(doc.version().as_str(), version);
-            assert_eq!(
-                load(&canonical(&doc)).unwrap().version().as_str(),
-                office_core::CURRENT_VERSION
-            );
+            assert_eq!(load(&canonical(&doc)).unwrap().version().as_str(), current);
         }
     }
 }

@@ -4,12 +4,13 @@ pub use check::{CellCheck, Comparison, Reason, Summary};
 
 use crate::{Error, Result, ir, read_xlsx};
 use office_core::{
-    CURRENT_VERSION, Cell, Document, Extra, Format, Grid, Id, LayoutSheet, Meta, Page,
+    Cell, Document, Extra, Format, Grid, Id, LayoutDimensions, LayoutSheet, Meta, Page,
     PrintSettings, RangeStyle, Sheet, SheetFile,
 };
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Number, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::io::{self, Read, Seek};
 
 pub struct Conversion {
@@ -58,7 +59,10 @@ pub fn to_jsheet(book: &ir::Workbook, source_digest: [u8; 32]) -> Result<Convers
     let epoch = chrono::DateTime::UNIX_EPOCH.fixed_offset();
     let file = SheetFile {
         format: Format::Jsheet,
-        format_version: CURRENT_VERSION.parse().expect("valid core version"),
+        format_version: Format::Jsheet
+            .current_version()
+            .parse()
+            .expect("valid core version"),
         id: stable_id(&source_digest, 0),
         meta: Meta {
             title: first.name.clone(),
@@ -84,13 +88,14 @@ pub fn to_jsheet(book: &ir::Workbook, source_digest: [u8; 32]) -> Result<Convers
             .iter()
             .enumerate()
             .map(|(i, sheet)| {
-                Sheet::Layout(layout(
+                layout(
                     sheet,
                     stable_id(&source_digest, i as u64 + 1),
                     &mut warnings,
-                ))
+                )
+                .map(Sheet::Layout)
             })
-            .collect(),
+            .collect::<Result<_>>()?,
         named_ranges: Vec::new(),
         themes: None,
         extra,
@@ -108,7 +113,19 @@ pub fn to_jsheet(book: &ir::Workbook, source_digest: [u8; 32]) -> Result<Convers
     for issue in sheet_file.warnings.drain(..) {
         warnings.push(ir::Warning::new(issue.code, &issue.location, issue.message));
     }
-    let cells = check::formulas(&mut sheet_file);
+    let mut cells = check::formulas(&sheet_file);
+    // The check reads the saved expression and cache. Preserve the spelling
+    // of source formula bodies that already included their own equals sign.
+    let originals = book
+        .sheets
+        .iter()
+        .flat_map(|s| &s.cells)
+        .filter_map(|c| c.formula.as_deref());
+    for (check, original) in cells.iter_mut().zip(originals) {
+        if original.starts_with('=') {
+            check.formula.insert(0, '=');
+        }
+    }
     let report = Report {
         title: sheet_file.meta.title.clone(),
         source_sha256: hash,
@@ -129,24 +146,30 @@ fn stable_id(digest: &[u8; 32], ordinal: u64) -> Id {
     Id(u128::from_be_bytes(prefix).into())
 }
 
-// ISSUE-1: indices are one-based. Column widths use Excel's maximum digit
-// width, row heights use points. Null defaults mean unspecified in the source.
-// A base column width is a separate input to Excel's width calculation.
-const DIMENSIONS: &str = "x-xlsx:dimensions";
-fn dimensions(sheet: &ir::Sheet) -> Value {
-    json!({
-        "column_width_unit": "excel_character",
-        "row_height_unit": "pt",
-        "default_column_width": sheet.default_column_width,
-        "base_column_width": sheet.base_column_width,
-        "default_row_height": sheet.default_row_height,
-        "column_widths": sheet.columns,
-        "row_heights": sheet.rows,
+fn dimensions(sheet: &ir::Sheet) -> Result<LayoutDimensions> {
+    fn number(value: f64) -> Result<Number> {
+        Number::from_f64(value).ok_or_else(|| Error::new("layout dimension must be finite"))
+    }
+    let indexed = |sizes: &BTreeMap<u32, f64>| {
+        sizes
+            .iter()
+            .map(|(&i, &size)| Ok((i, number(size)?)))
+            .collect::<Result<_>>()
+    };
+    Ok(LayoutDimensions {
+        column_width_unit: "excel_character".into(),
+        row_height_unit: "pt".into(),
+        default_column_width: sheet.default_column_width.map(number).transpose()?,
+        base_column_width: sheet.base_column_width,
+        default_row_height: sheet.default_row_height.map(number).transpose()?,
+        column_widths: indexed(&sheet.columns)?,
+        row_heights: indexed(&sheet.rows)?,
+        extra: Extra::new(),
     })
 }
 
-fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> LayoutSheet {
-    let mut extra = Extra::from_iter([(DIMENSIONS.into(), dimensions(source))]);
+fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> Result<LayoutSheet> {
+    let mut extra = Extra::new();
     if !source.images.is_empty() {
         extra.insert("x-xlsx:images".into(), json!(source.images));
     }
@@ -169,17 +192,18 @@ fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> Layout
         .cells
         .iter()
         .map(|c| {
-            let (value, extra) = check::source_value(c);
+            let (value, cached_value) = check::source_value(c);
             Cell {
                 reference: c.reference.clone(),
                 value,
+                cached_value,
                 format: Some(c.number_format.to_string()),
                 style: None,
-                extra,
+                extra: Extra::new(),
             }
         })
         .collect();
-    LayoutSheet {
+    Ok(LayoutSheet {
         id,
         name: source.name.clone(),
         kind: "layout".into(),
@@ -190,6 +214,7 @@ fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> Layout
             extra: Extra::new(),
         },
         cells,
+        dimensions: Some(Box::new(dimensions(source)?)),
         merges: source
             .merges
             .iter()
@@ -206,7 +231,7 @@ fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> Layout
             .collect(),
         print: Some(print),
         extra,
-    }
+    })
 }
 
 /// FORMAT_SPEC 4.4. Each range is one physical cell, including merge followers.

@@ -187,7 +187,11 @@ pub fn migrate(mut doc: Document, from_version: &str) -> Result<Document, LoadEr
             "source version differs from document",
         ));
     }
-    let current = CURRENT_VERSION.parse().expect("valid current version");
+    let current = doc
+        .format()
+        .current_version()
+        .parse()
+        .expect("valid current version");
     match &mut doc {
         Document::Doc(d) => d.header.format_version = current,
         Document::Sheet(s) => s.format_version = current,

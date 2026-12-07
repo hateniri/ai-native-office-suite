@@ -1,8 +1,5 @@
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
-use crate::{
-    CURRENT_VERSION, Document, Id, SaveError, SaveMode, Sheet, SheetFile, SlidesFile, load_text,
-    save,
-};
+use crate::{Document, Id, SaveError, SaveMode, Sheet, SheetFile, SlidesFile, load_text, save};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -214,7 +211,11 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
 pub(crate) fn checked_json_model(mut expected: Document) -> Result<Vec<u8>, SaveError> {
     let bytes = save(&expected, SaveMode::SingleText)?;
     let actual = load_text(&bytes).map_err(|e| SaveError(e.to_string()))?;
-    let current = CURRENT_VERSION.parse().expect("current version");
+    let current = expected
+        .format()
+        .current_version()
+        .parse()
+        .expect("current version");
     match &mut expected {
         Document::Sheet(s) => s.format_version = current,
         Document::Slides(s) => s.format_version = current,
@@ -235,7 +236,30 @@ pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec
         |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
     let mut original = read_json(source)?;
     crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
-    check_members(&original, &read_json(&bytes)?, "")?;
+    let saved = read_json(&bytes)?;
+    if original["format"] == "jsheet"
+        && let Some(sheets) = original["sheets"].as_array_mut()
+    {
+        for (i, sheet) in sheets
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, s)| s["kind"] == "layout")
+        {
+            crate::model::migrate_layout_fields(sheet.as_object_mut().expect("layout object"))
+                .map_err(|e| SaveError(e.into()))?;
+            // An edit to the formula invalidates only that cell's source cache.
+            if let Some(cells) = sheet["cells"].as_array_mut() {
+                for (j, cell) in cells.iter_mut().enumerate() {
+                    if let Some(cell) = cell.as_object_mut()
+                        && cell.get("value") != saved["sheets"][i]["cells"][j].get("value")
+                    {
+                        cell.remove("cached_value");
+                    }
+                }
+            }
+        }
+    }
+    check_members(&original, &saved, "")?;
     Ok(bytes)
 }
 

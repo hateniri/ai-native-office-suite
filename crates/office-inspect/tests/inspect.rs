@@ -11,7 +11,7 @@ fn reads_each_fixture_with_its_canonical_digest() {
         (
             "invoice.jsheet",
             "sheets: 2",
-            "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
+            "b6efe307ce39aa7b3b6107c8a8673a42514d2b6021e5927c38674b9b9356770e",
         ),
         (
             "proposal.jslide",

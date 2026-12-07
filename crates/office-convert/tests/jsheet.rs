@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Cursor, Write},
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -134,10 +134,10 @@ fn check_fixture(path: &Path) -> (SheetFile, Report) {
             s.merges.iter().map(|r| &r.range).collect::<Vec<_>>(),
             source.merges.iter().collect::<Vec<_>>()
         );
-        let dimensions = &s.extra["x-xlsx:dimensions"];
+        let dimensions = s.dimensions.as_ref().unwrap();
         assert_eq!(
-            dimensions,
-            &json!({
+            json!(dimensions),
+            json!({
                 "column_width_unit":"excel_character", "row_height_unit":"pt",
                 "default_column_width":source.default_column_width, "base_column_width":source.base_column_width,
                 "default_row_height":source.default_row_height, "column_widths":source.columns, "row_heights":source.rows,
@@ -175,30 +175,88 @@ fn check_fixture(path: &Path) -> (SheetFile, Report) {
                     .find(|c| c.sheet == s.name && c.reference == cell.reference)
                     .unwrap();
                 assert_eq!(check.formula, *formula);
+                assert_eq!(cell.value, format!("={formula}"));
+                assert!(!cell.extra.contains_key("x-xlsx:formula"));
+                assert_eq!(
+                    cell.cached_value,
+                    original.cached_value.as_ref().map(expected_scalar)
+                );
+                assert_eq!(check.cached_value, cell.cached_value);
                 if check.evaluated {
-                    assert_eq!(cell.value, format!("={formula}"));
-                    assert!(!cell.extra.contains_key("x-xlsx:formula"));
                     let calculated = evaluator.layout_cell(s, cell).unwrap();
                     assert_eq!(Some(calculated), check.calculated_value);
                 } else {
-                    assert_eq!(cell.extra["x-xlsx:formula"], *formula);
-                    assert_eq!(
-                        cell.value,
-                        original
-                            .cached_value
-                            .as_ref()
-                            .map_or(Value::Null, expected_scalar)
-                    );
                     assert_eq!(check.comparison, Comparison::NotCompared);
                     assert!(!check.reasons.is_empty());
                 }
             } else {
                 assert_eq!(cell.value, expected_scalar(&original.value));
+                assert!(cell.cached_value.is_none());
                 assert!(!cell.extra.contains_key("x-xlsx:formula"));
             }
         }
     }
     (book, report)
+}
+
+#[test]
+fn conv2_archive_migrates_losslessly_and_then_saves_byte_identically() {
+    let archive = include_bytes!("fixtures/conv2-jsheets.zip");
+    let mut zip = ZipArchive::new(Cursor::new(archive)).unwrap();
+    assert_eq!(zip.len(), 15);
+    for i in 0..zip.len() {
+        let mut member = zip.by_index(i).unwrap();
+        let mut input = Vec::new();
+        member.read_to_end(&mut input).unwrap();
+        let mut expected: Value = serde_json::from_slice(&input).unwrap();
+        assert_eq!(expected["format_version"], "1.0");
+        expected["format_version"] = json!("1.1");
+        let doc = load(&input).unwrap();
+        let Document::Sheet(book) = &doc else {
+            panic!()
+        };
+        for (index, sheet) in expected["sheets"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            let sheet = sheet.as_object_mut().unwrap();
+            let dimensions = sheet.remove("x-xlsx:dimensions").unwrap();
+            let model = layout(book, index);
+            assert_eq!(json!(model.dimensions), dimensions);
+            sheet.insert("dimensions".into(), dimensions);
+            for (cell, loaded) in sheet["cells"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(&model.cells)
+            {
+                let cell = cell.as_object_mut().unwrap();
+                if let Some(old) = cell.remove("x-xlsx:formula") {
+                    let expression = format!("={}", old.as_str().unwrap().trim_start_matches('='));
+                    let cache = cell.insert("value".into(), json!(expression)).unwrap();
+                    if !cache.is_null() {
+                        cell.insert("cached_value".into(), cache);
+                    }
+                }
+                assert_eq!(loaded.value, cell["value"]);
+                assert_eq!(loaded.cached_value.as_ref(), cell.get("cached_value"));
+            }
+        }
+        let first = save(&doc, SaveMode::SingleText).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&first).unwrap(),
+            expected,
+            "{}",
+            member.name()
+        );
+        assert!(
+            save(&load(&first).unwrap(), SaveMode::SingleText).unwrap() == first,
+            "{}",
+            member.name()
+        );
+    }
 }
 
 #[test]
@@ -285,7 +343,7 @@ fn three_otaru_public_forms_preserve_physical_structure() {
             .join(format!("otaru_invoice_{form}_invoice.xlsx"));
         let (book, report) = check_fixture(&path);
         let s = layout(&book, 0);
-        let dims = &s.extra["x-xlsx:dimensions"];
+        let dims = s.dimensions.as_ref().unwrap();
         assert_eq!(
             (
                 book.sheets.len(),
@@ -295,8 +353,8 @@ fn three_otaru_public_forms_preserve_physical_structure() {
             ),
             (1, cells, merges, 0)
         );
-        assert_eq!(dims["column_widths"].as_object().unwrap().len(), columns);
-        assert_eq!(dims["row_heights"].as_object().unwrap().len(), rows);
+        assert_eq!(dims.column_widths.len(), columns);
+        assert_eq!(dims.row_heights.len(), rows);
         let diagonals: Vec<_> = s
             .borders
             .iter()
@@ -386,11 +444,11 @@ fn hidden_layout_print_images_and_merge_follower_edges_roundtrip() {
         s.extra["x-xlsx:visibility"],
         json!({"sheet":"veryHidden","hidden_columns":[2],"hidden_rows":[8],"default_rows_hidden":true,"visible_rows":[9]})
     );
-    let dims = &s.extra["x-xlsx:dimensions"];
-    assert_eq!(dims["default_column_width"], Value::Null);
-    assert_eq!(dims["default_row_height"], Value::Null);
-    assert_eq!(dims["base_column_width"], 8);
-    assert_eq!(dims["row_heights"]["9"], 21.5);
+    let dims = s.dimensions.as_ref().unwrap();
+    assert!(dims.default_column_width.is_none());
+    assert!(dims.default_row_height.is_none());
+    assert_eq!(dims.base_column_width, Some(8));
+    assert_eq!(json!(dims.row_heights[&9]), 21.5);
     assert!(
         s.cells
             .iter()
@@ -510,7 +568,7 @@ fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
         <row r="4"><c r="A4"><f>SUM($A$1:$B$3)</f><v>506</v></c><c r="B4"><f>IF(true,4,B2)</f><v>4</v></c>
           <c r="C4"><f>UNKNOWN()</f></c><c r="D4" t="e"><v>#REF!</v></c><c r="E4"><f>1-0.000000000000000001</f><v>1</v></c></row>
         <row r="5"><c r="D5" t="str"><v>#REF!</v></c><c r="E5" t="str"><f>UNKNOWN()</f><v>=9+9</v></c>
-          <c r="F5" t="b"><f>1=1</f><v>1</v></c></row>"#,
+          <c r="F5" t="b"><f>1=1</f><v>1</v></c><c r="G5"><f>=2+2</f><v>4</v></c></row>"#,
     );
     let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
     let book = roundtrip(converted.sheet_file);
@@ -524,7 +582,9 @@ fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
             .find(|c| c.reference == r)
             .unwrap()
     };
-    for r in ["C1", "D1", "B4", "D3", "F5"] {
+    assert_eq!(stored("G5").value, "=2+2");
+    assert_eq!(check("G5").formula, "=2+2");
+    for r in ["C1", "D1", "B4", "D3", "F5", "G5"] {
         assert_eq!(check(r).comparison, Comparison::Matched, "{r}");
         assert!(!check(r).needs_review);
     }
@@ -544,7 +604,8 @@ fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
                 .any(|v| v.code == "unevaluated_reference")
         );
         assert_eq!(check(r).comparison, Comparison::NotCompared);
-        assert_eq!(stored(r).extra["x-xlsx:formula"], check(r).formula);
+        assert_eq!(stored(r).value, format!("={}", check(r).formula));
+        assert_eq!(stored(r).cached_value, check(r).cached_value);
     }
     assert!(
         check("A2")
@@ -556,11 +617,19 @@ fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
     for r in ["C3", "C4"] {
         assert!(check(r).reasons.iter().any(|v| v.code == "missing_cache"));
     }
-    assert!(stored("C4").value.is_null());
+    assert_eq!(stored("C4").value, "=UNKNOWN()");
+    assert!(stored("C4").cached_value.is_none());
+    let mut evaluator = Evaluator::new(&book);
+    for r in ["A2", "A3", "C2", "E5"] {
+        assert!(evaluator.layout_cell(s, stored(r)).is_err(), "{r}");
+    }
     assert_eq!(stored("D4").value, json!({"x-xlsx:error":"#REF!"}));
     assert_eq!(stored("D5").value, "#REF!");
     assert_eq!(stored("D2").value, json!([{"t":"text","text":" =1+1"}]));
-    assert_eq!(stored("E5").value, json!([{"t":"text","text":"=9+9"}]));
+    assert_eq!(
+        stored("E5").cached_value,
+        Some(json!([{"t":"text","text":"=9+9"}]))
+    );
 }
 
 #[test]
@@ -577,10 +646,10 @@ fn cli_emits_deterministic_core_json_and_a_separate_report() {
         if flags.is_empty() {
             let doc = load(&out.stdout).unwrap();
             assert_eq!(save(&doc, SaveMode::SingleText).unwrap(), out.stdout);
-            // Canonical output for this input before the border vocabulary was extended.
+            // Pin the 1.1 representation, including the source cache of an evaluable formula.
             assert_eq!(
                 format!("{:x}", Sha256::digest(&out.stdout)),
-                "68e9591f4eac1ddf6be059bdf1bcf004b455de80d8a06a65270a7916a00bd021"
+                "1b7d450c9068910ca2ad77e298ac1cf175db7dc2056f20a2611c43268b06fe1f"
             );
             let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(diagnostics["summary"]["needs_review"], 1);

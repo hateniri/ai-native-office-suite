@@ -40,6 +40,7 @@ fn sheet_edits_preserve_exact_numbers_formulas_and_extensions() {
         ),
     ];
     let mut expected = original.clone();
+    expected["format_version"] = json!("1.1");
     let id = expected["sheets"][0]["columns"][1]["id"]
         .as_str()
         .unwrap()
@@ -49,6 +50,39 @@ fn sheet_edits_preserve_exact_numbers_formulas_and_extensions() {
     let output = apply(&original, ops.clone()).unwrap().unwrap();
     assert_eq!(parse(&output), expected);
     assert!(apply(&expected, ops).unwrap().is_none());
+}
+
+#[test]
+fn editing_a_migrated_sheet_preserves_other_caches_and_drops_a_replaced_formulas_cache() {
+    let mut source = parse(INVOICE);
+    source["format_version"] = json!("1.0");
+    let sheet = &mut source["sheets"][1];
+    sheet["x-xlsx:dimensions"] = json!({
+        "column_width_unit": "excel_character", "row_height_unit": "pt",
+        "column_widths": {"2": 10}, "row_heights": {}, "x-vendor": [1, 2]
+    });
+    let cell = &mut sheet["cells"][1];
+    cell["x-xlsx:formula"] = json!("=UNKNOWN()");
+    cell["value"] = json!([{"t":"text","text":"=literal"}]);
+    let cache = cell["value"].clone();
+    let change = |r, v| layout(&source, r, json!({"kind":"text","value":v}));
+    let saved = parse(&apply(&source, vec![change("A1", "表紙")]).unwrap().unwrap());
+    let saved_sheet = &saved["sheets"][1];
+    assert_eq!(saved_sheet["dimensions"]["x-vendor"], json!([1, 2]));
+    assert!(saved_sheet.get("x-xlsx:dimensions").is_none());
+    assert_eq!(saved_sheet["cells"][1]["value"], "=UNKNOWN()");
+    assert_eq!(saved_sheet["cells"][1]["cached_value"], cache);
+    assert!(saved_sheet["cells"][1].get("x-xlsx:formula").is_none());
+    for replacement in ["=1+2", "明細"] {
+        let saved = parse(
+            &apply(&source, vec![change("A3", replacement)])
+                .unwrap()
+                .unwrap(),
+        );
+        let cell = &saved["sheets"][1]["cells"][1];
+        assert_eq!(cell["value"], replacement);
+        assert!(cell.get("cached_value").is_none());
+    }
 }
 
 #[test]

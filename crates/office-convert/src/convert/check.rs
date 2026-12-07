@@ -1,15 +1,12 @@
-//! ISSUE-5. Determine which formulas can remain live before exposing any cache
-//! to the evaluator. A cached value is evidence for comparison, never an input.
+//! Compare live layout formulas to their stored source caches.
 use crate::{address::Address, formula, ir};
 use office_core::{
-    Cell, Extra, LayoutSheet, Sheet, SheetFile,
+    Cell, LayoutSheet, Sheet, SheetFile,
     operations::{Evaluator, Problem},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-
-const SOURCE_FORMULA: &str = "x-xlsx:formula";
 
 fn scalar(value: &ir::Value) -> Value {
     match value {
@@ -24,14 +21,13 @@ fn scalar(value: &ir::Value) -> Value {
     }
 }
 
-pub(super) fn source_value(cell: &ir::Cell) -> (Value, Extra) {
-    if let Some(formula) = &cell.formula {
-        (
-            cell.cached_value.as_ref().map_or(Value::Null, scalar),
-            Extra::from_iter([(SOURCE_FORMULA.into(), json!(formula))]),
-        )
-    } else {
-        (scalar(&cell.value), Extra::new())
+pub(super) fn source_value(cell: &ir::Cell) -> (Value, Option<Value>) {
+    match &cell.formula {
+        Some(formula) => (
+            Cell::formula_value(formula),
+            cell.cached_value.as_ref().map(scalar),
+        ),
+        None => (scalar(&cell.value), None),
     }
 }
 
@@ -103,94 +99,39 @@ impl Summary {
     }
 }
 
-struct FormulaCell {
-    sheet: usize,
-    cell: usize,
-    original: String,
-    cache: Option<Value>,
+struct FormulaCell<'a> {
+    sheet: &'a LayoutSheet,
+    cell: &'a Cell,
+    original: &'a str,
 }
 
-impl FormulaCell {
-    fn layout<'a>(&self, book: &'a SheetFile) -> &'a LayoutSheet {
-        let Sheet::Layout(sheet) = &book.sheets[self.sheet] else {
-            unreachable!()
-        };
-        sheet
-    }
-
-    fn cell_mut<'a>(&self, book: &'a mut SheetFile) -> &'a mut Cell {
-        let Sheet::Layout(sheet) = &mut book.sheets[self.sheet] else {
-            unreachable!()
-        };
-        &mut sheet.cells[self.cell]
-    }
-
-    fn evaluate<'a>(
-        &self,
-        book: &'a SheetFile,
-        evaluator: &mut Evaluator<'a>,
-    ) -> Result<Value, Problem> {
-        let sheet = self.layout(book);
-        evaluator.layout_cell(sheet, &sheet.cells[self.cell])
-    }
-}
-
-fn activate(book: &mut SheetFile) -> Vec<FormulaCell> {
-    let mut formulas = Vec::new();
-    for (sheet_index, sheet) in book.sheets.iter_mut().enumerate() {
-        let Sheet::Layout(sheet) = sheet else {
-            continue;
-        };
-        for (cell_index, cell) in sheet.cells.iter_mut().enumerate() {
-            if let Some(Value::String(original)) = cell.extra.remove(SOURCE_FORMULA) {
-                let expression = if original.starts_with('=') {
-                    original.clone()
-                } else {
-                    format!("={original}")
-                };
-                let cached = std::mem::replace(&mut cell.value, Value::String(expression));
-                formulas.push(FormulaCell {
-                    sheet: sheet_index,
-                    cell: cell_index,
-                    original,
-                    cache: (!cached.is_null()).then_some(cached),
-                });
-            }
-        }
-    }
-    formulas
-}
-
-fn evaluate_all(book: &mut SheetFile, formulas: &[FormulaCell]) -> Vec<Result<Value, Problem>> {
+fn evaluate_all<'a>(
+    book: &'a SheetFile,
+    formulas: &[FormulaCell<'a>],
+) -> Vec<Result<Value, Problem>> {
     let mut evaluator = Evaluator::new(book);
     let mut results: Vec<_> = formulas
         .iter()
-        .map(|f| f.evaluate(book, &mut evaluator))
+        .map(|f| evaluator.layout_cell(f.sheet, f.cell))
         .collect();
     if results.iter().all(Result::is_ok) {
         return results;
     }
 
     // A rational such as 1/3 can be used internally even though layout_cell
-    // cannot return it as JSON. Re-evaluate successes with each failed cell
-    // forced to fail on access. This respects short-circuit IF and also catches
-    // transitive dependencies that would otherwise start using stale caches.
-    for (f, result) in formulas.iter().zip(&results) {
-        if result.is_err() {
-            f.cell_mut(book).value = json!("=1/0");
-        }
-    }
-    let mut evaluator = Evaluator::new(book);
+    // cannot return it as JSON. Track accesses to failed cells on a fresh pass
+    // so short-circuit IF and transitive dependencies retain their semantics.
+    let failed = formulas
+        .iter()
+        .zip(&results)
+        .filter(|(_, result)| result.is_err())
+        .map(|(f, _)| (f.sheet, f.cell));
+    let mut evaluator = Evaluator::excluding_layout_cells(book, failed);
     for (f, result) in formulas.iter().zip(&mut results) {
         if result.is_ok()
-            && let Err(problem) = f.evaluate(book, &mut evaluator)
+            && let Err(problem) = evaluator.layout_cell(f.sheet, f.cell)
         {
-            *result = Err(Problem {
-                code: "unevaluated_reference",
-                kind: None,
-                location: problem.location,
-                message: "A referenced formula cannot produce a layout cell value.".into(),
-            });
+            *result = Err(problem);
         }
     }
     results
@@ -219,35 +160,51 @@ fn failed_dependency(failed: &FailedCells, local: &str, formula: &str) -> Option
     found
 }
 
-pub(super) fn formulas(book: &mut SheetFile) -> Vec<CellCheck> {
-    let formulas = activate(book);
+pub(super) fn formulas(book: &SheetFile) -> Vec<CellCheck> {
+    let mut formulas = Vec::new();
+    for sheet in &book.sheets {
+        let Sheet::Layout(sheet) = sheet else {
+            continue;
+        };
+        for cell in &sheet.cells {
+            if let Some(formula) = cell.formula() {
+                let original = formula
+                    .trim_start()
+                    .strip_prefix('=')
+                    .expect("layout formula");
+                formulas.push(FormulaCell {
+                    sheet,
+                    cell,
+                    original,
+                });
+            }
+        }
+    }
     let results = evaluate_all(book, &formulas);
     let mut failed = FailedCells::new();
     for (f, result) in formulas.iter().zip(&results) {
-        if result.is_err() {
-            let sheet = f.layout(book);
-            if let Ok(address) = Address::parse(&sheet.cells[f.cell].reference) {
-                failed
-                    .entry(sheet.name.to_lowercase())
-                    .or_default()
-                    .insert((address.row, address.col));
-            }
+        if result.is_err()
+            && let Ok(address) = Address::parse(&f.cell.reference)
+        {
+            failed
+                .entry(f.sheet.name.to_lowercase())
+                .or_default()
+                .insert((address.row, address.col));
         }
     }
     formulas
         .into_iter()
         .zip(results)
         .map(|(f, result)| {
-            let sheet = f.layout(book);
-            let name = sheet.name.clone();
-            let reference = sheet.cells[f.cell].reference.clone();
-            let path = format!("/sheets/{}/cells/{reference}", sheet.id);
+            let name = f.sheet.name.clone();
+            let reference = f.cell.reference.clone();
+            let path = format!("/sheets/{}/cells/{reference}", f.sheet.id);
             let mut reasons = Vec::new();
             let mut needs_review = false;
             let mut comparison = Comparison::NotCompared;
             let calculated_value = match result {
                 Ok(value) => {
-                    if let Some(cache) = &f.cache {
+                    if let Some(cache) = &f.cell.cached_value {
                         match Evaluator::values_equal(&value, cache) {
                             Ok(true) => comparison = Comparison::Matched,
                             Ok(false) => {
@@ -270,7 +227,7 @@ pub(super) fn formulas(book: &mut SheetFile) -> Vec<CellCheck> {
                     let dependency = if e.location != path && e.location.starts_with("/sheets/") {
                         Some(e.location.clone())
                     } else {
-                        failed_dependency(&failed, &name, &f.original)
+                        failed_dependency(&failed, &name, f.original)
                     };
                     if let Some(location) = dependency {
                         needs_review = true;
@@ -283,13 +240,10 @@ pub(super) fn formulas(book: &mut SheetFile) -> Vec<CellCheck> {
                         }
                     }
                     reasons.push(e.into());
-                    let cell = f.cell_mut(book);
-                    cell.extra.insert(SOURCE_FORMULA.into(), json!(f.original));
-                    cell.value = f.cache.clone().unwrap_or(Value::Null);
                     None
                 }
             };
-            if f.cache.is_none() {
+            if f.cell.cached_value.is_none() {
                 reasons.push(Reason {
                     code: "missing_cache",
                     location: path,
@@ -299,11 +253,11 @@ pub(super) fn formulas(book: &mut SheetFile) -> Vec<CellCheck> {
             CellCheck {
                 sheet: name,
                 reference,
-                formula: f.original,
+                formula: f.original.to_owned(),
                 evaluated: calculated_value.is_some(),
                 comparison,
                 needs_review,
-                cached_value: f.cache,
+                cached_value: f.cell.cached_value.clone(),
                 calculated_value,
                 reasons,
             }

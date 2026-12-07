@@ -188,11 +188,19 @@ pub(crate) fn set_layout_cell(
         .enumerate()
         .filter_map(|(i, c)| c.reference.eq_ignore_ascii_case(reference).then_some(i));
     match unique(indices, "/ref", reference) {
-        Ok(i) => assign(&mut sheet.cells[i].value, next, mode),
+        Ok(i) => {
+            let cell = &mut sheet.cells[i];
+            let changed = assign(&mut cell.value, next, mode)?;
+            if changed {
+                cell.cached_value = None;
+            }
+            Ok(changed)
+        }
         Err(p) if p.code == "not_found" && mode == CellWrite::Model => {
             sheet.cells.push(Cell {
                 reference: reference.to_ascii_uppercase(),
                 value: next,
+                cached_value: None,
                 style: None,
                 format: None,
                 extra: Extra::new(),

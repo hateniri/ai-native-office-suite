@@ -125,12 +125,8 @@ fn check_blank_form(form: &str, bytes: &[u8], source: &ir::Sheet) {
         let r = cell.reference.as_str();
         assert_eq!(r, original.reference);
         if let Some(f) = &original.formula {
-            if let Some(fallback) = cell.extra.get("x-xlsx:formula") {
-                assert_eq!(fallback, f, "{form}!{r}");
-                assert!(cell.value.is_null(), "{form}!{r}: cached value");
-            } else {
-                assert_eq!(cell.value, format!("={f}"), "{form}!{r}");
-            }
+            assert_eq!(cell.value, format!("={f}"), "{form}!{r}");
+            assert!(cell.cached_value.is_none(), "{form}!{r}: cached value");
         } else {
             let expected = match (form, r) {
                 ("invoice" | "estimate", "A3") => json!("御中"),

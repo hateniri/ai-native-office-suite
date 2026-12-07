@@ -61,15 +61,23 @@ def check_file(item, inputs, output):
 
     sheets = book["sheets"]
     cells = [c for sheet in sheets for c in sheet["cells"]]
-    formulas = [c for c in cells if "x-xlsx:formula" in c or
-                (isinstance(c["value"], str) and c["value"].startswith("="))]
+    assert book["format_version"] == "1.1"
+    assert all("x-xlsx:dimensions" not in s for s in sheets)
+    assert all("x-xlsx:formula" not in c for c in cells)
+    formulas = {(s["name"], c["ref"]): c for s in sheets for c in s["cells"]
+                if isinstance(c["value"], str) and c["value"].lstrip().startswith("=")}
     assert item["structure"] == dict(
         cells=len(cells), merges=sum(len(s.get("merges", [])) for s in sheets),
         formulas=len(formulas),
-        column_widths=sum(len(s["x-xlsx:dimensions"]["column_widths"]) for s in sheets),
+        column_widths=sum(len(s["dimensions"]["column_widths"]) for s in sheets),
     )
     rows = check["cells"]
     assert len(rows) == len(formulas)
+    for row in rows:
+        cell = formulas[row["sheet"], row["reference"]]
+        assert cell["value"] == "=" + row["formula"].removeprefix("=")
+        assert ("cached_value" in cell) == ("cached_value" in row)
+        assert cell.get("cached_value") == row.get("cached_value")
     counts = Counter(c["comparison"] for c in rows)
     review = [c for c in rows if c["needs_review"]]
     evaluated = sum(c["evaluated"] for c in rows)
@@ -223,6 +231,9 @@ def corpus(dest):
     classes = Counter()
     repairs = Counter()
     promoted = Counter()
+    structure = Counter()
+    bindings = Counter()
+    sheet_count = field_count = 0
     for item in report["files"]:
         path = inputs / item["input"]
         data = path.read_bytes()
@@ -242,11 +253,22 @@ def corpus(dest):
         inspected = subprocess.check_output([inspect, saved], text=True).splitlines()
         assert "content_hash: sha256:" + sha256(saved.read_bytes()).hexdigest() in inspected, path
         assert source_structure(path) == item["structure"], item["input"]
+        structure.update(item["structure"])
+        for sheet in item["sheets"]:
+            sheet_count += 1
+            field_count += len(sheet["fields"])
+            bindings.update(b["status"] for b in sheet["search_metadata"].values())
         totals.update(item["checks"])
         repairs.update(item["repair_counts"])
     summary = report["summary"]
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
     assert totals == summary["checks"] and classes == summary["classifications"]
+    assert structure == dict(cells=76451, merges=2557, formulas=316, column_widths=296136)
+    assert totals == dict(total=316, evaluated=108, matched=38, mismatched=59,
+                          not_compared=219, unevaluated=208, needs_review=6)
+    assert (sheet_count, field_count) == (40, 162)
+    assert bindings == dict(mapped=34, missing_candidate=2, not_applicable=84)
+    assert classes == dict(ready=1, needs_repair=31, unconvertible=1)
     assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
     assert repairs["unsupported_border"] == 18
     assert sum(repairs.values()) == summary["repair_candidates"] == 922

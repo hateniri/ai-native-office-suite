@@ -107,7 +107,8 @@ enum Scope<'a> {
 
 pub struct Evaluator<'a> {
     book: Option<&'a SheetFile>,
-    cache: HashMap<Key, Scalar>,
+    // None marks a formula that cannot produce a stored layout value during a check.
+    cache: HashMap<Key, Option<Scalar>>,
     active: HashSet<Key>,
 }
 impl<'a> Evaluator<'a> {
@@ -120,6 +121,23 @@ impl<'a> Evaluator<'a> {
     pub fn new(book: &'a SheetFile) -> Self {
         Self::with_book(Some(book))
     }
+
+    /// Start a fresh check in which references to these failed layout formulas
+    /// remain unevaluated, including rationals that cannot be returned as JSON.
+    pub fn excluding_layout_cells(
+        book: &'a SheetFile,
+        failed: impl IntoIterator<Item = (&'a LayoutSheet, &'a Cell)>,
+    ) -> Self {
+        let mut evaluator = Self::new(book);
+        for (sheet, cell) in failed {
+            evaluator.cache.insert(
+                Key::Layout(sheet.id, cell.reference.to_ascii_uppercase()),
+                None,
+            );
+        }
+        evaluator
+    }
+
     fn with_book(book: Option<&'a SheetFile>) -> Self {
         Self {
             book,
@@ -130,7 +148,12 @@ impl<'a> Evaluator<'a> {
 
     fn formula(&mut self, key: &Key, scope: Scope<'a>, formula: &str) -> Result<Scalar> {
         if let Some(cached) = self.cache.get(key) {
-            return Ok(cached.clone());
+            return cached.clone().ok_or_else(|| Problem {
+                code: "unevaluated_reference",
+                kind: None,
+                location: key.location(),
+                message: "A referenced formula cannot produce a layout cell value.".into(),
+            });
         }
         if self.active.len() >= MAX_DEPTH {
             return Err(Problem::unsupported("参照の深さが上限を超えています。"));
@@ -142,7 +165,7 @@ impl<'a> Evaluator<'a> {
         self.active.remove(key);
         match result {
             Ok(value) => {
-                self.cache.insert(key.clone(), value.clone());
+                self.cache.insert(key.clone(), Some(value.clone()));
                 Ok(value)
             }
             Err(mut e) => {
@@ -165,7 +188,7 @@ impl<'a> Evaluator<'a> {
         }
     }
     fn layout_value(&mut self, s: &'a LayoutSheet, c: &'a Cell) -> Result<Scalar> {
-        match c.value.as_str().filter(|v| v.trim_start().starts_with('=')) {
+        match c.formula() {
             Some(f) => self.formula(
                 &Key::Layout(s.id, c.reference.to_ascii_uppercase()),
                 Scope::Layout(s),
@@ -271,11 +294,7 @@ impl<'a> Evaluator<'a> {
             })
     }
     pub fn layout_cell(&mut self, s: &'a LayoutSheet, c: &'a Cell) -> Result<Value> {
-        if !c
-            .value
-            .as_str()
-            .is_some_and(|v| v.trim_start().starts_with('='))
-        {
+        if c.formula().is_none() {
             return Ok(c.value.clone());
         }
         self.layout_value(s, c)

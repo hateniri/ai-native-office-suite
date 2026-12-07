@@ -1,10 +1,12 @@
 use super::{Extra, Format, Id, Meta, Page, Version};
-use serde::{Deserialize, Deserializer, Serialize, de};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde_json::{Number, Value};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SheetFile {
     pub format: Format,
+    #[serde(serialize_with = "write_sheet_version")]
     pub format_version: Version,
     pub id: Id,
     pub meta: Meta,
@@ -17,6 +19,10 @@ pub struct SheetFile {
     pub extra: Extra,
     #[serde(skip)]
     pub warnings: Vec<crate::Issue>,
+}
+
+fn write_sheet_version<S: Serializer>(_: &Version, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(Format::Jsheet.current_version())
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -60,14 +66,17 @@ pub enum Sheet {
 
 impl<'de> Deserialize<'de> for Sheet {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let raw = Extra::deserialize(d)?;
+        let mut raw = Extra::deserialize(d)?;
         match raw.get("kind").and_then(Value::as_str) {
             Some("table") => crate::json::typed::<TableSheet>(&Value::Object(raw))
                 .map(Self::Table)
                 .map_err(de::Error::custom),
-            Some("layout") => crate::json::typed::<LayoutSheet>(&Value::Object(raw))
-                .map(Self::Layout)
-                .map_err(de::Error::custom),
+            Some("layout") => {
+                migrate_layout_fields(&mut raw).map_err(de::Error::custom)?;
+                crate::json::typed::<LayoutSheet>(&Value::Object(raw))
+                    .map(Self::Layout)
+                    .map_err(de::Error::custom)
+            }
             Some(_) => {
                 raw.get("id")
                     .and_then(Value::as_str)
@@ -146,6 +155,8 @@ pub struct LayoutSheet {
     pub kind: String,
     pub name: String,
     pub grid: Grid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<Box<LayoutDimensions>>,
     pub cells: Vec<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub merges: Vec<RangeStyle>,
@@ -153,6 +164,19 @@ pub struct LayoutSheet {
     pub borders: Vec<RangeStyle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub print: Option<PrintSettings>,
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct LayoutDimensions {
+    pub column_width_unit: String,
+    pub row_height_unit: String,
+    pub default_column_width: Option<Number>,
+    pub base_column_width: Option<u32>,
+    pub default_row_height: Option<Number>,
+    pub column_widths: BTreeMap<u32, Number>,
+    pub row_heights: BTreeMap<u32, Number>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -182,12 +206,63 @@ pub struct Cell {
     #[serde(rename = "ref")]
     pub reference: String,
     pub value: Value,
+    /// Source result for comparison. Evaluation always follows the formula in value.
+    #[serde(
+        default,
+        deserialize_with = "present_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cached_value: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl Cell {
+    pub fn formula(&self) -> Option<&str> {
+        self.value
+            .as_str()
+            .filter(|s| s.trim_start().starts_with('='))
+    }
+
+    pub fn formula_value(source: &str) -> Value {
+        Value::String(if source.starts_with('=') {
+            source.to_owned()
+        } else {
+            format!("={source}")
+        })
+    }
+}
+
+/// Move the two provisional XLSX fields before reading or comparing layout members.
+/// A legacy null in value meant there was no source cache.
+pub(crate) fn migrate_layout_fields(sheet: &mut Extra) -> Result<(), &'static str> {
+    if let Some(dimensions) = sheet.remove("x-xlsx:dimensions")
+        && sheet.insert("dimensions".into(), dimensions).is_some()
+    {
+        return Err("layout contains both dimensions and x-xlsx:dimensions");
+    }
+    if let Some(cells) = sheet.get_mut("cells").and_then(Value::as_array_mut) {
+        for cell in cells.iter_mut().filter_map(Value::as_object_mut) {
+            let Some(formula) = cell.remove("x-xlsx:formula") else {
+                continue;
+            };
+            let formula = formula.as_str().ok_or("x-xlsx:formula must be a string")?;
+            if cell.contains_key("cached_value") {
+                return Err("layout cell contains both cached_value and x-xlsx:formula");
+            }
+            let cache = cell
+                .insert("value".into(), Cell::formula_value(formula))
+                .ok_or("layout cell is missing value")?;
+            if !cache.is_null() {
+                cell.insert("cached_value".into(), cache);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

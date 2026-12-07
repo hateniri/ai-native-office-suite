@@ -121,6 +121,13 @@ pub enum Format {
 }
 
 impl Format {
+    pub fn current_version(self) -> &'static str {
+        match self {
+            Self::Jsheet => "1.1",
+            Self::Jmd | Self::Jslide => CURRENT_VERSION,
+        }
+    }
+
     pub fn from_extension(extension: &str) -> Option<Self> {
         [Self::Jmd, Self::Jsheet, Self::Jslide]
             .into_iter()

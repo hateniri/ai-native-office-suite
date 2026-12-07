@@ -19,7 +19,7 @@ DOC = "weekly-report.jmd"
 OWNER, A, B, C, ADMIN, OTHER = ("user:" + s for s in ("writer", "alice", "bob", "chi", "admin", "other"))
 GOLD = {
     DOC: "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
-    "invoice.jsheet": "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
+    "invoice.jsheet": "b6efe307ce39aa7b3b6107c8a8673a42514d2b6021e5927c38674b9b9356770e",
     "proposal.jslide": "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
 }
 

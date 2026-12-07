@@ -33,6 +33,7 @@
 - すべてのファイルは形式名と形式バージョンを持つ
   - .jmd: フロントマターの `format: jmd` と `format_version: "1.0"`
   - .jsheet / .jslide: ルートの `format` と `format_version`
+  - 現行の書出版は .jsheet が `1.1`、.jmd と .jslide が `1.0`。各形式の要素追加は、その形式の minor に反映する
 - バージョンは セマンティックバージョニング（major.minor）
   - minor 追加: 後方互換のある要素追加。旧読み手は未知要素保持（1.6）で読み続けられる
   - major 追加: 互換を切る変更
@@ -250,7 +251,7 @@ updated_at: 2026-11-28T13:30:00+09:00
 ```json
 {
   "format": "jsheet",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Y6",
   "meta": { "title": "請求書 2026-11", "description": "11月分の請求明細と集計", "language": "ja-JP",
             "created_at": "2026-11-28T10:00:00+09:00", "updated_at": "2026-11-28T13:30:00+09:00" },
@@ -300,9 +301,14 @@ updated_at: 2026-11-28T13:30:00+09:00
   "kind": "layout",
   "name": "請求書",
   "grid": { "columns": 12, "rows": 40, "page": { "size": "A4", "orientation": "portrait" } },
+  "dimensions": {
+    "column_width_unit": "excel_character", "row_height_unit": "pt",
+    "default_column_width": null, "base_column_width": 8, "default_row_height": 15,
+    "column_widths": { "1": 12.5 }, "row_heights": { "3": 24 }
+  },
   "cells": [
     { "ref": "A1", "value": "請求書", "style": "title" },
-    { "ref": "A3", "value": "= 明細.金額 の合計", "format": "#,##0 円" }
+    { "ref": "A3", "value": "= SUM(明細.金額)", "cached_value": 124800, "format": "#,##0 円" }
   ],
   "merges": [ { "range": "A1:L1" } ],
   "borders": [ { "range": "A3:L20", "preset": "outer-thick-inner-thin" } ],
@@ -311,6 +317,9 @@ updated_at: 2026-11-28T13:30:00+09:00
 ```
 
 - セル位置は A1 形式も許すが、これは layout シート内だけ。table シートでは使わない
+- 任意の `dimensions` は明示された列幅・行高を保持する。`column_widths` と `row_heights` は1始まりの列番号・行番号を十進文字列とする対応表で、番号の昇順で保存する。使用範囲の外も指定できる。列幅の単位 `excel_character` は Excel の最大数字幅を基準とする文字数、行高の単位 `pt` はポイント。個別指定がない位置には `default_column_width`・`default_row_height` が適用される。`base_column_width` は列幅計算の基準文字数。これら3つの既定値・基準値は未指定なら保存時に `null` とする。
+- 数式セルの `value` は評価の成否にかかわらず `=` で始まる式を持つ。任意の `cached_value` は変換元が記録した結果を型付き JSON 値で保持し、検算で再計算結果と照合する。省略はキャッシュ欠落、明示した `null` は空の値を表す。評価器はセル参照・範囲参照をたどる際も式を使う。式を書き換えたセルのキャッシュは取り除く。
+- 旧出力のシートの `x-xlsx:dimensions` は内容をそのまま `dimensions` に移す。セルの `x-xlsx:formula` は必要なら先頭に `=` を補って `value` に移し、元の `value` が非 null なら `cached_value` に移す。旧出力の null はキャッシュ欠落を表す。元から `value` にある式には、保存されていた値だけを引き継ぐ。同一データに新旧両方のキーがあれば読込エラーとする。
 - 罫線は範囲とプリセット名（`outer-thick-inner-thin` は外枠太線＋内部細線、ほかに `outer-only`、`all-thin`、`none`）で指定する。
 - `top`、`bottom`、`left`、`right` は各辺を個別に上書きする文字列。線種は `thin`、`medium`、`thick`、`double`、`hair`（極細実線）、`dotted`（点線）、`dashed`（破線）。省略した辺にはプリセットが適用される。例えば `{"range":"A1","preset":"none","top":"hair","left":"dotted","right":"dashed"}` は下辺を空ける。
 - 読み手が知らない線種も §1.6 に従い、元の辺の値を保持して書き戻す。
@@ -328,7 +337,7 @@ updated_at: 2026-11-28T13:30:00+09:00
 - `IF(条件, 真のときの式, 偽のときの式)` は真偽値の条件を先に計算し、選ばれた枝だけを評価する。例えば `= IF(0.1 + 0.2 = 0.3, 5, 1 / 0)` は 5 を返す。未選択の枝のゼロ除算・参照先・未知関数の評価は行わない。
 - 関数（コア初期セット）: SUM / AVERAGE / COUNT / COUNTA / MIN / MAX / ROUND / ROUNDUP / ROUNDDOWN / IF / AND / OR / NOT / CONCAT / TEXT / DATE / TODAY / VLOOKUP相当は `LOOKUP(値, 範囲, 列名)` として用意
   - 関数の追加はプラグイン可。未知関数は計算エラーではなく「未評価」として保持し、値を壊さない
-- 計算結果は保存しない（4.3）。ただし確定PDF化の時点では値を固定してPDF側に埋め込む
+- 評価器が導出した結果は保存しない（4.3）。layout の変換元キャッシュは §4.4 に従って検算用に保存できる。確定PDF化の時点では値を固定してPDF側に埋め込む
 - 循環参照は検出してエラー表示。ファイル自体は保存できる（編集中の一時状態を許す）
 - エラー値: `#DIV/0!` のようなExcel式の記号は使わず、構造化エラー `{ "error": "div_by_zero" }` を計算結果として返す（ファイルには保存されない）
 
