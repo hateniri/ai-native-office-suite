@@ -15,11 +15,14 @@ static FILE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
 });
 
 pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
-    static ASSET_ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-        jsonschema::draft202012::new(&FILE_SCHEMA["$defs"]["assetEmbedAttrs"])
-            .expect("bundled asset embed schema is valid")
+    static CORE_ASSET_ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+        // KnownBlock omits explicit empty content and children on save. Keep the
+        // original block when a plugin supplies attributes alongside the asset.
+        let mut schema = FILE_SCHEMA["$defs"]["assetEmbedAttrs"].clone();
+        schema.as_object_mut().unwrap().remove("patternProperties");
+        jsonschema::draft202012::new(&schema).expect("bundled asset embed schema is valid")
     });
-    !attrs.is_some_and(|attrs| ASSET_ATTRS.is_valid(attrs))
+    !attrs.is_some_and(|attrs| CORE_ASSET_ATTRS.is_valid(attrs))
 }
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
@@ -28,7 +31,8 @@ static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let mut schema = FILE_SCHEMA.clone();
     let block = &mut schema["$defs"]["block"];
     block["else"] = Value::Bool(true);
-    // Only asset embeds have a known payload. Apply the same test as the block decoder.
+    // Validate the fields of current assets even when the decoder preserves an
+    // extended asset verbatim. Older embed shapes still own their whole payload.
     block["if"]["if"] = serde_json::json!({"properties": {"type": {"const": "embed"}}});
     block["if"]["then"] = serde_json::json!({
         "required": ["attrs"],

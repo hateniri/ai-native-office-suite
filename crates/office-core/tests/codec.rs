@@ -162,6 +162,111 @@ fn published_block_schema_accepts_only_current_embed_shapes() {
 }
 
 #[test]
+fn published_extensions_preserve_block_and_asset_constraints() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let id = "01J9Z3K7Q8M2N4P6R8T0V2X4Z8";
+    let asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png";
+    let embed = |attrs: Value| json!({"id": id, "type": "embed", "attrs": attrs});
+    let extended_attrs = json!({"source": asset, "caption": "図", "x-plugin:style": [null, {}]});
+
+    // Legacy blocks may still be readable even when they are not current output shapes.
+    for (block, publishable, readable) in [
+        (
+            json!({"id": id, "type": "plugin.keiri.summary", "attrs": []}),
+            true,
+            true,
+        ),
+        (json!({"id": id, "type": "plugin.chart"}), true, true),
+        (
+            json!({"id": id, "type": "x-future", "content": {}}),
+            true,
+            true,
+        ),
+        (
+            json!({"id": id, "type": "x-acme:badge", "children": null}),
+            true,
+            true,
+        ),
+        (embed(extended_attrs.clone()), true, true),
+        (json!({"type": "plugin.keiri.summary"}), false, false),
+        (json!({"id": "bad", "type": "x-acme:badge"}), false, false),
+        (json!({"id": id, "x-name": "plugin.chart"}), false, false),
+        (json!({"id": id, "type": 1, "x-name": true}), false, false),
+        (
+            json!({"id": id, "type": "heading", "attrs": {"level": "2", "x-level": 2}}),
+            false,
+            false,
+        ),
+        (
+            json!({"id": id, "type": "embed", "attrs": extended_attrs, "content": {}}),
+            false,
+            false,
+        ),
+        (embed(json!({"x-source": asset})), false, true),
+        (embed(json!({"source": 1, "x-url": asset})), false, true),
+        (
+            embed(json!({"source": "../figure.png", "x-tag": null})),
+            false,
+            true,
+        ),
+        (
+            embed(json!({"source": asset, "caption": 1, "x-tag": null})),
+            false,
+            true,
+        ),
+        (
+            embed(json!({"source": asset, "view": "range:A1:B2", "x-tag": null})),
+            false,
+            true,
+        ),
+        (json!({"id": id, "type": "chart"}), false, true),
+        (json!({"id": id, "type": "pluginXchart"}), false, true),
+    ] {
+        let quote =
+            json!({"id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z9", "type": "quote", "children": [&block]});
+        for position in ["/slides/0/blocks/0/items/0", "/slides/0/notes_blocks/0"] {
+            for item in [&block, &quote] {
+                let mut deck = json(PROPOSAL);
+                *deck.pointer_mut(position).unwrap() = item.clone();
+                assert_eq!(validator.is_valid(&deck), publishable, "{position} {item}");
+                assert_eq!(load(&bytes(&deck)).is_ok(), readable, "{position} {item}");
+            }
+        }
+    }
+}
+
+#[test]
+fn extension_blocks_and_asset_attributes_round_trip_verbatim() {
+    use office_core::{FileEdit, TextEdit, TextPart, edit_file};
+
+    let source = include_str!("../../../tests/fixtures/extensions.jslide");
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    assert!(validator.is_valid(&json(source.as_bytes())));
+    let doc = round_trip(source.as_bytes());
+    assert_eq!(canonical(&doc), source.as_bytes());
+
+    let Document::Slides(deck) = doc else {
+        panic!()
+    };
+    let paragraph = &deck.slides[0].blocks[0].items[0];
+    let edit = FileEdit::Block(TextEdit {
+        block_id: paragraph.id().unwrap(),
+        inline_path: vec![0],
+        part: TextPart::Text,
+        text: "改訂した段落".into(),
+    });
+    let edited = edit_file(source.as_bytes(), &[edit]).unwrap().unwrap();
+    assert_eq!(
+        edited,
+        source.replace("隣の段落", "改訂した段落").as_bytes()
+    );
+    assert!(validator.is_valid(&json(&edited)));
+    assert_eq!(canonical(&load(&edited).unwrap()), edited);
+}
+
+#[test]
 fn asset_reference_with_extension_attrs_survives_an_adjacent_edit() {
     let mut deck = json(PROPOSAL);
     let note = &mut deck["slides"][0]["notes_blocks"][0];

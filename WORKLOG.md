@@ -5733,3 +5733,124 @@ fmt は3構成とも終了0・出力0バイト。Clippy は製品、デスクト
 指示書 `b786ef6f3f4ea1a2c94641fb2c9652c9fa22a75e` を親とする実装コミット `2c8539f22f2623349ea64a5914e8e1edfc335a44` を main に push した。2026-12-07T19:24:39Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこの完全ハッシュに一致した。追跡差分は0件、未追跡は起点と同じ4件だった。照合値は `target/batch70r/implementation-push.json` にある。
 
 2026-12-07T19:24:48Z に別の空のリポジトリへ公開 main を取得し、起点から変更した7ファイルが作業ツリーと全バイト一致することを確認した。各ファイルの SHA-256 は `target/batch70r/published-files.json` にある。本節のみを追記した反映記録コミットの完全ハッシュ、三者の照合値、作業ツリー状態と照合時刻 UTC は `target/batch70r/push-verification.json` に記録する。第70Rバッチの D-013 再判定は監督側の手配待ちである。
+
+## 第71バッチ　公開スキーマと形式仕様の拡張規則
+
+### 起点と指示書
+
+第70R独立判定 OK を記録した `7588dbb0416f9e5861c53fc5e22d8ad7fb560b43` が開始時の公開 main だった。共有ツリー直下の読み取り専用 `.git` では、HEAD が `e1b8e19e85e0a663d01b84235ab09c0cbde36403`、`origin/main` が `b786ef6f3f4ea1a2c94641fb2c9652c9fa22a75e` だった。公開 main を `target/batch71/main` に複製し、複製側の `core.worktree` を共有ツリーに設定した。起点の index と照合し、欠けていた `docs/REVIEW_BATCH70R.md` を公開コミットから復元した。
+
+| 照合時点（UTC） | ls-remote・fetch 後の origin/main・作業クローン HEAD の一致値 | 追跡差分 | 未追跡 |
+|---|---|---:|---:|
+| 起点 2026-12-07 21:12:50 | `7588dbb0416f9e5861c53fc5e22d8ad7fb560b43` | 0 | 4 |
+| 指示書の単独 push 後 21:12:53 | `9aad83de3d6bacbb77b4ef7b693597035c02d462` | 0 | 4 |
+
+未追跡は既存の相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md`。正式指示書 `docs/BATCH71_INSTRUCTIONS.md` と監督側の原本を `cmp` で照合した。SHA-256 は `46daaedcb0303215e224de0312788cb20605e2879c089a7401450c9c000e0457`。両時点の Git 照合は `target/batch71/start-verification.json`、`instructions-push.json` にある。
+
+### FORMAT_SPEC と公開スキーマの照合
+
+追跡されている `docs/schemas/*.json` 6件を調べた。文書本体の公開定義は `office-file.json` 1件。コアは `crates/office-core/src/json.rs` の `include_str!` でこのファイルを直接使う。ほかの5件は MCP のツール引数、ワークフロー状態、文書 ACL、委任スコープ、署名エンベロープの定義で、文書ブロックの複製は0件だった。
+
+| 対象 | 仕様本文の規定 | 起点の公開スキーマの受理／拒否 | 本バッチの扱い |
+|---|---|---|---|
+| JSlide 本文の `blocks[].items[]`、`notes_blocks[]`、両者の既知ブロックの `children[]` にある `plugin.*` | 1.7 の例は `plugin.keiri.summary`。1.6・8.3 は未知ブロックの内容を保持し、8.1 は ID を厳密に検証する | 3経路とも `$defs/block` のコア列挙外で拒否 | 共通の `id`・文字列 `type` を検査し、拡張種別は独自の `attrs`・`content`・`children` も受理 |
+| 同じ位置の `x-` 種別 | 1.7 が `x-` 始まりを拡張用に予約し、8.3 は未知項目を保持する | `x-future` と `x-acme:badge` を拒否 | 共通ブロックの拡張分岐で受理 |
+| アセット `embed.attrs` の `x-` 属性 | 1.7 はプラグインの追加フィールドを認め、8.1・8.3 は未知の値を保持する。1.8 のアセット参照規則も適用される | 正しい `source` があっても `x-plugin:style` を追加すると拒否 | `assetEmbedAttrs.patternProperties` で名前付き拡張の任意の JSON 値を受理。`source` は従来の相対パス、`caption` は文字列に限定。旧 `view`・`sheet` は正規形で拒否 |
+| JMD フロントマター、JSheet・JSlide のルートと `meta`、シート・列・行・セル・グリッド・名前付き範囲、スライド・レイアウト・配置枠、既知ブロック・通常の属性・インライン | 8.1 の追加プロパティ許可、8.3 の未知項目保持 | 追加フィールドを受理。JMD で定義済みの `x-office:block_ids` には ULID 配列の検査が働く | 既存定義で適合。15種類の `$defs` とルートの条件分岐を確認し、3形式の計29位置で拡張フィールドを実測 |
+| JSheet の `sheet.kind`・`column.type`、JSlide の `inline.t` | 1.7・8.3 の名前空間と未知要素保持。既知の型には既知の必須項目がある | 文字列の拡張種別を受理。既知インラインの必須項目と型は検査 | 既存定義で適合。各判別子に `plugin.` 系と `x-` 系を置いて確認 |
+| 同一性と既知項目（全形式） | 8.1・8.3 は形式名・版・ID・必須欠落・型不一致を厳密に検査 | 不正な形式名・版・ID、題名の欠落、見出しレベルや既知インラインの誤りは拒否 | 拡張の併記でも同じ結果。ブロックの共通必須項目とコア種別の検査をそのまま適用 |
+| 予約範囲と名前空間の境界、アセットの非名前空間属性 | 1.7 の予約と、8.1 の追加許可の原則からは正規書き出し形の境界に解釈の余地がある | `keiri.summary`・`chart`、接頭辞だけの種別、アセットの `style` を拒否 | 起点の扱いを維持。選択肢を下記「要確認」に記録 |
+
+**要確認**
+
+- 1.7 はドット入りの種別名を予約しているが、例示の `plugin.` が付かない `keiri.summary` まで公開形式として認めるかは明文化されていない。`chart` のような未予約名にも8.3の未知要素保持を正規書き出しまで適用するか、読み込み互換に限るかで結果が異なる。本バッチはどちらも従来の公開拒否と読み込み保持を継続した。名前部分が空の `plugin.`・`x-`、アセット属性名 `x-` も、予約接頭辞だけで拡張名とするかが未規定のため公開拒否を継続した。
+- 8.1 の原則をアセットの `attrs.style` のような非名前空間属性にも適用するか、正規の追加属性を1.7の `x-` 系に限るかは未規定。現行の公開形では `style` を拒否し、読み込みは元のブロックを保持する。第70・70Rで確定した `view`・`sheet` の正規書き出しの拒否は別に検査した。
+
+### 読み込み・保存と公開スキーマの実測
+
+読み込み検証は公開 `assetEmbedAttrs` を参照するため、正規の相対パスに拡張を付けたアセットにも既知の `content`・`children` の検査が働く。保存用の型付き `KnownBlock` は明示された空の `content`・`children` を省略する。そこで、デコード時には同じ属性定義から拡張分だけを外した条件でコア単独のアセットを識別し、拡張付きはブロック全体を保持する。旧形に対する第70Rの読み込み互換条件も適用される。
+
+同じ8入力を新旧の公開スキーマと出荷用 office-inspect に渡した。下表の矢印は第70Rから第71への結果を示す。終了コードとエラー位置は `target/batch71/reader-parity.json` にある。
+
+| 入力 | 公開スキーマ | office-inspect 読み込み |
+|---|---|---|
+| 独自ペイロードの `plugin.keiri.summary`・`x-acme:badge`、拡張付きアセット（3件） | 拒否 → 受理 | 受理 → 受理 |
+| 正規のアセットと拡張属性に、オブジェクト型の `content`、必須項目を欠くインライン、不正な子 ID をそれぞれ併記（3件） | 拒否 → 拒否 | 受理 → 構造エラー |
+| 不正 ID の `plugin.chart`（1件） | 拒否 → 拒否 | 構造エラー → 構造エラー |
+| 旧パス `other.jmd` の embed に独自の `content`（1件） | 拒否 → 拒否 | 受理 → 受理 |
+
+新しい `tests/fixtures/extensions.jslide` は、引用の子に独自ペイロードの `plugin.keiri.summary`、ノートに `x-acme:badge` と拡張付きアセットを収録した。アセットには `x-plugin:style` の配列内の null、`x-tag` の空配列、明示的に空の `content`・`children` がある。無編集の読み込み→保存→再読み込み、隣の段落の編集後の保存→再読み込みの双方で、文書全体を期待バイト列と照合した。原稿の SHA-256 は `58f1cf4a3487cee38ddaea30f1a62a557f5237231afcad939721fa7f47ff70d7`。
+
+第70Rの旧 `embed` 5形（`other.jmd`、パスと `view=table` の組、URL、caption のみ、attrs 省略）も1形ずつ別のファイルにして、出荷用 office-inspect・office-web で開いた。5件とも無編集保存で元の全バイトに一致し、隣接段落の編集後はその段落のみを置換した期待バイト列に一致した。Web 再読み込みと保存後の office-inspect も5件とも成功した。`target/batch71/legacy-after.json` に各ハッシュと終了コードがある。
+
+Python の `jsonschema` 4.25.1 で起点と作業版をそれぞれ Draft 2020-12 のメタスキーマで検査し、FormatChecker を有効にして実文書を比較した。初回の補助チェッカーは任意依存の不足により不正な日時の対照例を検出できなかった。作業専用の環境に `rfc3339-validator` 0.1.4 を追加し、不正日時の拒否を含む全表を再実行した結果を示す。
+
+| 公開スキーマの確認対象 | 件数 | 受理 | 拒否 | 起点の拒否から受理へ |
+|---|---:|---:|---:|---:|
+| 本文・ノート、それぞれの直下・引用の子（各71件） | 284 | 76 | 208 | 44 |
+| JMD・JSheet・JSlide のフィールド（2・16・11位置） | 29 | 29 | 0 | 0 |
+| 形式名・版・メタデータ・ID 副表の不正入力 | 5 | 0 | 5 | 0 |
+| シート種別・列型 | 4 | 4 | 0 | 0 |
+| ACL の inherit | 6 | 1 | 5 | 0 |
+| 拡張を含む新原稿、旧 embed 5形を含む原稿 | 2 | 1 | 1 | 1 |
+| 合計 | 330 | 111 | 219 | 45 |
+
+330件すべてが期待値に一致。第70Rの78件を取り出すと、変わったのはプラグイン種別、`x-` 種別、アセットの `x-` 属性を本文・ノートに置いた6件だけ。第70R判定側の元の `schema_check.py` もそのまま実行し、`FAILS 0` を確認した。公開スキーマの SHA-256・各入力の新旧判定は `target/batch71/schema-verification.json`、判定側の出力は `target/batch71/log/checker-schema.log` にある。
+
+### 回帰の実測
+
+| 対象 | 成功 | 第70R比 | 失敗 | 無視 | 開始–終了（2026-12-07 UTC） |
+|---|---:|---:|---:|---:|---|
+| 製品 release | 261 | +2 | 0 | 0 | 21:17:33–21:30:29 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 0 | 21:15:34–21:21:23 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 0 | 21:21:23–21:22:32 |
+| サービス（出荷用 release） | 39 | 0 | 0 | 0 | 21:20:05–21:30:52 |
+| 共同編集 | 79 | 0 | 0 | 0 | 21:15:35–21:19:55 |
+| Chrome 互換試験 | 3 | 0 | 0 | 0 | 21:20:05–21:20:35 |
+| 合計 | 394 | +2 | 0 | 0 | |
+
+製品 release の登録名（`--list`）と実行成功名は重複数まで一致し、第70Rの259件を全件含んだ。追加2件のうち `published_extensions_preserve_block_and_asset_constraints` は18入力を本文・ノートの各直下と子に置き、計72通りで公開スキーマと実際の読み込みを個別に判定する。`extension_blocks_and_asset_attributes_round_trip_verbatim` は新原稿をバイト単位で往復照合する。他の5区分も第70Rと実行名が一致した。Rust 全構成で measured・filtered out は0件、Chrome は cancelled・skipped・todo も0件。公開スキーマの330件と補助照合は上の394件の集計外である。
+
+製品・デスクトップ・共同編集の fmt は3件とも終了0、出力0バイト。Clippy は製品・デスクトップ両構成・共同編集の全ターゲットで警告0件。サービスは 643.319 秒で39件成功し、試験で使った office-mcp・office-inspect 2本の SHA-256 は出荷用ビルドと試験前後で一致した。製品の stdio・inspect・export・invoice 試験実行体4本について、参照するバイナリが実測対象の release 出力先であることも確認した。HTTP スモークは JMD・JSheet・JSlide の3形式で成功。開始・終了 UTC、終了コード、出力は `target/batch71/log/`、集計は `regression-summary.json`、実行体の照合は `runner-paths.json`（いずれも `target/batch71/` 配下）にある。
+
+起点からの反映対象は正式指示書、公開スキーマ、コアの JSON 検証・デコード判定、試験コード、試験原稿、WORKLOG の6ファイル。仕様本文・決定台帳・第70R判定記録は起点とバイト一致した。D-013 独立判定は監督側の手配待ち。
+
+### 再現手順
+
+リポジトリ直下で次を実行する。製品の Cargo ワークスペース、GTK/WebKit、Poppler、サービスの Python 依存、Chrome と `playwright-core` を使う。以下の `SERVICE_PYTHON` はサービス依存を導入した Python の絶対パスとする。
+
+```bash
+set -eu
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+cargo fmt --all --check
+cargo build --release --locked --offline --workspace --bins
+shipping=$(mktemp -d)
+cp "$CARGO_TARGET_DIR/release"/office-{mcp,inspect,web} "$shipping/"
+(cd "$shipping" && sha256sum office-mcp office-inspect > SHA256SUMS)
+RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+cargo test --release --locked --offline --workspace -- --list
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+OFFICE_WEB_BIN="$shipping/office-web" node --test crates/office-web/tests/legacy-blocks.cjs
+python3 -B crates/office-web/tests/smoke.py
+(
+  cd services/workflow-langgraph
+  OFFICE_MCP_BIN="$shipping/office-mcp" OFFICE_INSPECT_BIN="$shipping/office-inspect" \
+    "${SERVICE_PYTHON:-python3}" -B -m unittest discover -v -s tests
+)
+(cd "$shipping" && sha256sum -c SHA256SUMS)
+(
+  if [[ -n ${DESKTOP_ENV:-} ]]; then source "$DESKTOP_ENV"; fi
+  desktop=crates/office-desktop/Cargo.toml
+  cargo fmt --manifest-path "$desktop" --all --check
+  for flags in '' --no-default-features; do
+    cargo test --manifest-path "$desktop" --locked --offline $flags
+    cargo clippy --manifest-path "$desktop" --locked --offline $flags --all-targets -- -D warnings
+  done
+)
+collab=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$collab" --all --check
+cargo test --manifest-path "$collab" --locked --offline
+cargo clippy --manifest-path "$collab" --locked --offline --all-targets -- -D warnings
+```
+
+公開した Rust の受理／拒否表だけを再実行するには `cargo test --release --locked --offline -p office-core --test codec published_`、新原稿の全バイト照合には同じコマンドのフィルターに `extension_blocks_and_asset_attributes_round_trip_verbatim` を使う。この環境の全回帰ドライバーは `target/batch71/regress.sh`。Python の比較表は `PYTHONPATH="$PWD/target/batch71/schema-python" target/batch18/venv/bin/python -B target/batch71/check_schema.py`、判定側の表は同じ Python に `target/checker70r/tools/schema_check.py .` を渡して実行する。

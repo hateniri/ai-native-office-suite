@@ -807,7 +807,13 @@
           }
         ]
       },
-      "else": false
+      "else": {
+        "properties": {
+          "type": {
+            "pattern": "^(?:plugin\\.|x-)."
+          }
+        }
+      }
     },
     "assetEmbedAttrs": {
       "type": "object",
@@ -822,6 +828,9 @@
         "caption": {
           "type": "string"
         }
+      },
+      "patternProperties": {
+        "^x-.": true
       },
       "additionalProperties": false
     },
