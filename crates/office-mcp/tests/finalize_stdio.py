@@ -1,6 +1,7 @@
 """Exercise the approval-to-PDF boundary using the shipped stdio server and real storage."""
 
 import concurrent.futures
+import errno
 import hashlib
 import os
 import json
@@ -230,6 +231,59 @@ def changed(h):
         "post-approval edit rejected at verify_hash; round 1 PDF count 0, round 2 finalized",
         done["approved_hash"],
     )
+
+
+def changed_after_render(h):
+    wf = start(h)
+    # Only the fixture trigger asks for local time. glibc opens TZ on the first
+    # such call and waits for the zoneinfo header until we close the FIFO.
+    zone = h.root / "zoneinfo"
+    with patch.dict(os.environ, {"TZ": str(zone)}):
+        reviewer = h.session(A)
+    os.mkfifo(zone)
+    with sqlite3.connect(h.folder / DB) as db:
+        db.execute("""CREATE TRIGGER wait_for_editor AFTER INSERT ON finalized_pdfs
+            WHEN substr(NEW.bytes, 1, 5) = CAST('%PDF-' AS BLOB)
+            BEGIN SELECT datetime(0, 'unixepoch', 'localtime'); END""")
+
+    edited = h.root / "edited.tmp"
+    changed_bytes = h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode())
+    assert changed_bytes != h.raw
+    edited.write_bytes(changed_bytes)
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        vote = pool.submit(h.vote, A, wf, error="revision_conflict")
+        try:
+            deadline = time.monotonic() + 180
+            while True:
+                try:
+                    writer = os.open(zone, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError as e:
+                    if e.errno != errno.ENXIO:
+                        raise
+                    if vote.done():
+                        vote.result()
+                        raise AssertionError("approval ended before the rendered PDF reached the trigger")
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("no rendered PDF reached the trigger within 180s")
+                    time.sleep(0.05)
+            try:
+                edited.replace(h.doc)
+                os.write(writer, b"\0")  # The reader must still be waiting for its header.
+            finally:
+                os.close(writer)
+            reply = vote.result(timeout=180)
+        finally:
+            if not vote.done():
+                reviewer.interrupt()
+
+    state = h.status(wf)
+    pending = state["pending"]
+    assert state["status"] == "waiting" and pending["revision"] == wf["revision"] + 1
+    assert pending["content_hash"] == reply["error"]["details"]["current_content_hash"]
+    assert pending["content_hash"] != wf["content_hash"]
+    assert not archive_rows(h) and not list(h.root.rglob("*.pdf"))
+    print("post-render edit:", reply["error"]["code"], "revision", pending["revision"], "DB=0 PDF=0")
 
 
 def stop_clients(h):
@@ -560,6 +614,7 @@ CASES = {
         unset_startup_icc,
         unapproved,
         changed,
+        changed_after_render,
         restart,
         authority,
         replay,

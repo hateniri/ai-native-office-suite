@@ -9,6 +9,8 @@ mod workspace;
 
 #[cfg(test)]
 thread_local! {
+    // Deadline tests set the clock on the thread that runs the operation.
+    // Moving it to another thread uses real time and makes those tests fail.
     static TEST_TIME: std::cell::Cell<Option<chrono::DateTime<chrono::Utc>>> = const { std::cell::Cell::new(None) };
 }
 

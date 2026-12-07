@@ -4868,3 +4868,147 @@ rmdir "$service_tmp"
 GitHub の main を別に新規クローンし、2026-12-07T02:50:20Z に同じ完全ハッシュとクリーンな状態を確認した。実装で変更した15ファイルは作業ツリーと全バイト一致した。各 SHA-256 は `target/batch65/published-check.json` に保存した。第65バッチの起点から `docs/DECISIONS.md` の差分は0。
 
 この反映記録コミットの完全ハッシュ、三者の値、作業ツリー状態、照合時刻 UTC は、push 後の `target/batch65/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側の手配を待つ。
+
+## 第66バッチ　出荷バイナリの描画後再検査と試験用時計（2026-12-07）
+
+第65バッチの独立判定は OK、判定対象は `bd39e5f56a8002b5de8283c2f5b3f2d99b07d073`。その判定記録を起点に、既設の読み取り専用 `.git` を保持し、`target/batch66/main/.git` の `core.worktree` にリポジトリ直下を指定した。
+
+| 照合 | UTC | ls-remote・fetch 後の origin/main・作業クローンの HEAD |
+|---|---|---|
+| 起点（第65バッチ判定記録） | 2026-12-07T05:00:30Z | `a7642668705716d8a6331b74be0342a116609459` |
+| 第66バッチ指示書だけを push した直後 | 2026-12-07T05:01:03Z | `1f707931256b3c9b9c53e406c0d57136a9906a23` |
+
+どちらも追跡差分は0件、未追跡は既存の相談メモ3件。指示書は監督側原本と全バイト一致した。
+
+### 実 stdio での原稿差し替え
+
+新規試験は `finalize_rejects_an_external_edit_after_rendering_over_stdio` の1本。Rust の統合試験から Cargo がビルドした `office-mcp` を起動し、作成者と承認者の別プロセスに実 stdio で依頼作成・承認を送る。Linux/glibc の試験環境で、次の順序を作る。
+
+1. 一時 DB の `finalized_pdfs` に `AFTER INSERT` トリガーを置く。挿入された BLOB の先頭5バイトが `%PDF-` のときだけ SQLite にローカル時刻への変換を要求する。この位置では描画前の原稿検査と PDF 描画は成功済みで、正本の挿入はまだ未コミットである。
+2. 承認者プロセスの `TZ` を試験専用の FIFO のパスに向けておく。トリガーが固定値0を変換すると、glibc がタイムゾーンファイルのヘッダーを読みに来る。試験側の書き込み用 open は、読み手が来て初めて成功する。試験側は新版の原稿を元のパスへ原子的に rename し、読み手がいることを1バイトの書き込みで確かめて FIFO を閉じる。変換値は使わない。FIFO は試験 DB からの合図と応答にだけ使い、承認処理には実時間が流れる。
+3. 承認処理が再開し、コミット直前の `snap.ensure_current()` が差し替えを検出する。確定トランザクションがロールバックされ、次の試行で新版の再承認待ちと `revision_conflict` が返る。試験はリビジョンの増分、エラーに載ったハッシュと再承認対象のハッシュの一致、旧ハッシュとの相違、DB 正本とワークスペース全体の公開 PDF の件数を検査する。
+
+FIFO は原稿の差し替えまで読み手を待たせる。50 ms の再試行間隔は読み手の到着を見つけるためのもので、競合を差し込める時間幅を決めない。到着と再開後の応答には各180秒の見張りを置き、異常時は承認者プロセスを終了する。同期の仕掛けは試験ハーネスと一時 DB に閉じている。
+
+### 試験用時計のスレッド前提
+
+`TEST_TIME` は `thread_local` で、試験が時刻を設定したスレッドで対象処理を直接実行する。対象処理が別スレッドへ移ると、そこで時計の上書きは効かず、`now()` は実時間を使う。その場合、期限境界を検査する試験が失敗して気づける。この前提を `crates/office-mcp/src/main.rs` の時計の定義にも記した。本番ソースの差分はこのコメント2行である。
+
+### 正常版と負の対照の実測
+
+同じ Python の試験ケースを release バイナリに渡した。経過時間は一時ワークスペースの準備から承認応答と成果物の検査までの単調時計の値。全行で原稿の差し替えを別途確認した。
+
+| 実行ファイルと一時領域 | 経過 | 承認応答 | DB 正本 | 公開 PDF | 試験終了コード |
+|---|---:|---|---:|---:|---:|
+| 出荷版・ZFS | 17.015 s | `revision_conflict`、再承認は revision 2 | 0 | 0 | 0 |
+| 出荷版・tmpfs | 6.400 s | `revision_conflict`、再承認は revision 2 | 0 | 0 | 0 |
+| 再検査を無効にした版・ZFS | 19.892 s | `completed` / `finalized` | 1 | 1（39,544 B） | 1 |
+
+負の対照は指示書コミットの別クローンで、`workflow/finalize.rs` のコミット直前の `match snap.ensure_current()` を `match Ok(())` に置き換えたもの。承認時と描画前の原稿検査、期限判定、コミット・公開には元のコードを使う。差し替え後も旧原稿の revision 1 で確定成功を返し、SQLite の `published` は1、正本も 39,544 B だった。試験はこの成功応答を受けた箇所で失敗した。変異の差分は `target/batch66/mutant-single-line.patch`、応答と件数の原本は `target/batch66/log/mutant-single-race.log`。出荷版の SHA-256 は `57c5532e94631ad9277733f7e218a52a7cef4f525cb47f37b6fcca250d54555e`、変異版は `9767a35f9839304bb5a4da32bb9efe451d7fca758f9c94ec0e993d8d93c89027`。
+
+予備測定では再検査の分岐全体を削った版も同じ誤確定を返した（`target/batch66/log/mutant-race.log`）。その版のビルドでは分岐だけが使っていた import 2個が未使用になった。上表と再現手順には、呼び出しを1行だけ置き換えてビルド警告0件で同じ欠陥を再現した版を使った。
+
+追加の負荷確認では、書き込み側が FIFO を開いた後、原稿差し替えを 20.059 秒待たせた。待機の前後とも旧原稿のまま、別接続の読み取りで DB 正本0件、公開 PDF 0件。差し替え後は `revision_conflict`、正本・PDF とも0件だった。差し替え直前の1分 load average は 57.85。この待機は計測用スクリプト `target/batch66/hold_editor.py` で追加した。workspace の release ビルドでも1分 load average 102.79、20.047 秒待機で同じ結果を得た。通常の回帰では読み手の到着後すぐに原稿を差し替える。
+
+### 回帰と自己検証
+
+| 対象 | 成功 | 失敗 | 無視・スキップ | 開始 UTC | 終了 UTC |
+|---|---:|---:|---:|---|---|
+| 製品 release | 254 | 0 | 0 | 2026-12-07T05:19:09Z | 2026-12-07T05:49:18Z |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 2026-12-07T05:07:44Z | 2026-12-07T05:09:24Z |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 2026-12-07T05:09:24Z | 2026-12-07T05:10:10Z |
+| サービス | 39 | 0 | 0 | 2026-12-07T05:52:01Z | 2026-12-07T06:08:58Z |
+| 共同編集 | 79 | 0 | 0 | 2026-12-07T05:06:41Z | 2026-12-07T05:14:03Z |
+
+第65バッチの製品試験名253件を名前空間込みで照合し、全件を保持した。増分は今回の stdio 試験1件。製品・デスクトップ・共同編集の fmt 出力はすべて0バイト。Clippy は製品、デスクトップ両構成、共同編集の全ターゲットで警告0件だった。HTTP スモークでは3形式の編集前後に無編集保存のバイト一致を確認した。各実行のログ・終了コード・開始終了 UTC は `target/batch66/log/`、集計は `target/batch66/regression-summary.json`。
+
+サービスの先行実行も39件成功した（`target/batch66/log/service.log`）。その実行中に Cargo の workspace 試験ビルドが、共通出力先の `release/office-mcp` を SHA-256 `31ecf7c4b95a3099c740db3c6c4a14a9fce6062726618c71760ebd73269aa474` の実行ファイルに切り替えた。製品254件はこの workspace の release ビルドで実行した。表のサービス39件には、通常の release ビルドから `target/batch66/shipped/` へ固定コピーした `office-mcp` と `office-inspect` を使った。正常版の競合試験も同じ `office-mcp` で再測定した。再測定の前後でコピーの SHA-256 は一致した（`target/batch66/log/shipped.sha256`）。
+
+### 再測定
+
+末尾の GitHub 反映記録にある第66バッチ実装コミットをチェックアウトし、リポジトリ直下で実行する。実測は x86_64 Linux、glibc 2.43、Rust/Cargo 1.100.0、Python 3.14.4、Poppler の `pdftotext` 26.01.0 を使用した。この機の製品用環境は `. target/batch66/env.sh`。以下の `--offline` は Cargo の依存を取得済みの場合に使う。
+
+~~~sh
+set -e
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+unset OFFICE_PDF_BACKEND OFFICE_PDFA_SRGB_ICC OFFICE_MCP_TOKEN
+cargo build --release --locked --offline -p office-mcp -p office-inspect
+shipping=$(mktemp -d)
+cp "$CARGO_TARGET_DIR/release/office-mcp" "$CARGO_TARGET_DIR/release/office-inspect" "$shipping/"
+binary="$shipping/office-mcp"
+inspect_bin="$shipping/office-inspect"
+sha256sum "$binary" "$inspect_bin"
+python3 -B crates/office-mcp/tests/finalize_stdio.py changed_after_render "$binary"
+cargo test --release --locked --offline -p office-mcp --test stdio \
+  finalize_rejects_an_external_edit_after_rendering_over_stdio -- --exact
+~~~
+
+負の対照は別クローンで作る。次の編集で描画後の原稿再検査だけを取り除く。描画、期限判定、コミット、公開は通常の経路を使う。
+
+~~~sh
+scratch=$(mktemp -d)
+git clone --quiet https://github.com/hateniri/ai-native-office-suite.git "$scratch/src"
+git -C "$scratch/src" checkout --quiet --detach 1f707931256b3c9b9c53e406c0d57136a9906a23
+python3 - "$scratch/src/crates/office-mcp/src/workflow/finalize.rs" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+call = "match snap.ensure_current() {"
+assert text.count(call) == 1
+path.write_text(text.replace(call, "match Ok(()) {"))
+PY
+CARGO_TARGET_DIR="$scratch/build" cargo build --release --locked --offline \
+  --manifest-path "$scratch/src/Cargo.toml" -p office-mcp
+if python3 -B - "$scratch/build/release/office-mcp" > "$scratch/negative.log" 2>&1 <<'CHECK'
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+sys.path.insert(0, "crates/office-mcp/tests")
+from finalize_stdio import CASES, Harness, archive_rows
+with TemporaryDirectory() as root:
+    h = Harness(sys.argv[1], Path(root))
+    try:
+        CASES["changed_after_render"](h)
+    finally:
+        rows = archive_rows(h)
+        pdfs = list(h.root.rglob("*.pdf"))
+        print(f"DB={len(rows)} PDF={len(pdfs)} sizes={[p.stat().st_size for p in pdfs]}", flush=True)
+        h.stack.close()
+CHECK
+then
+    exit 1
+fi
+rg -qF "'outcome': 'finalized'" "$scratch/negative.log"
+rg -F 'DB=1 PDF=1' "$scratch/negative.log"
+~~~
+
+全件の再測定には GTK/WebKitGTK 4.1 とサービスの Python 依存も用意する。この機では第65バッチの Cargo ビルド出力を `target/batch66/{build,desktop-target,collab-target}` に reflink で複製し、それぞれを該当する `CARGO_TARGET_DIR` に指定した。デスクトップは `target/batch62/env.sh` で GTK/WebKitGTK の検索先を設定した。サービスの Python は `target/batch18/venv/bin/python`。
+
+~~~sh
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+product_tmp=$(mktemp -d /tmp/office-batch66-product.XXXXXXXX)
+TMPDIR="$product_tmp" RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+rmdir "$product_tmp"
+cargo test --release --locked --offline --workspace -- --list
+python3 -B crates/office-web/tests/smoke.py
+
+app=crates/office-desktop/Cargo.toml
+cargo fmt --manifest-path "$app" --all --check
+for features in '' --no-default-features
+do
+  cargo test --locked --offline --manifest-path "$app" $features
+  cargo clippy --locked --offline --manifest-path "$app" $features --all-targets -- -D warnings
+done
+
+exp=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+
+export OFFICE_MCP_BIN="$binary" OFFICE_INSPECT_BIN="$inspect_bin"
+service_tmp=$(mktemp -d /tmp/office-batch66-service.XXXXXXXX)
+(cd services/workflow-langgraph && TMPDIR="$service_tmp" python -B -m unittest discover -v -s tests)
+rmdir "$service_tmp"
+~~~

@@ -300,6 +300,12 @@ fn finalize_rejects_a_writerless_fifo_and_retries_the_same_approval() {
     scenario("finalize/fifo_at_finalize");
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+#[test]
+fn finalize_rejects_an_external_edit_after_rendering_over_stdio() {
+    scenario("finalize/changed_after_render");
+}
+
 #[test]
 fn finalize_rejects_invalid_profiles_and_retries_the_same_approval() {
     scenario("finalize/invalid_icc_at_finalize");
