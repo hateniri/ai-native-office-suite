@@ -5854,3 +5854,9 @@ cargo clippy --manifest-path "$collab" --locked --offline --all-targets -- -D wa
 ```
 
 公開した Rust の受理／拒否表だけを再実行するには `cargo test --release --locked --offline -p office-core --test codec published_`、新原稿の全バイト照合には同じコマンドのフィルターに `extension_blocks_and_asset_attributes_round_trip_verbatim` を使う。この環境の全回帰ドライバーは `target/batch71/regress.sh`。Python の比較表は `PYTHONPATH="$PWD/target/batch71/schema-python" target/batch18/venv/bin/python -B target/batch71/check_schema.py`、判定側の表は同じ Python に `target/checker70r/tools/schema_check.py .` を渡して実行する。
+
+### 第71バッチの main 反映
+
+指示書 `9aad83de3d6bacbb77b4ef7b693597035c02d462` に続けて、実装と実測を `7255286a76e0a74716244b940b96cfaf94715da6` として main に push した。2026-12-07T21:31:40Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD の三者一致を確認した。追跡差分は0件、未追跡は起点と同じ4件。`target/batch71/implementation-push.json` に照合値を記録した。
+
+2026-12-07T21:32:08Z に、Git オブジェクトを共有していない別クローン `target/batch71/public` へ公開 main を取得し、追跡する全383ファイル（93,337,110バイト）を共有作業ツリーと比較した。変更対象6件を含む全ファイルがバイト単位で一致した。全件の SHA-256 は `target/batch71/published-files.json` にある。本節のみを加えた反映記録コミットの完全ハッシュ・三者の値・作業ツリー状態には `target/batch71/push-verification.json`、その公開ツリー全件の再照合には `target/batch71/final-published-files.json` を用いる。D-013 独立判定は監督側の手配待ち。
