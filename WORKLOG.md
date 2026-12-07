@@ -5630,3 +5630,9 @@ fmt は製品・デスクトップ・共同編集の3件とも終了0、出力0�
 サービスは39件を 539.729 秒で実行して `OK`。出荷用 `office-mcp`・`office-inspect` の SHA-256 は試験の前後で一致した。共有ディスクでの並行試行では、確定の一時停止後に取り消す `test_cancel_paused_finalization_and_refuse_agents` の1件で、子プロセスが `before_core_vote` に到達するのを待つ180秒の制限を超えた（`TimeoutError: Child did not reach the test barrier`、`target/batch70/log/service.log`）。試験コードとタイムアウトの設定をそのまま使い、Python 仮想環境と、SHA-256 が同一のバイナリ2本を `/tmp` の tmpfs へ複写して全件を再実行した。サービスの表にはこの再実行を用いた。同じ条件を再現するには、仮想環境・バイナリ・作業用ディレクトリを tmpfs に置き、上の unittest を複写先の Python と `OFFICE_MCP_BIN`・`OFFICE_INSPECT_BIN`・`TMPDIR` で実行する。ログ、前後の SHA-256、終了コードは `target/batch70/service-retry/` にある。以前の中間版では旧属性の互換修正のため試行を切り替え、そのサービス試行は実行ファイルの退避で中断した（`target/batch70/before-extension-fix/`）。他の表の値は `target/batch70/log/` の終了コードと出力から集計した。詳細は `target/batch70/regression-summary.json`、製品の実行パスは `target/batch70/runner-paths.json` にある。
 
 起点からの対象は正式指示書1件と実装・検証・作業記録の23件。`git diff --check`、仕様本文4件の起点との比較、台帳の追加1バイト、および対象ファイルの照合を行った。第70バッチの D-013 独立判定は監督側が手配する。
+
+### 第70バッチの main 反映
+
+指示書 `2d1d4a29c73e66246ce9c79c679db53a19c308ce` を親とする実装コミット `6ff58597f0855e2c677fe6753fb23fb5775fd6db` を main に push した。2026-12-07T17:02:44Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこのハッシュで一致した。追跡差分は0件、未追跡は起点からの相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の4件だった。照合値は `target/batch70/implementation-push.json` にある。
+
+2026-12-07T17:03:24Z に別の空のリポジトリへ公開 main を取得し、起点から変わった24ファイルを作業ツリーの内容とバイト単位で照合した。全件一致し、各 SHA-256 を `target/batch70/published-files.json` に記録した。本節の反映記録コミットの完全ハッシュ、三者一致、作業ツリー状態、照合時刻 UTC は `target/batch70/push-verification.json` に記録する。D-013 の独立判定は監督側の手配を待つ。
