@@ -5022,3 +5022,83 @@ GitHub の main を別に新規クローンし、2026-12-07T06:11:25Z に同じ 
 反映記録コミット `7dd9018cc0781dc6ccb229a7e1689c56748aa3ba` を main に push した。2026-12-07T06:12:16Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` がこの完全ハッシュで一致した。追跡差分は0件、未追跡は既存の `CONSULT_*.md` 3件だった。
 
 反映記録コミットの照合結果と、この追記を push した後の最終照合結果は `target/batch66/push-verification.json` に記録する。第66バッチの D-013 独立判定は監督側が手配する。
+
+## 第67バッチ　出荷バイナリの stdio 競合試験の同期前提（2026-12-07）
+
+第66バッチの独立判定記録 `ca072e863c5dc580f01e6f7224e165abae4fe95c`（判定 OK、対象 `7dd9018cc0781dc6ccb229a7e1689c56748aa3ba`）の留意1に対応した。既設の読み取り専用 `.git` の HEAD は第61バッチの `e1b8e19e85e0a663d01b84235ab09c0cbde36403`。main を `target/batch67/main` に複製し、その `core.worktree` を共有作業ツリーに設定した。そこに未展開だった `docs/REVIEW_BATCH66.md` を起点から復元した。08:23:17Z に起点、正式指示書だけを push した後の 08:23:55Z に `baf8ecf9cef66c19bf5c6964497e8ead43c0531c` で、いずれも `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が一致した。両時点とも追跡差分0件、未追跡は既存の相談メモ3件だった。
+
+### 描画後の同期が成立する条件
+
+`finalize_rejects_an_external_edit_after_rendering_over_stdio` が呼ぶ `crates/office-mcp/tests/finalize_stdio.py` の `changed_after_render` に、次の条件をコメントでそろえた。
+
+1. glibc は最初のローカル時刻変換で初めて `TZ` のファイルを開く。
+2. PDF 描画後に発火する一時 DB のトリガー内で、SQLite の `localtime` 修飾子がその glibc の変換を呼ぶ。
+3. 承認者のサーバーは、このトリガーが発火するまでローカル時刻を使わない。
+
+この条件の下では、描画後の承認者が FIFO で zoneinfo ヘッダーを待つ。試験側は読み手を確認してから原稿を差し替え、FIFO を閉じる。前提が崩れて読み手が現れなければ180秒の見張りで失敗する。読み手を確認する前に投票が終了した場合もその場で失敗するため、同期を逃したまま黙って合格することはない。
+
+### push 前の差分確認
+
+指示書コミットを基準に `git diff --name-only` と `git diff --unified=0` で全差分を確認した。変更先は本ログと `crates/office-mcp/tests/finalize_stdio.py` の2ファイル。試験側の削除2行・追加6行はすべて `#` で始まるコメントだった。単独コメント行を除いた試験ファイルは前後で全バイト一致した（SHA-256 `6d037454c6ff20bb5968d08638988a77d09e5be808dcf261376db2490f20a28b`）。行番号を含めない Python の `ast.dump(ast.parse(...))` も一致した。本番ソース、試験の実行行、試験の登録、`docs/DECISIONS.md` は差分0件。`git diff --check` の出力は0件だった。
+
+### 再測定手順
+
+第67バッチの実装コミットをチェックアウトし、リポジトリ直下から実行する。実測環境は Linux/glibc 2.43、Rust/Cargo 1.100.0、Python 3.14.4、Poppler 26.01.0。下記は依存を取得済みの Cargo、`pdftotext`、GTK/WebKitGTK 4.1、サービス依存をインストールした Python を使う。実測機の Poppler は `target/batch63/tools/usr`、GTK/WebKitGTK の検索設定は `target/batch62/env.sh`、サービスの Python は `target/batch18/venv/bin/python`。 製品・共同編集の `CARGO_HOME` は `$PWD/target/checker62/cargo`。再現時は Poppler の `usr/bin` を `PATH`、`usr/lib/x86_64-linux-gnu` を `LD_LIBRARY_PATH` に加え、`SERVICE_PYTHON` に上記 Python の絶対パスを指定する。デスクトップでは `source target/batch62/env.sh` の後で専用の `CARGO_TARGET_DIR` を設定する。
+
+~~~bash
+set -eu
+root=$PWD
+run="$root/target/batch67-replay"
+TMPDIR=$(mktemp -d /tmp/office-batch67-replay.XXXXXXXX)
+export TMPDIR
+export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_TARGET_DIR="$run/product"
+unset OFFICE_PDF_BACKEND OFFICE_PDFA_SRGB_ICC OFFICE_MCP_TOKEN
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+cargo test --release --locked --offline --workspace --no-run
+mkdir -p "$run/bin"
+cp "$CARGO_TARGET_DIR/release/office-mcp" "$CARGO_TARGET_DIR/release/office-inspect" "$run/bin/"
+export OFFICE_MCP_BIN="$run/bin/office-mcp" OFFICE_INSPECT_BIN="$run/bin/office-inspect"
+python3 -B crates/office-mcp/tests/finalize_stdio.py changed_after_render "$OFFICE_MCP_BIN"
+RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+cargo test --release --locked --offline --workspace -- --list
+python3 -B crates/office-web/tests/smoke.py
+(cd services/workflow-langgraph && "${SERVICE_PYTHON:-python3}" -B -m unittest discover -v -s tests)
+
+app=crates/office-desktop/Cargo.toml
+export CARGO_TARGET_DIR="$run/desktop"
+cargo fmt --manifest-path "$app" --all --check
+for flags in '' --no-default-features
+do
+    cargo test --locked --offline --manifest-path "$app" $flags
+    cargo clippy --locked --offline --manifest-path "$app" $flags --all-targets -- -D warnings
+done
+
+exp=experiments/collab-proto/Cargo.toml
+export CARGO_TARGET_DIR="$run/collab"
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+rmdir "$TMPDIR"
+~~~
+
+### 実測と自己検証
+
+製品・デスクトップでは、依存の初回ビルドを途中で切り上げ、第66バッチの Cargo 出力を第67バッチ専用ディレクトリに reflink で複製した。製品の先行実行で、複製した統合試験に古い `CARGO_BIN_EXE_*` の絶対パスが残っていることを検出した。先行回の計測シェルに割り込みを送った後も製品・サービスの子プロセスが継続したため、そのログは集計から外した。第67バッチのキャッシュ内で `stdio`、`inspect`、`export`、`invoice` の試験実行ファイルだけを再ビルドした。4本が参照するバイナリはすべて `target/batch67/cache/build/release/` 配下になった（再ビルド前後の照合は `target/batch67/runners-{retire,verify}.json`）。製品の件数は、この照合後に開始した全件実行から集計した。
+
+出荷バイナリの直接試験とサービス回帰には、同じ release 出力から `target/batch67/tested-bin/` に固定コピーした `office-mcp` と `office-inspect` を使用した。直接試験の実測は `post-render edit: revision_conflict revision 2 DB=0 PDF=0`。原稿差し替え後の投票は競合で拒否され、revision 2 が再承認待ちとなり、確定 PDF の DB 行と公開ファイルはいずれも0件だった。
+
+| 回帰対象 | 成功 | 失敗 | 無視 | 実行時刻（12月7日 UTC） |
+|---|---:|---:|---:|---|
+| 製品 release | 254 | 0 | 0 | 08:39:32–08:58:48 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 08:34:48–08:36:06 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 08:36:06–08:36:53 |
+| サービス | 39 | 0 | 0 | 08:39:44–08:58:05 |
+| 共同編集 | 79 | 0 | 0 | 08:44:48–08:48:24 |
+
+製品の実行名・`--list` の一覧・第66バッチの一覧を同名の出現回数まで比較し、254件すべてが一致した（追加0・欠落0）。製品・デスクトップ・共同編集の fmt はいずれも出力0バイト。Clippy は製品、デスクトップの両構成、共同編集の全ターゲットで警告0件だった。HTTP スモークは文書・表計算・スライドの3形式で成功した。サービスは `Ran 39 tests in 1096.230s`、`OK`。バイナリ2本の SHA-256 はサービス実行前後で一致した。
+
+共同編集の先行回では各コマンドが成功した後、実行中に編集した計測用シェルが末尾の読み取りで終了127となった。シェルを固定して fmt・全件試験・Clippy を再実行し、シェルも終了0になった回を表に採用した。
+
+製品・サービスの採用ログと開始・終了 UTC、終了コードは `target/batch67/log/product/`、デスクトップ・共同編集・製品 Clippy・HTTP スモークは `target/batch67/log/`。件数・試験名・ハッシュ・警告の照合結果は `target/batch67/regression-summary.json` に保存した。第67バッチの D-013 独立判定は監督側が手配する。

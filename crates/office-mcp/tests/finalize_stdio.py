@@ -235,8 +235,12 @@ def changed(h):
 
 def changed_after_render(h):
     wf = start(h)
-    # Only the fixture trigger asks for local time. glibc opens TZ on the first
-    # such call and waits for the zoneinfo header until we close the FIFO.
+    # glibc opens the TZ file lazily on its first local time conversion. SQLite's
+    # 'localtime' modifier in the trigger calls that conversion. The reviewer
+    # server must not use local time before the trigger fires, so glibc waits
+    # for the zoneinfo header until we close the FIFO after the edit.
+    # A missed FIFO rendezvous cannot silently pass. The test fails when the
+    # 180-second watchdog expires or the vote finishes before a reader arrives.
     zone = h.root / "zoneinfo"
     with patch.dict(os.environ, {"TZ": str(zone)}):
         reviewer = h.session(A)
