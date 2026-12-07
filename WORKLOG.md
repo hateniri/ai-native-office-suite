@@ -4860,3 +4860,11 @@ rmdir "$service_tmp"
 ~~~
 
 実測では第64バッチの Cargo ビルド出力を reflink で `target/batch65/{build,desktop-target,collab-target}` に複製し、それぞれ第65バッチのソースとロックファイルでビルド・実行した。デスクトップ用の別シェルでは `. target/batch62/env.sh` で GTK/WebKitGTK の検索先を設定した。開始・終了 UTC、終了コード、標準出力・標準エラーは `target/batch65/log/`、集計は `target/batch65/regression-summary.json` に保存した。
+
+### 第65バッチの GitHub 反映
+
+実装コミット `d00ed7de2667019a0034989184714cc496fc77bc`（親の指示書 `63c39e6eb5dd6097dbe097b1554486c1ddbefa08`）を main に push した。2026-12-07T02:49:48Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が一致した。追跡差分は0、未追跡は既存の相談メモ3件。照合原本は `target/batch65/implementation-push.json`。
+
+GitHub の main を別に新規クローンし、2026-12-07T02:50:20Z に同じ完全ハッシュとクリーンな状態を確認した。実装で変更した15ファイルは作業ツリーと全バイト一致した。各 SHA-256 は `target/batch65/published-check.json` に保存した。第65バッチの起点から `docs/DECISIONS.md` の差分は0。
+
+この反映記録コミットの完全ハッシュ、三者の値、作業ツリー状態、照合時刻 UTC は、push 後の `target/batch65/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側の手配を待つ。
