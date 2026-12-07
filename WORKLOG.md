@@ -4970,3 +4970,59 @@ Claude Code による独立チェックの判定は NG。数値の主張は全�
 ### CONV-9R 独立チェック判定（監督側の記録）
 
 Claude Code による再チェックの判定は NG。D1・D2 は解消し、全コーパスの数値・後退なし・テストは全て主張どおり再現された。NG の理由は比較規則の相違3件。(E1) COUNTIF は元々 Unicode の小文字化で照合し Excel と一致していたのに、CONV-9R が ASCII だけの規則へ狭めたため非 ASCII の大文字小文字で後退した。実装者の回帰テストが誤った値を正解として固定していた点も問題とされた。(E2) 文字列の大小比較がコードポイント順で評価されるようになり、Excel の照合順と違う値を黙って返すようになった（以前は未評価で正直だった）。(E3) 非 ASCII の = も依然 Excel と違う。対応は CONV-9R2 として、照合を Unicode の小文字化に一本化し、文字列の大小比較は ASCII 英数字以外を含む場合に未評価へ戻す。
+
+## 2026-12-07 CONV-9R2　Unicode の等値照合と文字列の大小比較
+
+`converter/conv-1` の開始点は `9dc1a62`。チェッカーの保存バイナリを同じ請求書フィクスチャで再実行し、修正前の61ケースの出力が `target/conv9r-check/probe-head.log` とバイト一致することを確認した。
+
+| 欠陥 | 原因と修正 |
+| --- | --- |
+| E1　COUNTIF・SUMIF の文字列条件 | CONV-9 までの条件照合は Unicode の小文字化を使っていた。CONV-9R は数式との共通化にあたり ASCII 英字だけを小文字化したため、`É` と `é`、`ＡＢＣ` と `ａｂｃ` を別々に数えた。矩形範囲・表の列とも、文字列条件に数式の `=` と同じ Unicode の小文字化を適用した。 |
+| E2　記号・かななどの大小比較 | CONV-9R は文字列を小文字化したバイト列の辞書順で比べ、Excel の照合順と異なる真偽値を返した。`<`、`<=`、`>`、`>=` は、小文字化する前に両方の表示文字列を検査する。ASCII 英数字以外を含めば検算結果に `unsupported`、対象セルの位置、Excel の照合順が未対応である理由を記録する。空欄を空文字列として比べる場合も同じ規則を使う。 |
+| E3　非 ASCII の等値・不等値 | 数式の `=` と `<>` でも両方の文字列に `str::to_lowercase()` を適用する。全角と半角、アクセントの有無、前後の空白は区別する。空欄を相手の型に合わせる規則、型の順序、原票キャッシュの照合は従来どおり。 |
+
+前回の `forms.rs` は、全角大文字が1件ある範囲と表に対して、全角小文字の COUNTIF の期待値を 0 にしていた。ASCII だけを同一視する新実装の挙動を期待値に採用し、従来の COUNTIF とチェッカーの Excel 期待値に照らしていなかった。同じ理由で `"É"="é"` の期待値も偽になっていた。今回、それぞれ 1 件と真に訂正し、大文字・小文字を1件ずつ含む範囲では COUNTIF が 2 件になること、SUMIF では両方の対応額を合計することを試験に加えた。大小比較は真偽値キャッシュを持つ XLSX を使い、計算値・照合状態・理由・セル位置まで回帰試験の対象にした。[コアの回帰試験](crates/office-core/tests/forms.rs)・[XLSX の検算試験](crates/office-convert/tests/jsheet.rs)・[形式仕様 §4.5](docs/FORMAT_SPEC.md#45-数式構文)
+
+### 再現ケースと検算出力
+
+| ケース | CONV-9R | CONV-9R2 |
+| --- | --- | --- |
+| E1　`COUNTIF(J20:J39,"é")` ／ `COUNTIF(J20:J39,"ａｂｃ")` | 1 ／ 1 | 2 ／ 2（チェッカーの Excel 期待値と一致） |
+| E2　`"{"<"a"`、`"_"<"1"`、`"ア"<"い"` | すべて偽 | すべて未評価。検算 JSON は `evaluated: false`、`comparison: "not_compared"`。各セルの `reasons` に `unsupported`、セル位置、Excel の照合順が未対応である旨を出力 |
+| E3　`"É"="é"` ／ `"ＡＢＣ"="ａｂｃ"` | 偽 ／ 偽 | 真 ／ 真（チェッカーの Excel 期待値と一致）。同じ組の `<>` はともに偽 |
+| D1　空の J25 に対する `IF(J25=0,"y","n")` ／ D2　abc の J20 に対する `IF(J20="ABC","y","n")` | `"y"` ／ `"y"` | `"y"` ／ `"y"` |
+
+チェッカーのソースをそのまま再ビルドして61ケースを実行し、修正前との出力差分を `probe-after-raw.log` で確認した。元のプローブは `Problem.kind` だけを印字するため、E2 の表示は `ERR None` になる。同じ入力・式でコード・位置・メッセージも印字し、変換器の検算 JSON に出る理由と照合した。値またはエラーコードが変わったのは上表の E1・E2・E3 の7ケースで、ほかの54ケースは CONV-9R と一致した。空文字列条件の COUNTIF は3件、空欄参照・0・TRUE・FALSE は各1件、ASCII の大小を混ぜた COUNTIF は2件、対応範囲の SUMIF は5だった。プローブ中の範囲外参照 K99 と連鎖比較 `1=1=TRUE` は修正前からそれぞれ `unresolved_reference` と `invalid_formula`。有効範囲の空欄同士の等値はコアの回帰試験で確認した。
+
+別途、14式に期待値キャッシュを入れた XLSX を `xlsx2jsheet --report` に通した。修正前は一致3・不一致11、修正後は一致11・不一致0・理由付き未評価3だった。アクセント付き英字の SUMIF は 2＋3＝5、全角英字の SUMIF は 7＋11＝18。E2 の3セルでは元の真偽値キャッシュを保持し、計算値は出力されなかった。検証物は `target/conv9r2/` の `probe-before.log`、`probe-after.log`、`repro.xlsx`、`repro-checks.json`、`repro-comparison.log`。
+
+### 全コーパスと決定性
+
+チェッカーの入力33件をこの worktree にある `corpus/inputs.tsv` の SHA-256 と照合し、全件一致を確認した。`crates/office-convert/tests/report.py` の `corpus` モードから、修正後のリリース版 `xlsx2report` を別プロセスで2回実行した。
+
+| 受入項目 | CONV-9R2 の実測 | CONV-9 との照合 |
+| --- | --- | --- |
+| 評価／一致／不一致／未照合／未評価 | 316／294／0／22／0 | 全項目一致。未照合22件の理由はすべて `missing_cache` |
+| そのまま使える／手直しすれば使える／変換不可 | 5／27／1 | 一致 |
+| 手直し候補 | 666件 | 一致 |
+| 全体 JSON の SHA-256 | `1b682e4ccb1168f5eaf10a11495d38ee702080e1c892c677eeb1407ddb655e0b` | 両回とも一致 |
+
+2回分の出力、CONV-9 の保存版、CONV-9R チェッカーの保存版の間で、全98ファイルがバイト一致した。数式ごとの変化は0件。記録は `target/conv9r2/corpus.log`、`corpus-comparison.log`、`conv9-report.diff`、`checker-report.diff`。
+
+### 回帰試験と作業範囲
+
+修正前の実装に訂正後の期待値を当てると、全角小文字の COUNTIF が 0 件、`"É"="é"` が偽、大小比較7式の未評価数が 0 件となり、3つの回帰試験が失敗した（`regressions-before.log`）。
+
+修正後の試験を最初に実行した際、大小比較の追加7式中1式は評価された。検算 JSON の式を調べると、試験用のケルビン記号 `K` が §1.1 の NFC 正規化によって比較前に ASCII の `K` になっていた。評価時にも非 ASCII の文字がある条件を試すため、入力を全角の `"Ａ">"0"` に改めた。訂正後の7式すべてで、真のキャッシュ、計算値なし、未照合、セルごとの未評価理由を確認した（`order-regression-final.json`）。[形式仕様 §1.1](docs/FORMAT_SPEC.md#11-文字コードと改行)
+
+`cargo fmt --all --check` は差分0（出力0バイト）。`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0で終了した。ワークスペースのリリースビルドが成功し、`serde_json` の機能一覧に `preserve_order` が含まれないことも確認した。実行ログは `target/conv9r2/` の `fmt.log`、`clippy-final.log`、`build-release.log`、`serde-features.log`。
+
+Web の TCP スモーク試験は JMD・JSHEET・JSLIDE の3形式とも成功した。編集後の再保存はそれぞれ 2,170・3,026・2,043 バイトで、全バイトが編集直後の保存結果と一致した（`web-smoke.log`）。
+
+`RUST_TEST_THREADS=4 cargo test --release --locked --offline --target-dir target/conv8r/optimized --workspace --no-fail-fast` は doc-test を含む28スイートを終了コード0で完走し、258件成功、失敗・無視・除外は各0件だった。office-mcp の stdio 試験115件は期限テスト `composite_expires_parent_and_envelope_together` を含めて同じ全件実行で成功した（`workspace.log`）。
+
+Python ワークフローの `unittest discover` 初回は39件中38件成功。HTTP 再起動試験 `test_loopback_confirmation_restart_and_concurrent_agreement` だけが、子サーバーの起動通知を待つ180秒の上限に達した。同じリリースバイナリと期限設定による単独再実行は 97.399 秒で成功した（`workflow.log`、`workflow-loopback.log`）。
+
+続いて同じ設定で Python の全39件を再実行し、1,863.414 秒で全件成功、終了コード0だった（`workflow-final.log`）。Rust・Python・Web・fmt・Clippy の照合結果を `target/conv9r2/quality.log` にまとめた。
+
+作業ファイル、検証物、一時ファイルはすべて指定された worktree 内に置いた。既定の `.git` が本体側の読み取り専用の共有管理領域を参照するため、コミットと push には同じ作業ファイルを参照する `target/conv9r2/git` を使用した。起点は `9dc1a62`、公開先は `origin/converter/conv-1`。先端の照合記録は `target/conv9r2/push-verification.txt`。

@@ -295,7 +295,7 @@ fn invoice_formulas_compare_exact_values_and_only_evaluate_the_selected_if_arm()
 }
 
 #[test]
-fn comparisons_use_the_other_operands_type_for_blanks_and_fold_ascii_case() {
+fn comparisons_use_the_other_operands_type_for_blanks_and_unicode_text_equality() {
     let mut v = model();
     v["sheets"][1]["cells"].as_array_mut().unwrap().extend([
         json!({"ref": "J20", "value": "abc"}),
@@ -319,7 +319,12 @@ fn comparisons_use_the_other_operands_type_for_blanks_and_fold_ascii_case() {
         (r#"J21<>"AbD""#, "y"),
         ("J20=J21", "y"),
         (r#""Ａ"="A""#, "n"),
-        (r#""É"="é""#, "n"),
+        (r#""É"="é""#, "y"),
+        (r#""ＡＢＣ"="ａｂｃ""#, "y"),
+        (r#""é"<>"É""#, "n"),
+        (r#""ａｂｃ"<>"ＡＢＣ""#, "n"),
+        (r#""É"<>"e""#, "y"),
+        (r#""É "<>"é""#, "y"),
         ("J25>=0", "y"),
         ("J25>=1", "n"),
         ("-1<J25", "y"),
@@ -328,6 +333,9 @@ fn comparisons_use_the_other_operands_type_for_blanks_and_fold_ascii_case() {
         ("TRUE>J25", "y"),
         ("J22>FALSE", "n"),
         (r#""AbB"<J20"#, "y"),
+        (r#""A12">="a12""#, "y"),
+        (r#"1<"ア""#, "y"),
+        (r#""{"<FALSE"#, "y"),
         ("J20>=1", "y"),
         ("FALSE>J20", "y"),
     ] {
@@ -357,17 +365,28 @@ fn countif_and_sumif_share_text_and_blank_criteria_across_ranges_and_tables() {
         json!({"ref": "J22", "value": "ＡＢＣ"}),
         json!({"ref": "K20", "value": 109}),
         json!({"ref": "K21", "value": 109}),
+        json!({"ref": "K22", "value": 100}),
         json!({"ref": "K23", "value": 95}),
         json!({"ref": "J24", "value": 0}),
         json!({"ref": "J25", "value": false}),
         json!({"ref": "J26", "value": "00"}),
         json!({"ref": "J27", "value": "=\"\""}),
+        json!({"ref": "J28", "value": [{"t": "text", "text": "É"}]}),
+        json!({"ref": "J29", "value": "é"}),
+        json!({"ref": "J30", "value": "ａｂｃ"}),
+        json!({"ref": "K28", "value": 2}),
+        json!({"ref": "K29", "value": 3}),
     ]);
     for (formula, expected) in [
         (r#"=COUNTIF(J20:J23,"AbC")"#, 2),
         (r#"=COUNTIF(明細.品目,"AbC")"#, 2),
-        (r#"=COUNTIF(J20:J23,"ａｂｃ")"#, 0),
-        (r#"=COUNTIF(明細.品目,"ａｂｃ")"#, 0),
+        (r#"=COUNTIF(J20:J23,"ａｂｃ")"#, 1),
+        (r#"=COUNTIF(明細.品目,"ａｂｃ")"#, 1),
+        (r#"=COUNTIF(J20:J30,"ａｂｃ")"#, 2),
+        (r#"=COUNTIF(J20:J30,"é")"#, 2),
+        (r#"=SUMIF(J20:J23,"ａｂｃ",K20:K23)"#, 100),
+        (r#"=SUMIF(明細.品目,"ａｂｃ",明細.単価)"#, 100),
+        (r#"=SUMIF(J20:J30,"é",K20:K30)"#, 5),
         (r#"=SUMIF(J20:J23,"AbC",K20:K23)"#, 218),
         (r#"=SUMIF(明細.品目,"AbC",明細.単価)"#, 218),
         (r#"=SUMIF(J20:J23,"",K20:K23)"#, 95),

@@ -680,6 +680,42 @@ fn rectangle_and_text_checks_compare_typed_caches_and_propagate_only_used_values
 }
 
 #[test]
+fn string_ordering_that_requires_excel_collation_is_reported_as_unevaluated() {
+    let bytes = workbook_with_rows(
+        r#"<row r="1">
+          <c r="A1" t="b"><f>"{"&lt;"a"</f><v>1</v></c>
+          <c r="B1" t="b"><f>"ア"&lt;"い"</f><v>1</v></c>
+          <c r="C1" t="b"><f>"a"&gt;="_"</f><v>1</v></c>
+          <c r="D1" t="b"><f>"a "&lt;="a "</f><v>1</v></c>
+          <c r="E1" t="b"><f>"Ａ"&gt;"0"</f><v>1</v></c>
+          <c r="F1" t="b"><f>A2&lt;"ア"</f><v>1</v></c>
+          <c r="G1" t="b"><f>"ア"&gt;A2</f><v>1</v></c>
+        </row><row r="2"><c r="A2"/></row>"#,
+    );
+    let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
+    let report = &converted.report;
+    for cell in &report.cells {
+        assert!(
+            !cell.evaluated && cell.calculated_value.is_none(),
+            "{}",
+            cell.formula
+        );
+        assert_eq!(cell.cached_value, Some(json!(true)));
+        assert_eq!(cell.comparison, Comparison::NotCompared);
+        assert!(
+            cell.reasons.iter().any(|reason| {
+                reason.code == "unsupported"
+                    && reason.location.ends_with(&format!("/{}", cell.reference))
+                    && reason.message.contains("Excel の照合順")
+            }),
+            "{}",
+            cell.formula
+        );
+    }
+    assert_eq!(report.summary.unevaluated, 7);
+}
+
+#[test]
 fn cli_emits_deterministic_core_json_and_a_separate_report() {
     let exe = env!("CARGO_BIN_EXE_xlsx2jsheet");
     let path = fixtures().join("cached/sample_invoice.xlsx");

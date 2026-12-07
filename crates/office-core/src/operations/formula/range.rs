@@ -167,7 +167,7 @@ impl Criterion {
             Text(s) if matches!(self.0, Number(_)) => criterion_number(&s)?.map_or(Text(s), Number),
             other => other,
         };
-        Ok(self.0.compare(&cell).is_eq())
+        Comparison::Equal.test(&self.0, &cell)
     }
 }
 

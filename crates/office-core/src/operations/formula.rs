@@ -86,27 +86,56 @@ enum ComparisonValue {
     Text(String),
     Bool(bool),
 }
-impl ComparisonValue {
+
+#[derive(Clone, Copy)]
+enum Comparison {
+    Equal,
+    NotEqual,
+    Ordered(fn(Ordering) -> bool),
+}
+
+impl Comparison {
+    fn accepts(self, ordering: Ordering) -> bool {
+        match self {
+            Self::Equal => ordering.is_eq(),
+            Self::NotEqual => ordering.is_ne(),
+            Self::Ordered(test) => test(ordering),
+        }
+    }
+
+    fn text(self, left: &str, right: &str) -> Result<bool> {
+        if matches!(self, Self::Ordered(_))
+            && !left
+                .bytes()
+                .chain(right.bytes())
+                .all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(Problem::unsupported(
+                "ASCII 英数字以外を含む文字列の大小比較に必要な Excel の照合順は未対応です。",
+            ));
+        }
+        Ok(self.accepts(left.to_lowercase().cmp(&right.to_lowercase())))
+    }
+
     // A blank takes its peer's type, so formula equality is pairwise:
     // 0 = blank and blank = "", while 0 and "" have different types.
-    fn compare(&self, other: &Self) -> Ordering {
+    fn test(self, left: &ComparisonValue, right: &ComparisonValue) -> Result<bool> {
         use ComparisonValue::*;
-        match (self, other) {
+        let ordering = match (left, right) {
             (Blank, Blank) => Ordering::Equal,
             (Blank, Number(n)) => BigRational::zero().cmp(n),
-            (Blank, Text(s)) => "".cmp(s.as_str()),
+            (Number(n), Blank) => n.cmp(&BigRational::zero()),
+            (Blank, Text(s)) => return self.text("", s),
+            (Text(s), Blank) => return self.text(s, ""),
             (Blank, Bool(b)) => false.cmp(b),
-            (_, Blank) => other.compare(self).reverse(),
+            (Bool(b), Blank) => b.cmp(&false),
             (Number(a), Number(b)) => a.cmp(b),
-            (Text(a), Text(b)) => a
-                .as_bytes()
-                .iter()
-                .map(u8::to_ascii_lowercase)
-                .cmp(b.as_bytes().iter().map(u8::to_ascii_lowercase)),
+            (Text(a), Text(b)) => return self.text(a, b),
             (Bool(a), Bool(b)) => a.cmp(b),
             (Number(_), Text(_) | Bool(_)) | (Text(_), Bool(_)) => Ordering::Less,
             (Text(_) | Bool(_), Number(_)) | (Bool(_), Text(_)) => Ordering::Greater,
-        }
+        };
+        Ok(self.accepts(ordering))
     }
 }
 

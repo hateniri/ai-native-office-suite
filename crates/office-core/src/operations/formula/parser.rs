@@ -3,14 +3,13 @@ use super::*;
 use num_traits::ToPrimitive;
 
 const RANGE_DELIMITERS: &[char] = &[',', '(', ')'];
-type ComparisonTest = fn(Ordering) -> bool;
-const COMPARISONS: [(&str, ComparisonTest); 6] = [
-    ("<>", Ordering::is_ne),
-    ("<=", Ordering::is_le),
-    (">=", Ordering::is_ge),
-    ("=", Ordering::is_eq),
-    ("<", Ordering::is_lt),
-    (">", Ordering::is_gt),
+const COMPARISONS: [(&str, Comparison); 6] = [
+    ("<>", Comparison::NotEqual),
+    ("<=", Comparison::Ordered(Ordering::is_le)),
+    (">=", Comparison::Ordered(Ordering::is_ge)),
+    ("=", Comparison::Equal),
+    ("<", Comparison::Ordered(Ordering::is_lt)),
+    (">", Comparison::Ordered(Ordering::is_gt)),
 ];
 
 pub(super) fn evaluate<'a>(
@@ -276,12 +275,12 @@ impl<'s> Parser<'s, '_, '_> {
     }
     fn comparison(&mut self, depth: usize) -> Result<Scalar> {
         let left = self.expression(1, depth)?;
-        for (operator, accepts) in COMPARISONS {
+        for (operator, comparison) in COMPARISONS {
             if let Some(rest) = self.input.strip_prefix(operator) {
                 self.input = rest;
                 let a = left.into_comparison_value()?;
                 let b = self.expression(1, depth)?.into_comparison_value()?;
-                return Ok(Scalar::Stored(Value::Bool(accepts(a.compare(&b)))));
+                return Ok(Scalar::Stored(Value::Bool(comparison.test(&a, &b)?)));
             }
         }
         Ok(left)
