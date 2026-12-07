@@ -4915,3 +4915,7 @@ A1 矩形は両端を検査して実在するセルを走査する。SUM は数�
 Python ワークフローサービスは全39件中38件成功。1件は `test_late_response_expires_without_a_job_tick` で、週報の承認開始時点で1秒の期限を過ぎており、期待した `waiting` に対して `expired` だった。通常シナリオ18件の並行補助実行でも同じ1件だけ失敗した。同じ最終バイナリと元の期限設定でこの1件を2回単独実行し、いずれも成功した（21.011秒・10.082秒）。[期限テスト](services/workflow-langgraph/tests/test_workflow.py)
 
 計測・再照合の成果物は指定 worktree の `target/conv9/` に保管した。`before/` は実装前、`report/` と `repeat/` は最終版の2回の出力。`corpus.log` は原票との照合・全ファイルの決定性、`comparison.log` は旧判定からのセル別集計と区分変更、`source-values.log` は4冊の元 XML からの独立計算を記録している。コミット前の再取得でも本体は `9f04059`、リモートの作業ブランチは `db68500`。共有 Git 管理領域が読み取り専用のため、同じ worktree を作業ツリーに指定した `target/conv9/git` の `converter/conv-1` でコミットと push を行う。本体との比較には取得済みの Git オブジェクトを用いた。
+
+### 公開確認
+
+実装・測定・受入結果のコミット `52b431a1eb9e8bcebec42c6d588fd12175d3539f` を `converter/conv-1` へ push し、`git ls-remote` でリモート先端との一致を確認した。この時点で本体は `eb8de82` に進んでいたため、指定 worktree 内に fetch して再比較した。`9f04059` からの変更は `docs/REVIEW_BATCH67.md` の追加1件で、評価器・変換器・形式仕様の差分は0件。[実装コミット](https://github.com/hateniri/ai-native-office-suite/commit/52b431a1eb9e8bcebec42c6d588fd12175d3539f)
