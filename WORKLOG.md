@@ -5019,4 +5019,6 @@ rmdir "$service_tmp"
 
 GitHub の main を別に新規クローンし、2026-12-07T06:11:25Z に同じ HEAD とクリーンな状態を確認した。実装の4ファイルは作業ツリーと全バイト一致し、指示書も監督側原本と一致した。各ファイルの SHA-256 は `target/batch66/published-check.json` に記録した。起点から `docs/DECISIONS.md` の差分は0件。
 
-この反映記録コミットの完全ハッシュ、push 後の三者の値と作業ツリー状態、照合時刻 UTC は `target/batch66/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側の手配を待つ。
+反映記録コミット `7dd9018cc0781dc6ccb229a7e1689c56748aa3ba` を main に push した。2026-12-07T06:12:16Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` がこの完全ハッシュで一致した。追跡差分は0件、未追跡は既存の `CONSULT_*.md` 3件だった。
+
+反映記録コミットの照合結果と、この追記を push した後の最終照合結果は `target/batch66/push-verification.json` に記録する。第66バッチの D-013 独立判定は監督側が手配する。
