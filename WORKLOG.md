@@ -5026,3 +5026,7 @@ Python ワークフローの `unittest discover` 初回は39件中38件成功。
 続いて同じ設定で Python の全39件を再実行し、1,863.414 秒で全件成功、終了コード0だった（`workflow-final.log`）。Rust・Python・Web・fmt・Clippy の照合結果を `target/conv9r2/quality.log` にまとめた。
 
 作業ファイル、検証物、一時ファイルはすべて指定された worktree 内に置いた。既定の `.git` が本体側の読み取り専用の共有管理領域を参照するため、コミットと push には同じ作業ファイルを参照する `target/conv9r2/git` を使用した。起点は `9dc1a62`、公開先は `origin/converter/conv-1`。先端の照合記録は `target/conv9r2/push-verification.txt`。
+
+### CONV-9R2 独立チェック判定（監督側の記録）
+
+Claude Code による再チェックの判定は NG。E1・E2・E3 は解消し、全コーパスの数値・後退なし・テストは全て主張どおり再現された。NG の理由は1件で、照合に使った Unicode の小文字化が文脈依存の規則（語末の Σ を ς に変える）を含むため、"ΑΣ"="ασ" が偽になり COUNTIF も 0 を返す。Excel は Σ・σ・ς を同じ文字として扱う。大文字小文字の照合は小文字化ではなく case folding で行うのが正しい。あわせて İ・ß・合字のように単純な対応と完全な対応が食い違う文字は、Excel の挙動が未確定のため推測せず未評価にする。対応は CONV-9R3 とする。
