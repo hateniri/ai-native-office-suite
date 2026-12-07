@@ -1,12 +1,11 @@
 use super::{Extra, Format, Id, Meta, Page, Version};
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Number, Value};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SheetFile {
     pub format: Format,
-    #[serde(serialize_with = "write_sheet_version")]
     pub format_version: Version,
     pub id: Id,
     pub meta: Meta,
@@ -19,10 +18,6 @@ pub struct SheetFile {
     pub extra: Extra,
     #[serde(skip)]
     pub warnings: Vec<crate::Issue>,
-}
-
-fn write_sheet_version<S: Serializer>(_: &Version, s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_str(Format::Jsheet.current_version())
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

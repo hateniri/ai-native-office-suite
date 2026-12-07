@@ -5,6 +5,7 @@ mod error;
 pub mod forms;
 mod json;
 mod markdown;
+mod migration;
 pub mod model;
 pub mod operations;
 mod package;
@@ -16,6 +17,7 @@ pub use edit::{
     edit_file, edit_jmd_text,
 };
 pub use error::{Issue, IssueTarget, LoadError, SaveError};
+pub use migration::migrate;
 pub use model::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -172,30 +174,4 @@ pub fn save(doc: &Document, mode: SaveMode) -> Result<Vec<u8>, SaveError> {
 /// SHA-256 over exactly the bytes returned by SingleText.
 pub fn content_hash(doc: &Document) -> Result<[u8; 32], SaveError> {
     Ok(Sha256::digest(save(doc, SaveMode::SingleText)?).into())
-}
-
-/// Both supported majors currently share the batch-1 structure.
-pub fn migrate(mut doc: Document, from_version: &str) -> Result<Document, LoadError> {
-    let from: Version = from_version
-        .parse()
-        .map_err(|e| LoadError::new(1, 1, "/format_version", e))?;
-    if &from != doc.version() {
-        return Err(LoadError::new(
-            1,
-            1,
-            "/format_version",
-            "source version differs from document",
-        ));
-    }
-    let current = doc
-        .format()
-        .current_version()
-        .parse()
-        .expect("valid current version");
-    match &mut doc {
-        Document::Doc(d) => d.header.format_version = current,
-        Document::Sheet(s) => s.format_version = current,
-        Document::Slides(s) => s.format_version = current,
-    }
-    Ok(doc)
 }

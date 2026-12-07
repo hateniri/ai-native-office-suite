@@ -31,15 +31,15 @@
 
 ### 1.3 バージョニング
 - すべてのファイルは形式名と形式バージョンを持つ
-  - .jmd: フロントマターの `format: jmd` と `format_version: "1.0"`
+  - .jmd: フロントマターの `format: jmd` と `format_version: "1.1"`
   - .jsheet / .jslide: ルートの `format` と `format_version`
-  - 現行の書出版は .jsheet が `1.1`、.jmd と .jslide が `1.0`。各形式の要素追加は、その形式の minor に反映する
+  - 現行の書出版は3形式共通の `1.1`。単一テキストとパッケージの本体・manifest に同じ版を記録する
 - バージョンは セマンティックバージョニング（major.minor）
   - minor 追加: 後方互換のある要素追加。旧読み手は未知要素保持（1.6）で読み続けられる
   - major 追加: 互換を切る変更
 - サポート方針: 読み手は「現行major」と「直前major」の2世代だけを読む。書き出しは常に現行版のみ
   - 要件の「レガシーの永続サポートはしない」をここで具体化する。2世代を超えた旧ファイルは、変換ツール（プラグイン扱い）で現行版へ移行する
-- 移行は一方向（旧→新）のみ。新→旧の書き出しはしない
+- 明示的な移行は一方向（旧→新）のみ。現行版を超える minor に対する移行要求はエラーとする
 
 ### 1.4 メタデータ（全形式共通）
 すべてのファイルは次のメタデータを持つ。項目名と意味を全形式で統一する。
@@ -161,7 +161,7 @@
 ```yaml
 ---
 format: jmd
-format_version: "1.0"
+format_version: "1.1"
 id: 01J9Z3K7Q8M2N4P6R8T0V2X4Y6
 title: 週次報告書（2026年11月第4週）
 description: 開発チームの週次報告。進捗、課題、翌週の予定を役員向けにまとめたもの。
@@ -210,7 +210,7 @@ tags: [報告書, 週次]
 ```markdown
 ---
 format: jmd
-format_version: "1.0"
+format_version: "1.1"
 id: 01J9Z3K7Q8M2N4P6R8T0V2X4Y6
 title: 週次報告書
 description: 開発チームの週次報告。
@@ -358,7 +358,7 @@ updated_at: 2026-11-28T13:30:00+09:00
 ```json
 {
   "format": "jslide",
-  "format_version": "1.0",
+  "format_version": "1.1",
   "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Y6",
   "meta": { "title": "事業計画の説明", "description": "役員会向け。現状、計画、依頼事項の順。",
             "language": "ja-JP", "created_at": "2026-11-28T10:00:00+09:00", "updated_at": "2026-11-28T13:30:00+09:00" },

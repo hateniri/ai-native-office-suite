@@ -156,6 +156,7 @@ fn slide_text_edits_leave_roles_notes_layout_unknown_blocks_and_marks_intact() {
         .push(json!({"type":"widget","id":"01J9Z3K7Q8M2N4P6R8T0V2X491","data":{"next":[1]}}));
     let op = block(&group["items"][0], "次週は三つの現場で試します。");
     let mut expected = original.clone();
+    expected["format_version"] = json!(office_core::CURRENT_VERSION);
     expected["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] = op["text"].clone();
     assert_eq!(
         parse(&apply(&original, vec![op.clone()]).unwrap().unwrap()),
@@ -205,6 +206,7 @@ fn slide_table_cells_and_child_headings_keep_their_formats_and_positions() {
     original["slides"][1]["blocks"] = json!([{"role":"body","items":[table]}]);
     let after = parse(&apply(&original, edits).unwrap().unwrap());
     let mut expected = original;
+    expected["format_version"] = json!(office_core::CURRENT_VERSION);
     let cells = &mut expected["slides"][1]["blocks"][0]["items"][0]["children"][0]["children"];
     cells[0]["content"][0]["text"] = json!("次回");
     cells[1]["children"][0]["content"][0]["text"] = json!("確認");

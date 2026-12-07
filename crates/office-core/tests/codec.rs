@@ -10,6 +10,7 @@ use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 const REPORT: &[u8] = include_bytes!("../../../tests/fixtures/weekly-report.jmd");
 const INVOICE: &[u8] = include_bytes!("../../../tests/fixtures/invoice.jsheet");
 const CURRENT_INVOICE: &[u8] = include_bytes!("../../../tests/fixtures/canonical/invoice.jsheet");
+const CURRENT_PROPOSAL: &[u8] = include_bytes!("../../../tests/fixtures/canonical/proposal.jslide");
 const PROPOSAL: &[u8] = include_bytes!("../../../tests/fixtures/proposal.jslide");
 
 fn canonical(doc: &Document) -> Vec<u8> {
@@ -154,7 +155,7 @@ fn proposal_round_trip_keeps_notes_and_roles() {
 
 #[test]
 fn unknown_json_elements_survive_adjacent_edits_at_every_depth() {
-    let mut v = json(PROPOSAL);
+    let mut v = json(CURRENT_PROPOSAL);
     let raw = json!({"id":"01J9Z3K7Q8M2N4P6R8T0V2X4ZZ","type":"plugin.keiri.summary","content":{"not":"a known inline list"},"attrs":["opaque"],"x-tax":null});
     v["meta"]["x-plugin:hint"] = json!({"items":[null,5]});
     v["size"]["x-unit"] = json!("論理");
@@ -343,15 +344,7 @@ fn malformed_json_and_wrong_format_report_positions() {
 }
 
 #[test]
-fn current_previous_and_unsupported_majors() {
-    for version in ["0.7", "1.0", "1.42"] {
-        let mut v = json(INVOICE);
-        v["format_version"] = json!(version);
-        let doc = load(&bytes(&v)).unwrap();
-        assert_eq!(doc.version().as_str(), version);
-        assert_eq!(json(&canonical(&doc))["format_version"], "1.1");
-        assert_eq!(migrate(doc, version).unwrap().version().as_str(), "1.1");
-    }
+fn unsupported_or_malformed_versions_report_their_location() {
     for version in ["-1.0", "2.0", "v1", "1.0.0"] {
         let input = format!("{{\n \"format\":\"jsheet\",\n \"format_version\":\"{version}\"\n}}");
         let e = load(input.as_bytes()).unwrap_err();
@@ -618,7 +611,7 @@ fn canonical_fixture_bytes_match_the_current_formats() {
     for (input, expected) in [
         (REPORT, golden.as_slice()),
         (INVOICE, CURRENT_INVOICE),
-        (PROPOSAL, PROPOSAL),
+        (PROPOSAL, CURRENT_PROPOSAL),
     ] {
         assert_eq!(canonical(&load(input).unwrap()), expected);
     }
@@ -984,10 +977,9 @@ fn zip_requires_a_manifest_with_each_file_listed_once() {
 }
 
 #[test]
-fn previous_major_and_future_minor_rewrite_to_current_in_all_formats() {
+fn all_formats_save_the_shared_version_and_migrate_only_forward() {
     for fixture in [REPORT, INVOICE, PROPOSAL] {
-        let current = load(fixture).unwrap().format().current_version();
-        for version in ["0.7", "1.7"] {
+        for version in ["0.7", "1.0", "1.1", "1.42", "1.18446744073709551616"] {
             let input = std::str::from_utf8(fixture).unwrap().replacen(
                 "\"1.0\"",
                 &format!("\"{version}\""),
@@ -995,7 +987,18 @@ fn previous_major_and_future_minor_rewrite_to_current_in_all_formats() {
             );
             let doc = load(input.as_bytes()).unwrap();
             assert_eq!(doc.version().as_str(), version);
-            assert_eq!(load(&canonical(&doc)).unwrap().version().as_str(), current);
+            let saved = load(&canonical(&doc)).unwrap();
+            assert_eq!(saved.version().as_str(), "1.1");
+            assert_eq!(doc.format().current_version(), saved.version().as_str());
+            // The package writer serializes this same Version for its manifest.
+            assert_eq!(json!(doc.version()), saved.version().as_str());
+            if matches!(version, "0.7" | "1.0" | "1.1") {
+                assert_eq!(migrate(doc, version).unwrap(), saved);
+            } else {
+                let error = migrate(doc, version).unwrap_err();
+                assert_eq!(error.location, "/format_version");
+                assert!(error.message.contains("newer minor"));
+            }
         }
     }
 }

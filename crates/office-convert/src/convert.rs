@@ -59,8 +59,7 @@ pub fn to_jsheet(book: &ir::Workbook, source_digest: [u8; 32]) -> Result<Convers
     let epoch = chrono::DateTime::UNIX_EPOCH.fixed_offset();
     let file = SheetFile {
         format: Format::Jsheet,
-        format_version: Format::Jsheet
-            .current_version()
+        format_version: office_core::CURRENT_VERSION
             .parse()
             .expect("valid core version"),
         id: stable_id(&source_digest, 0),

@@ -22,7 +22,7 @@ class WorkflowTests(Case):
                 expected = "sha256:" + golden
                 inspected = subprocess.check_output([INSPECT, self.root / name], text=True)
                 self.assertIn("content_hash: " + expected, inspected.splitlines())
-                reference = FIX / "canonical" / name if name in (DOC, "invoice.jsheet") else FIX / name
+                reference = FIX / "canonical" / name
                 self.assertEqual(content_hash(reference.read_bytes()), expected)
                 self.assertEqual(core.meta(path=name)["content_hash"], expected)
         self.assertNotEqual(content_hash((FIX / DOC).read_bytes()), "sha256:" + GOLD[DOC])

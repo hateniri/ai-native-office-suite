@@ -4725,3 +4725,52 @@ CONV-2 当時の保存版（自作原本6件、キャッシュ付き6件、小�
 ### CONV-8 独立チェック判定（監督側の記録）
 
 Claude Code による独立チェックの判定は NG。ブランチ単体の実装は検証項目1・2・4〜8をすべて満たした（移行の完全性は CONV-3〜6 の保存版243冊でも全件一致、全コーパスの数値は CONV-7 と一致、決定性も確認）。NG の理由は本体（origin/main）との競合で、実害のある欠陥が再現された。(1) CONV-8 がシート本体だけを "1.1" とし共通の Version は "1.0" のままにしたため、main の package::write が書く manifest（1.0）と食い違い、マージ後にパッケージ保存した .jsheet が読み戻せなくなる。(2) main が migration.rs へ移した migrate 等の同じ関数を変更し、新しい文字上の衝突が3件できていた。着手前確認で本体の移行設計を把握しながら競合として報告しなかった点も指摘された。対応は CONV-8R として、版を全形式共通の単一の版（1.1）に統一し、移行規則を本体に合わせる。
+
+## 2026-12-07 CONV-8R　3形式の書出版を統一し、将来の minor からの逆向き移行を拒否
+
+### 独立チェックの再現と着手時の照合
+
+着手時の `converter/conv-1` は `cf81d91`。指定 worktree 内の `target/conv8r/git` にリモートを取得した。チェッカー指定の本体 `bd39e5f` と、着手時のリモート本体 `fb61c95` の間で、コア・形式仕様・フィクスチャに変更はなかった。
+
+- **欠陥1**　CONV-8 はシート本体だけを `1.1` で直列化した。本体の ZIP ライターはシートを保存して読み直し、その `Version` を manifest に書く。この共通の直列化が `1.0` を返すため、同じ ZIP に異なる版が入った。修正前のチェッカーバイナリで請求書を保存して読むと、`sheet.jsheet` に対して `format or version differs from manifest` が再現した。
+- **欠陥2と報告漏れの経緯**　CONV-8 の着手記録には、本体が旧 major の移行処理を追加し、パッケージの付随ファイルを保持するようになったことが明記されている。当時は比較対象を主に `LayoutSheet`・`Cell`・評価規則・スキーマに置き、同じフィールド追加がないことから「実質的な競合はない」と報告した。その後、移行関数、編集後のモデル照合と元 JSON の項目照合、版を検査するテストまで変更した時点で、同じ関数を本体の変更と照合し直して報告すべきだった。ブランチ単体の試験では、本体の ZIP ライターを通る経路も検査できていなかった。
+- 当時の直前版 `c10acb9` と `bd39e5f` の `merge-tree --write-tree` で衝突したのは `Cargo.toml` と `WORKLOG.md`。CONV-8 の `221717a` では、これに `lib.rs`、`edit/structured.rs`、`tests/codec.rs` が加わった。
+
+### 修正と本体側の同じ関数との照合
+
+- 共通の `CURRENT_VERSION` を `1.1` にした。シート専用のシリアライザーを取り除き、文書・シート・スライドと manifest が共通の `Version` を直列化する。既存の公開メソッド `Format::current_version` もこの定数を返す。3形式の入力原本は `1.0` のまま保管し、正規保存後の期待バイトとハッシュを更新した。[形式仕様 §1.3](docs/FORMAT_SPEC.md#13-バージョニング)
+- `migrate` は本体と同じ `migration.rs` に置き、元の版と文書の一致を検査して、登録済みの major 移行を順に適用する。その後、互換な旧 minor から現行 minor に進める。現行より大きな minor は `/format_version` のエラーにする。版の読み手が許容する任意桁の minor を比較できる。[移行処理](crates/office-core/src/migration.rs)
+- `structured.rs` のモデル照合では、本体の `checked_json_save` と同じように共通版に合わせて保存結果を検査する。元 JSON の項目検査では、通常の照合でキー欠落が見つかった場合に、シートの旧キー移行と編集した数式のキャッシュ失効だけを反映して再検査する。本体の ZIP 本体取り出し・付随ファイル再梱包の経路にもこの検査が入る。両方の動作は両立し、`structured.rs` と `lib.rs` は自動合成できた。
+- `codec.rs` の本体側の意図は、通常保存で現行版を書き、将来の minor に対する明示的な移行を拒否すること。CONV-8 の試験は `1.42` の逆向き移行まで成功としていた。3形式の旧版・現行版・将来版について期待を共通化し、不正な版の位置検査を別に残した。本体側の ZIP 書込み・再読込の試験も合成時に残る。合成時のコードの文字衝突は、独立に追加した `migration.rs` と、旧版を固定値にした `codec.rs` の移行テスト。両方ともこのバッチの前方向の規則を採用する。既存の `Cargo.toml` と `WORKLOG.md` の衝突は別途残っている。
+
+### 合成版の再現試験
+
+`git merge-tree --write-tree` で修正候補と `bd39e5f` のツリーを作り、チェッカーと同じ `office-core` 単独の workspace で試験した。元の手順の照合では、指定の3ファイルを本体側から取り、追加同士になる `migration.rs` も本体側を使った。保存されていた `zz_merge_probe.rs` を変更せず実行すると、入力 `1.0` の `invoice.jsheet` の本文は `1.1`、ZIP の再読込結果も `1.1` で、1件成功した。修正前後のログは `target/conv8r/probe-before.log` と `target/conv8r/fixed-checker.log` にある。
+
+両側の変更を保存する合成では、前節の2ファイルの競合部分に CONV-8R を採用した。自作の試験は、3形式の旧原本に付随ファイルを追加し、ZIP 内の manifest と本文の版、単一テキストとの本文バイト一致、付随ファイル、ZIP 全体の再保存バイト一致を確認する。旧キー入りの ZIP のセルを実際に編集し、他セルのキャッシュを保持し、式を変更したセルのキャッシュだけが失効することも確認した。[合成用回帰試験](tests/merge/conv8r_package.rs)
+
+この合成先のコアを全件実行すると、本体にだけある `tests/package.rs` の4件が旧版の期待値で失敗した。画像入り ZIP の固定バイト、単一テキストとの比較、拡張付き manifest と本文の SHA-256、移行後の版が対象だった。元の `1.0` 原本を使い続け、保存後の期待値だけを共通版に合わせる試験差分を同梱した。画像入り ZIP については Python の `zipfile` で旧原本を全バイト再現し、本文・manifest の版と本文ハッシュだけを更新して、新しい ZIP の SHA-256 `b49fbf7a3e22969afb790c44ee84036bebd2968679920405fa0963c4f0856428` を独立に得た。[本体専用テストの期待値差分](tests/merge/conv8r-main-package-tests.patch)
+
+再実行時は合成ツリーのルートで `git apply tests/merge/conv8r-main-package-tests.patch` を実行し、自作試験とチェッカーの `zz_merge_probe.rs` を `crates/office-core/tests/` 直下に置く。この条件で `cargo test --locked --offline -p office-core --no-fail-fast` は93件すべて成功した。本体のパッケージ試験9件、codec 48件、構造化編集7件、自作2件、チェッカー1件を含む。着手時の `origin/main` との合成にも同じ解決を適用し、コア・全試験・フィクスチャ・スキーマの各ファイルが、指定コミットとの合成結果とバイト一致した。ログは `target/conv8r/merged-all.log`、`fixed-integration.log`、`merge-test.log`。
+
+### CONV-8 受入基準の再測定
+
+| 項目 | CONV-8R での実測 |
+| --- | --- |
+| コーパスと構造 | 台帳の SHA-256 と一致する33入力。成功32冊、旧 XLS の変換不可1冊。40シート、76,451物理セル、2,557結合、幅指定296,136列、高さ指定2,397行、316数式。 |
+| 検算とキャッシュ | 評価108件のうち一致38、不一致59、未照合11。未評価208件、うち要確認6件。保存キャッシュ294件（評価済み97・未評価197）、欠落22件。 |
+| 意味づけと分類 | 162フィールド。検索120項目の対応34、候補なし2、対象外84。そのまま使える1、手直しすれば使える31、変換不可1。 |
+| 手直し候補 | 922件。そのうち上り斜線18件、その他904件。原票86,845辺を照合し、正式な極細8,100辺、点線235辺、破線233辺を確認した。 |
+| 新出力と決定性 | 新32冊の `x-xlsx:dimensions` と `x-xlsx:formula` は0件。32冊とも出力原本・1回目・2回目の正規保存が全バイト一致。独立した2回の出力98ファイルが全バイト一致し、CONV-8 の保存版98ファイルとも全バイト一致。全体 JSON の SHA-256 は `5529719ac432a808f1c8b82a22c486dbfafaafa946d0fd4b6d293a6db8342006`。 |
+| 旧保存版の移行 | CONV-2から順に15・15・36・128・64・32冊の計290冊を照合した。同一入力バイトをまとめると61種類。コアで保存→読込→再保存したバイト列が一致し、各原本から独立に求めた JSON 全体（数値の十進表記・寸法・セル・式・キャッシュ・拡張を含む）と一致。290冊それぞれで前回の保存済み移行結果とも全バイト一致した。 |
+| 共通版と移行方向 | 3形式で `0.7`・`1.0`・`1.1` の移行と再保存を確認した。`1.42` と `1.18446744073709551616` は読めるが、明示的な移行はすべて `/format_version` のエラーになった。通常保存は仕様どおり共通版を書き出した。 |
+
+全入力の2回変換には `crates/office-convert/tests/report.py` の `corpus` シナリオを使い、CONV-7 の保存版から全項目を照合した。計測結果は `target/conv8r/corpus.log`、`comparison.json`、`migration.log`、`new-roundtrip.log` に保管した。週報と提案書の旧原本の再保存では版の表示だけが変わる。CLI、Web、MCP、ワークフローの正規ハッシュ期待値もこれに合わせた。MCP メタデータの固定ハッシュは、実際の応答の `content_hash` だけを旧週報の値に戻すと変更前の期待値に一致することを確認した。
+
+### 品質確認と作業範囲
+
+`cargo build --locked --offline --workspace` の最終ビルドは成功した。`cargo fmt --all --check` と合成用試験の `rustfmt --check` は差分0（出力0バイト）。`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0。CI の serde_json 機能確認と Web の TCP スモークも成功し、3形式すべてで編集・再読込後の再保存がバイト一致した。ログは `target/conv8r/build-final.log`、`fmt.log`、`clippy.log`、`web-smoke.log`。
+
+ブランチの Rust workspace 全252件は、並列実行で250件成功、MCP の期限テスト2件が失敗した（無視0件）。`composite_expires_parent_and_envelope_together` は署名確認前に30秒の期限を超過し、`finalize_rechecks_external_changes_and_deadline_at_publication` は変換器の起動待ち5.737秒を超過した。他の試験の終了後、同じデバッグビルドで `--exact --test-threads=1` を付けて1件ずつ実行し、それぞれ54.95秒・58.12秒で成功した。試験の期限設定は全実行で同じ。ワークフローサービスの Python 試験も39件すべて成功した。ログは `target/conv8r/workspace.log`、`mcp-composite-isolated.log`、`mcp-finalize-isolated.log`、`workflow.log`。
+
+実装、入力の照合、合成ツリー、試験出力はすべて指定 worktree 内に置いた。共有の Git 管理領域が読み取り専用のため、この worktree を作業ツリーとする `target/conv8r/git` の `converter/conv-1` でコミット・push する。直前の fetch でもリモートの作業ブランチは `cf81d91`、本体は `fb61c95`。本体の比較には取得した Git オブジェクトを使った。

@@ -11,14 +11,14 @@ ROOT = Path(__file__).resolve().parents[3]
 # Canonical digests before and after the single edit, followed by inspect's counts.
 SAMPLES = {
     "weekly-report.jmd": ("開発チーム週次報告",
-        "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
-        "7578a66ba578eab28a990a3152f60f26759b9ab672c7a2e52847e402d80ad081", ["blocks: 26"]),
+        "6bfbb9994cbc5d892dfc24de8417e1c72d4114cd5484c70e54cc3e564cdd72b2",
+        "3b1a2bd8e367733d537f033dac484260987ca481c83089a000b7cae41f0f0482", ["blocks: 26"]),
     "invoice.jsheet": ("十一月分 点検業務請求書",
         "b6efe307ce39aa7b3b6107c8a8673a42514d2b6021e5927c38674b9b9356770e",
         "e498fac80dfdbb74ca0afff85419c8094867cb470f65fd7a8bb9afe47d53fba5", ["sheets: 2"]),
     "proposal.jslide": ("点検アプリ導入提案",
-        "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
-        "07d3cbc9a13cbb7aa7bfc93de790ec3422e0861d3a27cc61a0f08067defeb096", ["slides: 2", "blocks: 2"]),
+        "8ca9167a11a487703f5be982a23b52bc2fbb808c9cffd6f894d089fa48899bbc",
+        "cdaa8f3737be576ab921ca5dec76bfff841abd43998eb10d1146217b0a357e78", ["slides: 2", "blocks: 2"]),
 }
 
 

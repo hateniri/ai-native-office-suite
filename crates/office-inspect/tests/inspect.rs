@@ -6,7 +6,7 @@ fn reads_each_fixture_with_its_canonical_digest() {
         (
             "weekly-report.jmd",
             "blocks: 26",
-            "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
+            "6bfbb9994cbc5d892dfc24de8417e1c72d4114cd5484c70e54cc3e564cdd72b2",
         ),
         (
             "invoice.jsheet",
@@ -16,7 +16,7 @@ fn reads_each_fixture_with_its_canonical_digest() {
         (
             "proposal.jslide",
             "slides: 2",
-            "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
+            "8ca9167a11a487703f5be982a23b52bc2fbb808c9cffd6f894d089fa48899bbc",
         ),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/schemas/office-file.json",
-  "title": "JMD 1.0 front matter, JSheet 1.1 and JSlide 1.0",
+  "title": "JMD 1.1 front matter, JSheet 1.1 and JSlide 1.1",
   "type": "object",
   "required": [
     "format",

@@ -167,7 +167,7 @@ def empty(binary, root):
             assert cap.pop("workflow_graphs") == ["approval", "finalize", "signing", "approval_to_signing"]
             assert canonical_hash(cap) == "ce0f1a28db64142ee51e6cec00992a23ea96c2b761059e2540cb7ff23435ee02"
             meta = c.call("file_read_meta", {"path": DOC})
-            assert canonical_hash(meta) == "be450f445532e2dfc3a09d86b290cf810b7a6705df710d1c812e212a408e7c9b"
+            assert canonical_hash(meta) == "f9af9e9e4a5893f52c760c2a07e345ef029d8dc023758daa6d4f36a6591baf62"
             c.call(NAME, {"path": DOC}, "unsupported")
 
 

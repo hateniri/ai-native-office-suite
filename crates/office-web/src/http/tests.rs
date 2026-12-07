@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf};
 const REPORT: &[u8] = include_bytes!("../../../../tests/fixtures/weekly-report.jmd");
 const INVOICE: &[u8] = include_bytes!("../../../../tests/fixtures/invoice.jsheet");
 const PROPOSAL: &[u8] = include_bytes!("../../../../tests/fixtures/proposal.jslide");
-const GOLDEN: &str = "sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110";
+const GOLDEN: &str = "sha256:6bfbb9994cbc5d892dfc24de8417e1c72d4114cd5484c70e54cc3e564cdd72b2";
 
 struct Sample {
     directory: PathBuf,
@@ -234,7 +234,7 @@ fn unchanged_sheet_and_slide_keep_every_byte_including_noncanonical_json() {
             "proposal.jslide",
             PROPOSAL,
             "jslide",
-            "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
+            "8ca9167a11a487703f5be982a23b52bc2fbb808c9cffd6f894d089fa48899bbc",
         ),
     ] {
         let source = format!(
@@ -301,6 +301,7 @@ fn editing_one_proposal_block_changes_its_hash_and_preserves_the_whole_deck() {
     assert_eq!(reply.status, 200);
     let after = sample.model();
     assert_ne!(after["content_hash"], view["content_hash"]);
+    source["format_version"] = json!(office_core::CURRENT_VERSION);
     source["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] = op["text"].clone();
     assert_eq!(
         serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),

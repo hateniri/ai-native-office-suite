@@ -1,0 +1,82 @@
+--- a/crates/office-core/tests/package.rs
++++ b/crates/office-core/tests/package.rs
+@@ -1,4 +1,6 @@
+-use office_core::{Document, SaveMode, content_hash, load, migrate, save, validate};
++use office_core::{
++    CURRENT_VERSION, Document, SaveMode, content_hash, load, migrate, save, validate,
++};
+ use serde_json::{Value, json};
+ use sha2::{Digest, Sha256};
+ use std::{
+@@ -55,7 +57,11 @@
+     assert!(validate(&fresh).is_empty());
+     let first = packed(&fresh);
+     assert_eq!(first, packed(&fresh));
+-    assert_eq!(first, IMAGE_PACKAGE);
++    // Independent 1.1 ZIP golden, including manifest and member metadata.
++    assert_eq!(
++        format!("{:x}", Sha256::digest(&first)),
++        "b49fbf7a3e22969afb790c44ee84036bebd2968679920405fa0963c4f0856428"
++    );
+     let doc = load(IMAGE_PACKAGE).unwrap();
+     let sidecars = &doc.package().unwrap().files;
+     assert_eq!(sidecars, &fresh.package().unwrap().files);
+@@ -66,7 +72,7 @@
+     );
+     assert_eq!(sidecars[ORPHAN].as_ref(), b"\x00\xff\x01\x80");
+     assert_eq!(sidecars[META].as_ref(), b"v1\x00\r\n");
+-    assert_eq!(packed(&doc), IMAGE_PACKAGE);
++    assert_eq!(packed(&doc), first);
+
+     let mut zip = ZipArchive::new(Cursor::new(first)).unwrap();
+     for (i, path) in ["manifest.json", "document.jmd", PNG, ORPHAN, META]
+@@ -101,13 +107,14 @@
+         (DECK, "slides.jslide"),
+     ] {
+         let original = load(single).unwrap();
++        let canonical = save(&original, SaveMode::SingleText).unwrap();
+         let bytes = packed(&original);
+         let files = members(&bytes);
+         assert_eq!(files.len(), 2);
+-        assert_eq!(files[main], single);
++        assert_eq!(files[main], canonical);
+         let reopened = load(&bytes).unwrap();
+         assert!(reopened.package().unwrap().files.is_empty());
+-        assert_eq!(save(&reopened, SaveMode::SingleText).unwrap(), single);
++        assert_eq!(save(&reopened, SaveMode::SingleText).unwrap(), canonical);
+         assert_eq!(packed(&load(&files[main]).unwrap()), bytes);
+         assert_eq!(
+             content_hash(&original).unwrap(),
+@@ -262,7 +269,11 @@
+         "manifest.json".into(),
+         serde_json::to_vec(&manifest).unwrap(),
+     );
+-    let repacked = packed(&load(&archive(files)).unwrap());
++    let doc = load(&archive(files)).unwrap();
++    let repacked = packed(&doc);
++    let canonical = save(&doc, SaveMode::SingleText).unwrap();
++    manifest["format_version"] = json!(CURRENT_VERSION);
++    manifest["files"][0]["sha256"] = json!(format!("{:x}", Sha256::digest(&canonical)));
+     let saved: Value = serde_json::from_slice(&members(&repacked)["manifest.json"]).unwrap();
+     assert_eq!(saved, manifest);
+     assert_eq!(packed(&load(&repacked).unwrap()), repacked);
+@@ -283,7 +294,7 @@
+     let migrated = migrate(old.clone(), "0.17").unwrap();
+     assert_eq!(old.id(), migrated.id());
+     assert_eq!(old.package(), migrated.package());
+-    assert_eq!(migrated.version().as_str(), "1.0");
++    assert_eq!(migrated.version().as_str(), CURRENT_VERSION);
+     let Document::Slides(old) = old else { panic!() };
+     let Document::Slides(new) = &migrated else {
+         panic!()
+@@ -301,5 +312,8 @@
+         assert_eq!(error.location, "/format_version");
+         assert!(error.message.contains(why), "{error}");
+     }
+-    assert_eq!(migrate(migrated.clone(), "1.0").unwrap(), migrated);
+-}
++    assert_eq!(
++        migrate(migrated.clone(), CURRENT_VERSION).unwrap(),
++        migrated
++    );
++}

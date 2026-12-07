@@ -1,5 +1,8 @@
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
-use crate::{Document, Id, SaveError, SaveMode, Sheet, SheetFile, SlidesFile, load_text, save};
+use crate::{
+    CURRENT_VERSION, Document, Id, SaveError, SaveMode, Sheet, SheetFile, SlidesFile, load_text,
+    save,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -211,16 +214,7 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
 pub(crate) fn checked_json_model(mut expected: Document) -> Result<Vec<u8>, SaveError> {
     let bytes = save(&expected, SaveMode::SingleText)?;
     let actual = load_text(&bytes).map_err(|e| SaveError(e.to_string()))?;
-    let current = expected
-        .format()
-        .current_version()
-        .parse()
-        .expect("current version");
-    match &mut expected {
-        Document::Sheet(s) => s.format_version = current,
-        Document::Slides(s) => s.format_version = current,
-        Document::Doc(_) => unreachable!(),
-    }
+    *expected.version_mut() = CURRENT_VERSION.parse().expect("current version");
     expected.warnings_mut().clear();
     if expected != actual {
         return Err(SaveError("保存すると指定した編集以外の値が変わります。数式列の保存値と空セルを確認してください。".into()));
@@ -236,10 +230,19 @@ pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec
         |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
     let mut original = read_json(source)?;
     crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
-    let saved = read_json(&bytes)?;
-    if original["format"] == "jsheet"
-        && let Some(sheets) = original["sheets"].as_array_mut()
-    {
+    check_members(&original, &read_json(&bytes)?, "")?;
+    Ok(bytes)
+}
+
+fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveError> {
+    let result = check_value_members(before, after, path);
+    if result.is_ok() || before["format"] != "jsheet" {
+        return result;
+    }
+    // Renamed layout fields and invalidated formula caches can legitimately
+    // remove keys. Only retry against that projection when a key was lost.
+    let mut normalized = before.clone();
+    if let Some(sheets) = normalized["sheets"].as_array_mut() {
         for (i, sheet) in sheets
             .iter_mut()
             .enumerate()
@@ -251,7 +254,7 @@ pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec
             if let Some(cells) = sheet["cells"].as_array_mut() {
                 for (j, cell) in cells.iter_mut().enumerate() {
                     if let Some(cell) = cell.as_object_mut()
-                        && cell.get("value") != saved["sheets"][i]["cells"][j].get("value")
+                        && cell.get("value") != after["sheets"][i]["cells"][j].get("value")
                     {
                         cell.remove("cached_value");
                     }
@@ -259,11 +262,10 @@ pub(crate) fn checked_json_save(source: &[u8], expected: Document) -> Result<Vec
             }
         }
     }
-    check_members(&original, &saved, "")?;
-    Ok(bytes)
+    check_value_members(&normalized, after, path)
 }
 
-fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveError> {
+fn check_value_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveError> {
     match before {
         Value::Object(object) => {
             for (key, v) in object {
@@ -271,7 +273,7 @@ fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveEr
                 let next = after
                     .get(key)
                     .ok_or_else(|| SaveError(format!("保存すると項目 {path} が失われます。")))?;
-                check_members(v, next, &path)?;
+                check_value_members(v, next, &path)?;
             }
         }
         Value::Array(items) => {
@@ -280,7 +282,7 @@ fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveEr
                 let next = after
                     .get(i)
                     .ok_or_else(|| SaveError(format!("保存すると項目 {path} が失われます。")))?;
-                check_members(v, next, &path)?;
+                check_value_members(v, next, &path)?;
             }
         }
         _ => {}

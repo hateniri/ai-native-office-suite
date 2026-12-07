@@ -17,7 +17,7 @@ use std::{
 use ulid::{Generator, Ulid};
 
 pub type Extra = Map<String, Value>;
-pub const CURRENT_VERSION: &str = "1.0";
+pub const CURRENT_VERSION: &str = "1.1";
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Id(pub Ulid);
@@ -71,6 +71,15 @@ impl Version {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn major(&self) -> u64 {
+        self.0
+            .split_once('.')
+            .unwrap()
+            .0
+            .parse()
+            .expect("validated major")
+    }
 }
 
 impl FromStr for Version {
@@ -121,11 +130,9 @@ pub enum Format {
 }
 
 impl Format {
+    /// All formats share one wire version.
     pub fn current_version(self) -> &'static str {
-        match self {
-            Self::Jsheet => "1.1",
-            Self::Jmd | Self::Jslide => CURRENT_VERSION,
-        }
+        CURRENT_VERSION
     }
 
     pub fn from_extension(extension: &str) -> Option<Self> {
@@ -253,6 +260,13 @@ impl Document {
             Self::Doc(d) => &d.header.format_version,
             Self::Sheet(s) => &s.format_version,
             Self::Slides(s) => &s.format_version,
+        }
+    }
+    pub(crate) fn version_mut(&mut self) -> &mut Version {
+        match self {
+            Self::Doc(d) => &mut d.header.format_version,
+            Self::Sheet(s) => &mut s.format_version,
+            Self::Slides(s) => &mut s.format_version,
         }
     }
     pub(crate) fn warnings_mut(&mut self) -> &mut Vec<crate::Issue> {
