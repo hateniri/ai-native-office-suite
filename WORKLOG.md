@@ -5108,3 +5108,252 @@ rmdir "$TMPDIR"
 指示書 `baf8ecf9cef66c19bf5c6964497e8ead43c0531c` を親とする実装コミット `c8f73aa8124ec4aa282a80f1532de6c6e75df4f1` を main に push した。push 前の 2026-12-07T09:02:06Z にコミット差分を再確認し、試験ファイルの差分はコメント6行追加・2行削除、ほかは WORKLOG 末尾への追記だけだった（`target/batch67/diff-committed.json`）。
 
 2026-12-07T09:02:45Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が実装の完全ハッシュで一致した。追跡差分は0件、未追跡は既存の `CONSULT_*.md` 3件。照合原本は `target/batch67/implementation-push.json`。この追記を含む反映記録コミットの完全ハッシュ・三者一致・作業ツリー状態・照合時刻 UTC は `target/batch67/push-verification.json` に記録する。
+
+## 第68バッチ　PDF 用字体の配布と履歴の実測（2026-12-07）
+
+第67バッチ独立判定 OK（対象 `9f04059c66ab507a9d1fa55a036a767efbc28a8f`）を起点に、第63バッチ留意2を調査した。開始時、公開 main は判定記録 `eb8de82f91b271e65156435c8e3e2fb2cbade739`、既設の読み取り専用 .git は HEAD `e1b8e19e85e0a663d01b84235ab09c0cbde36403`、その origin/main は上記の判定対象だった。`git clone --no-checkout --branch main --single-branch` で `target/batch68/main` を作り、その .git の `core.worktree` をリポジトリ直下に設定した。`git read-tree HEAD` の後、共有ツリーで欠けていた `docs/REVIEW_BATCH67.md` だけを起点から復元した。
+
+2026-12-07T11:13:04Z に、`git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が起点の完全ハッシュで一致した。正式原本を `docs/BATCH68_INSTRUCTIONS.md` に複写して `cmp` で照合し、この1ファイルだけをコミットして push した。11:13:17Z に `032bb1919a216e7872c7ce3547ea9d77060006c7` で再び三者一致を確認してから測定を開始した。いずれも追跡差分0件。未追跡は従来の相談メモ3件と、開始時から存在した `docs/REVIEW_BATCH66_CLAUDE.md` の計4件だった。両時点の porcelain と完全ハッシュは `target/batch68/{start-verification,instructions-push}.json` にある。
+
+### 第68バッチの再測定手順
+
+固定した上記の指示書コミットを取り出し、リポジトリ直下で以下を実行する。ローカル測定値、比較表、推奨案と一次情報は[字体配布リサーチ](docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md)にまとめた。この機では製品と共同編集に `target/checker62/cargo`、デスクトップに `target/batch62/env.sh` の Cargo・GTK/WebKitGTK 設定を使用した。既存のビルドキャッシュを**同じ絶対パス**で再利用し、製品の stdio・inspect・export・invoice の試験実行体が参照する出荷バイナリのパスも照合した。GUI のサイズ測定用 release は別に新規ビルドした。以下では新規の出力先で再現できる。
+
+新しい環境では、製品・デスクトップ・共同編集の各 manifest に対して先に `cargo fetch --locked --manifest-path <Cargo.toml>` を実行し、サービス用 venv には `python -m pip install -r services/workflow-langgraph/requirements.txt` で依存を用意する。Linux の GTK/WebKitGTK の開発パッケージと Poppler がシステムにある場合、下記の実測機用環境変数と `source` はその環境の標準パスに読み替える。[デスクトップのビルド前提](README.md)・[サービス依存](services/workflow-langgraph/requirements.txt)
+
+~~~bash
+set -eu
+root=$PWD
+out=$(mktemp -d "$root/target/b68-replay.XXXXXXXX")
+export CARGO_HOME="$root/target/checker62/cargo" CARGO_NET_OFFLINE=true
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+export PATH="$root/target/batch63/tools/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$root/target/batch63/tools/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+unset OFFICE_MCP_TOKEN OFFICE_PDF_BACKEND OFFICE_PDFA_SRGB_ICC
+export CARGO_TARGET_DIR="$out/product"
+cargo build --release --locked --offline --workspace --bins
+mkdir -p "$out/shipping-bin"
+cp "$out/product/release"/office-{mcp,pdf,inspect,web} "$out/shipping-bin/"
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+TMPDIR=$(mktemp -d /tmp/office-b68-product.XXXXXXXX)
+export TMPDIR
+cargo test --release --locked --offline --workspace --no-run
+RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+cargo test --release --locked --offline --workspace -- --list
+python3 -B crates/office-web/tests/smoke.py
+export OFFICE_MCP_BIN="$out/shipping-bin/office-mcp" OFFICE_INSPECT_BIN="$out/shipping-bin/office-inspect"
+service_tmp=$(mktemp -d /tmp/office-b68-service.XXXXXXXX)
+(cd services/workflow-langgraph && TMPDIR="$service_tmp" "$root/target/batch18/venv/bin/python" -B -m unittest discover -v -s tests)
+(
+  source target/batch62/env.sh
+  export CARGO_TARGET_DIR="$out/desktop"
+  app=crates/office-desktop/Cargo.toml
+  cargo build --release --locked --offline --manifest-path "$app" --bin office-desktop
+  cargo fmt --manifest-path "$app" --all --check
+  for flags in '' --no-default-features; do
+    cargo test --locked --offline --manifest-path "$app" $flags
+    cargo clippy --locked --offline --manifest-path "$app" $flags --all-targets -- -D warnings
+  done
+)
+exp=experiments/collab-proto/Cargo.toml
+export CARGO_TARGET_DIR="$out/collab"
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+rmdir "$service_tmp" "$TMPDIR"
+unset TMPDIR
+~~~
+
+この機の実測で上の `$out/product` に相当するのは `target/batch67/cache/build`、デスクトップ回帰は `target/batch67/cache/desktop-target`、GUI の release は `target/batch68/desktop-release`、共同編集は `target/batch67/collab-target`。製品回帰後に通常の `cargo build --release --workspace --bins` を再実行すると、`cargo test --release` 後の同名ファイルと3本のハッシュが異なった。このため出荷用4本を `target/batch68/shipping-bin` に固定し、実行体サイズ、共有モデル、PDF、deb とサービス回帰をこの組で照合した。上の手順では通常ビルド直後にコピーして同じ区別を再現する。通常の開発機では取得済みの Cargo 依存、Poppler、GTK/WebKitGTK 4.1、サービス依存入り Python に読み替えられる。
+
+**ELF と共有時の容量。** 以下は上の再現用出力を使う。完全一致の OTF 区間を除く共有モデルもこの場で gzip に通し、長さだけを採る。改変した実行ファイルは作らない。
+
+~~~bash
+python3 - "$out/shipping-bin" "$out/desktop/release" <<'PY'
+from pathlib import Path
+import sys, zlib
+product, desktop = map(Path, sys.argv[1:])
+fonts = [f.read_bytes() for f in sorted(Path('crates/office-pdf/assets').glob('*.otf'))]
+for name in ('office-mcp', 'office-pdf', 'office-web', 'office-inspect', 'office-desktop'):
+    data = ((desktop if name == 'office-desktop' else product) / name).read_bytes()
+    counts = [data.count(f) for f in fonts]
+    print(name, len(data), counts, sum(n * len(f) for n, f in zip(counts, fonts)))
+for shared in (False, True):
+    stream = bytearray()
+    for name in ('office-mcp', 'office-pdf'):
+        data = (product / name).read_bytes()
+        if shared:
+            for f in fonts:
+                assert data.count(f) == 1
+                data = data.replace(f, b'', 1)
+        stream.extend(data)
+    if shared:
+        stream.extend(b''.join(fonts))
+    print(shared, len(stream), len(zlib.compress(stream, level=6, wbits=31)))
+PY
+~~~
+
+**履歴と clone。** Git 2.53.0 で同一ハッシュを指定し、各条件で空の別ディレクトリを使った。計時は clone 開始から終了まで。`du` の割当量、下記の通常ファイル長の和、受信した .pack の長さを区別した。履歴の blob は OID ごとに1回だけ数えた。
+
+~~~bash
+h=032bb1919a216e7872c7ce3547ea9d77060006c7
+url=https://github.com/hateniri/ai-native-office-suite.git
+for variant in full shallow blobless checked; do
+  case "$variant" in
+    full)    set -- --no-checkout ;;
+    shallow) set -- --no-checkout --depth=1 ;;
+    blobless) set -- --no-checkout --filter=blob:none ;;
+    checked) set -- --filter=blob:none ;;
+  esac
+  dest="$out/git-$variant"
+  time git clone --no-tags --revision="$h" "$@" "$url" "$dest"
+  stat -c %s "$dest"/.git/objects/pack/*.pack
+  du -s -B1 "$dest/.git"
+  find "$dest/.git" -type f -printf '%s\n' | awk '{s+=$1} END{print s}'
+done
+repo="$out/git-full"
+git -C "$repo" log --format='%h %s' --name-only -- '*.otf'
+git -C "$repo" rev-list --objects HEAD | rg -i '\.(otf|ttf|ttc|woff2?)$' > "$out/font-oids"
+git verify-pack -v "$repo"/.git/objects/pack/*.idx > "$out/pack-rows"
+while read -r oid path; do
+  git -C "$repo" cat-file -s "$oid"
+  awk -v id="$oid" '$1==id {print $1,$4}' "$out/pack-rows"
+done < "$out/font-oids"
+git -C "$repo" ls-tree -rl HEAD | awk '$2=="blob" {s+=$4} END{print s}'
+git init -q "$out/lfs-lab"
+for f in "$root"/crates/office-pdf/assets/*.otf; do
+  ptr="$out/$(basename "$f").pointer"
+  (cd "$out/lfs-lab" && git lfs clean -- "$(basename "$f")" < "$f") > "$ptr"
+  (cd "$out/lfs-lab" && git lfs smudge -- "$(basename "$f")" < "$ptr") | cmp - "$f"
+done
+wc -c "$out"/*.pointer
+~~~
+
+**サブセットと保存版 PDF。** fontTools 4.60.1 を測定用 Python に用意する。下記は Unicode の既定 cmap（単一符号位置）を比較し、OpenType のレイアウト機能・name レコードを保って各 OTF をメモリ上だけでサブセット化する。cmap の format 14 にある異体字の組は別に数える。
+
+~~~python
+from io import BytesIO
+from pathlib import Path
+from fontTools import subset
+from fontTools.ttLib import TTFont
+
+jis = set()
+for row in range(0x21, 0x7f):
+    for cell in range(0x21, 0x7f):
+        encoded = b'\x1b$B' + bytes((row, cell)) + b'\x1b(B'
+        char = encoded.decode('iso2022_jp', errors='ignore')
+        if len(char) == 1:
+            jis.add(ord(char))
+wanted = jis | set(range(0x20, 0x7f)) | set(range(0xff61, 0xffa0))
+def uvs(font):
+    return sum(len(v) for t in font['cmap'].tables if t.format == 14 for v in t.uvsDict.values())
+for path in sorted(Path('crates/office-pdf/assets').glob('*.otf')):
+    with TTFont(path, recalcTimestamp=False) as font:
+        before = set(font.getBestCmap())
+        print(path.name, path.stat().st_size, len(before), uvs(font))
+        opt = subset.Options()
+        opt.layout_features = opt.name_IDs = opt.name_languages = ['*']
+        opt.name_legacy = True
+        cut = subset.Subsetter(options=opt)
+        cut.populate(unicodes=wanted)
+        cut.subset(font)
+        buf = BytesIO()
+        font.save(buf)
+        buf.seek(0)
+        with TTFont(buf) as result:
+            after = set(result.getBestCmap())
+            assert after == before & wanted
+            print(buf.getbuffer().nbytes, len(after), len(before-after), uvs(result))
+~~~
+
+~~~bash
+p="$out/pdf"
+mkdir -p "$p"
+for f in invoice.jsheet weekly-report.jmd proposal.jslide; do
+  "$out/shipping-bin/office-pdf" --archive "tests/fixtures/$f" "$p/$f.pdf"
+  pdffonts "$p/$f.pdf"
+  pdftotext -layout "$p/$f.pdf" "$p/$f.txt"
+done
+"$out/shipping-bin/office-pdf" tests/fixtures/invoice.jsheet "$p/control.pdf"
+JAVA_HOME="$root/target/batch59/jre" target/batch59/verapdf/verapdf \
+  --format xml --flavour 2b "$p"/*.pdf > "$p/vera.xml"
+~~~
+
+pypdf 6.7.0 で各ページの `/Resources/Font` から `/DescendantFonts[0]/FontDescriptor/FontFile3` をたどり、間接オブジェクト番号と世代が同じものを1回とした。ストリームの格納バイト長は `len(ref.get_object()._data)`、展開長は `len(ref.get_object().get_data())`。3つの保存版に含まれる7ストリームの格納長合計は 40,059 B。原本は `target/batch68/pdf/{streams.json,vera.xml}` と3件の `.pdffonts`。
+
+**Tauri 配布サイズ。** CLI 2.13.0 の `bundle` を使い、GUI のコピーから署名なしの amd64 deb を作った。予備実行で Tauri CLI が共有ツリーのデスクトップ manifest に空の `features = []` を2か所自動追記したため、該当する2件だけであることを確認して指示書コミットの原本を復元し、`git diff --exit-code` で照合した。本計測の CLI は指示書コミットの `git archive` を /tmp に展開して実行した。リポジトリの外に展開すると、Cargo が親のワークスペースを拾うことも避けられる。バンドラーには書き込み可能な `XDG_CACHE_HOME` を指定した。初回は Tauri の asset 用 GStreamer プラグイン v0.0.2 を取得してハッシュを検証する。オフラインでの梱包にはそのキャッシュも使う。
+
+~~~bash
+npm install --prefix "$out/tauri-cli" --no-audit --no-fund --ignore-scripts @tauri-apps/cli@2.13.0
+package_source=$(mktemp -d /tmp/office-b68-package.XXXXXXXX)
+git -C "$out/git-full" archive HEAD | tar -xf - -C "$package_source"
+mkdir -p "$out/sidecars"
+for n in office-mcp office-inspect office-pdf; do
+  cp "$out/shipping-bin/$n" "$out/sidecars/$n-x86_64-unknown-linux-gnu"
+done
+python3 - "$out" <<'PY'
+from pathlib import Path
+import json, sys
+from fontTools.ttLib import TTFont
+out = Path(sys.argv[1])
+assets = Path('crates/office-pdf/assets').resolve()
+copyrights = out / 'font-copyright.txt'
+with copyrights.open('w') as f:
+    for p in sorted(assets.glob('*.otf')):
+        with TTFont(p, lazy=True) as font:
+            print(p.name, font['name'].getDebugName(0), sep='\t', file=f)
+notices = {str(Path('LICENSE').resolve()): 'licenses/LICENSE', str(copyrights): 'licenses/font-copyright.txt'}
+for n in ('OFL-1.1.txt','CC0-1.0.txt','krilla-NOTICE.md','krilla-LICENSE-APACHE.txt','krilla-LICENSE-MIT.txt'):
+    notices[str(assets / n)] = 'licenses/' + n
+for v, extra in [('mcp', []), ('mcp-pdf', ['office-pdf'])]:
+    bins = [str(out / 'sidecars' / n) for n in ['office-mcp','office-inspect'] + extra]
+    (out / (v + '.json')).write_text(json.dumps({'bundle': {'externalBin': bins, 'resources': notices}}))
+PY
+(
+  source target/batch62/env.sh
+  export XDG_CACHE_HOME="$out/bundler-cache" CARGO_NET_OFFLINE=true
+  cd "$package_source/crates/office-desktop"
+  for v in gui mcp mcp-pdf; do
+    export CARGO_TARGET_DIR="$out/deb-$v"
+    mkdir -p "$CARGO_TARGET_DIR/release"
+    cp "$out/desktop/release/office-desktop" "$CARGO_TARGET_DIR/release/"
+    set --
+    if [ "$v" != gui ]; then set -- --config "$out/$v.json"; fi
+    "$out/tauri-cli/node_modules/.bin/tauri" bundle --bundles deb --ci --no-sign "$@"
+    for deb in "$CARGO_TARGET_DIR"/release/bundle/deb/*.deb; do
+      stat -c %s "$deb"
+      dpkg-deb -f "$deb" Depends
+      dpkg-deb --fsys-tarfile "$deb" | python3 -c 'import sys,tarfile; print(sum(m.size for m in tarfile.open(fileobj=sys.stdin.buffer,mode="r|") if m.isfile()))'
+    done
+  done
+)
+~~~
+
+### 第68バッチの実測と自己検証
+
+通常 release の実測は office-mcp 110,104,056 B、office-pdf 101,566,928 B、office-inspect 8,468,872 B、office-web 11,522,680 B、office-desktop 22,835,368 B。OTF 5本は 88,159,492 B で、MCP と PDF CLI にそれぞれ1組、ほかの3本に0組だった。2本の描画実行体から1組を共有するモデルでは素のデータで 88,159,492 B、同一条件の gzip で 72,973,116 B 減った。3つの deb の実測値（GUI のみ、MCP＋inspect 追加、さらに PDF CLI 追加）は順に 7,142,950 B、91,073,962 B、169,023,390 B。各 sidecar をパッケージから読んだ SHA-256 も出荷用コピーと一致した。
+
+全履歴 clone の .git の通常ファイルは 72,828,872 B、pack 72,722,962 B のうち字体は 70,188,724 B。LFS pointer 合計 664 B から元の 88,159,492 B を手元のストアで復元できた。JIS X 0208 等での事前サブセットは計 23,058,608 B に縮んだが、各書体の既定 cmap が 7,036 符号位置に減り、「髙」「𠮷」「﨑」と異体字シーケンスを失った。推奨は、両 CLI を同梱するときに原本5本を1組だけ配る方式。D-024 の選定材料として監督側へ渡す。
+
+出荷用 PDF CLI の3つの保存版と通常版の対照は先行計測の4ファイルと全バイト一致し、再実行した veraPDF も保存版3件適合・対照1件不適合だった。`target/batch68/` 配下の `{binaries,shared-size-model,font-history,clone,normal-blobless,lfs,subsets}.json` にサイズ原本、`packages/sizes.json` に deb の内訳、`pdf-shipment/vera.xml` に保存版の再照合を記録した。
+
+| 回帰対象 | 成功 | 失敗 | 無視 | 実行時刻（2026-12-07 UTC） |
+|---|---:|---:|---:|---|
+| 製品 release | 254 | 0 | 0 | 11:16:57–11:34:24 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 11:14:21–11:16:41 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 11:16:41–11:17:18 |
+| サービス（出荷用バイナリ） | 39 | 0 | 0 | 11:36:28–11:55:49 |
+| 共同編集 | 79 | 0 | 0 | 11:14:25–11:19:30 |
+
+製品の完走した試験名、今回の登録一覧、前バッチの登録一覧の多重集合が一致した（254件、追加0・欠落0）。サービスは通常ビルドの出荷用コピーに対して39件を再実行し、実行前後の2バイナリの SHA-256 を照合した。製品・デスクトップ・共同編集の fmt は出力0 B、Clippy は製品・デスクトップ両構成・共同編集の全ターゲットで警告0件。Web の HTTP スモークは3形式とも成功した。回帰の UTC・終了コード・ログは `target/batch68/log/`、集計は `target/batch68/regression-summary.json`。
+
+指示書コミットからのステージ差分は本ログ末尾の追記と調査文書だけで、起点からは次の3ファイルだった。以下は作業クローンの .git を指定して確認した。
+
+~~~text
+M  WORKLOG.md
+A  docs/BATCH68_INSTRUCTIONS.md
+A  docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md
+~~~
+
+`git diff --cached --check` は出力0件。`git diff --cached --exit-code eb8de82f91b271e65156435c8e3e2fb2cbade739 -- . ':(exclude)WORKLOG.md' ':(exclude)docs/BATCH68_INSTRUCTIONS.md' ':(exclude)docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md'` は終了0。本番・試験コード、試験登録、字体、manifest、`docs/DECISIONS.md` の差分はいずれも0件。第68バッチの D-013 独立判定は監督側が手配する。
