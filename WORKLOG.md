@@ -5727,3 +5727,9 @@ cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warni
 fmt は3構成とも終了0・出力0バイト。Clippy は製品、デスクトップ両構成、共同編集の全ターゲットで警告0件。既存 Web HTTP スモークは JMD・JSheet・JSlide の3形式で成功した。サービスは39件を 666.627 秒で実行して `OK`。ビルド直後と、サービス試験に使用した2本の実行ファイルの試験前後の SHA-256 が一致した。製品の stdio・inspect・export・invoice の4試験実行体が使うバイナリのパスも release の出力先と照合した。各コマンドの開始・終了 UTC、出力、終了コードは `target/batch70r/log/`、集計は `target/batch70r/regression-summary.json` にある。
 
 本番コードの差分は `crates/office-core/src/json.rs` の1件。起点からの変更は指示書、コア実装、試験コード3件、試験原稿、WORKLOG の7件である。公開スキーマ2件、仕様本文4件、決定台帳、第70バッチの独立判定記録は起点と一致した。第70バッチの独立判定は NG。第70Rバッチの D-013 再判定は監督側の手配を待つ。
+
+### 第70Rバッチの main 反映
+
+指示書 `b786ef6f3f4ea1a2c94641fb2c9652c9fa22a75e` を親とする実装コミット `2c8539f22f2623349ea64a5914e8e1edfc335a44` を main に push した。2026-12-07T19:24:39Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこの完全ハッシュに一致した。追跡差分は0件、未追跡は起点と同じ4件だった。照合値は `target/batch70r/implementation-push.json` にある。
+
+2026-12-07T19:24:48Z に別の空のリポジトリへ公開 main を取得し、起点から変更した7ファイルが作業ツリーと全バイト一致することを確認した。各ファイルの SHA-256 は `target/batch70r/published-files.json` にある。本節のみを追記した反映記録コミットの完全ハッシュ、三者の照合値、作業ツリー状態と照合時刻 UTC は `target/batch70r/push-verification.json` に記録する。第70Rバッチの D-013 再判定は監督側の手配待ちである。
