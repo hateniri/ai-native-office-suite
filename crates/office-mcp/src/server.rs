@@ -15,6 +15,9 @@ use std::borrow::Cow;
 use std::{path::Path, time::SystemTime};
 use uuid::Uuid;
 
+#[cfg(test)]
+mod tests;
+
 pub struct Server {
     workspace: Workspace,
     actor: Actor,
@@ -105,10 +108,7 @@ impl Server {
         // Establish snapshot one for existing documents before serving calls.
         // Read-only directories remain available for queries.
         if actor.document_access == DocumentAccess::Edit {
-            for file in workspace
-                .files(&workspace.root)
-                .map_err(|p| std::io::Error::other(p.message))?
-            {
+            for file in workspace.startup_files()? {
                 let _ = Snapshot::open(&file, true);
             }
         }

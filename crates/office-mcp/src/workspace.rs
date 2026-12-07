@@ -1,23 +1,26 @@
 use office_core::{Document, Format, load, operations::Problem};
 use std::{
-    fs,
+    fs, io,
     path::{Component, Path, PathBuf},
 };
 
 pub struct Workspace {
     pub root: PathBuf,
-    pdf_assets: office_pdf::PdfAssets,
+    pdf_backend: office_pdf::Backend,
     pdf_profile: Option<PathBuf>,
+    #[cfg(test)]
+    pub after_render: Option<fn(&Path)>,
 }
 impl Workspace {
     pub fn new(path: &Path) -> std::io::Result<Self> {
-        let root = path.canonicalize()?;
-        if !root.is_dir() {
-            return Err(std::io::Error::other(
-                "ワークスペースのディレクトリを指定してください。",
+        let root = path.canonicalize().map_err(|e| path_error(path, e))?;
+        if !root.metadata().map_err(|e| path_error(path, e))?.is_dir() {
+            return Err(path_error(
+                path,
+                io::Error::other("ワークスペースのディレクトリを指定してください。"),
             ));
         }
-        let office_pdf::Backend::Krilla(pdf_assets) = match std::env::var_os("OFFICE_PDF_BACKEND") {
+        let pdf_backend = match std::env::var_os("OFFICE_PDF_BACKEND") {
             None => office_pdf::Backend::default(),
             Some(name) => name
                 .to_str()
@@ -36,8 +39,10 @@ impl Workspace {
         }
         Ok(Self {
             root,
-            pdf_assets,
+            pdf_backend,
             pdf_profile,
+            #[cfg(test)]
+            after_render: None,
         })
     }
 
@@ -46,14 +51,18 @@ impl Workspace {
         doc: &Document,
         source: &office_pdf::ArchiveSource<'_>,
     ) -> Result<(Vec<u8>, usize), Box<dyn std::error::Error>> {
-        let mut assets = self.pdf_assets.clone();
         if let Some(path) = &self.pdf_profile {
-            // Read at the action boundary so a repaired configuration can be retried.
-            assets.srgb_profile = fs::read(path)
-                .map_err(|e| format!("sRGB ICC プロファイル {}: {e}", path.display()))?
-                .into();
+            office_pdf::PdfAssets::validate_srgb_file(path)
+                .map_err(|e| format!("sRGB ICC プロファイル {}: {e}", path.display()))?;
         }
-        office_pdf::Backend::Krilla(assets).render(doc, office_pdf::PdfOutput::Finalized(source))
+        let archive = self
+            .pdf_backend
+            .render(doc, office_pdf::PdfOutput::Finalized(source))?;
+        #[cfg(test)]
+        if let Some(after_render) = self.after_render {
+            after_render(&self.root);
+        }
+        Ok(archive)
     }
     pub fn path(&self, name: &str) -> Result<PathBuf, Problem> {
         let mut result = self.root.clone();
@@ -72,30 +81,35 @@ impl Workspace {
         }
         Ok(result)
     }
+    pub fn startup_files(&self) -> io::Result<Vec<PathBuf>> {
+        self.walk(&self.root, false)
+            .map_err(|(path, error)| path_error(&path, error))
+    }
     pub fn files(&self, dir: &Path) -> Result<Vec<PathBuf>, Problem> {
-        self.walk(dir, false)
+        self.walk(dir, false).map_err(listing_problem)
     }
     pub fn state_files(&self) -> Result<Vec<PathBuf>, Problem> {
-        self.walk(&self.root, true)
+        self.walk(&self.root, true).map_err(listing_problem)
     }
-    fn walk(&self, dir: &Path, state_files: bool) -> Result<Vec<PathBuf>, Problem> {
+    fn walk(&self, dir: &Path, state_files: bool) -> Result<Vec<PathBuf>, (PathBuf, io::Error)> {
         if !dir.starts_with(&self.root) || !dir.is_dir() {
-            return Err(Problem::invalid(
-                "/path",
-                "ワークスペース内のディレクトリを指定してください。",
+            return Err((
+                dir.to_owned(),
+                io::Error::other("ワークスペース内のディレクトリを指定してください。"),
             ));
         }
         let mut todo = vec![dir.to_path_buf()];
         let mut out = vec![];
         while let Some(folder) = todo.pop() {
-            for entry in fs::read_dir(folder).map_err(|e| Problem::invalid("/path", e))? {
-                let e = entry.map_err(|e| Problem::invalid("/path", e))?;
-                let kind = e.file_type().map_err(|e| Problem::invalid("/path", e))?;
-                let path = e.path();
-                if e.file_name().to_string_lossy().starts_with('.') {
+            let folder_error = |e| (folder.clone(), e);
+            for entry in fs::read_dir(&folder).map_err(folder_error)? {
+                let entry = entry.map_err(folder_error)?;
+                let path = entry.path();
+                let kind = entry.file_type().map_err(|e| (path.clone(), e))?;
+                if entry.file_name().to_string_lossy().starts_with('.') {
                     if state_files
                         && kind.is_file()
-                        && e.file_name() == office_core::snapshot::STATE_FILE
+                        && entry.file_name() == office_core::snapshot::STATE_FILE
                     {
                         out.push(path);
                     }
@@ -136,6 +150,12 @@ impl Workspace {
             Ok(p)
         }
     }
+}
+pub(super) fn path_error(path: &Path, error: io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+fn listing_problem((_, error): (PathBuf, io::Error)) -> Problem {
+    Problem::invalid("/path", error)
 }
 fn denied() -> Problem {
     Problem {

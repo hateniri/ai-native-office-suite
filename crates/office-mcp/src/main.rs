@@ -7,6 +7,19 @@ mod signing;
 mod workflow;
 mod workspace;
 
+#[cfg(test)]
+thread_local! {
+    static TEST_TIME: std::cell::Cell<Option<chrono::DateTime<chrono::Utc>>> = const { std::cell::Cell::new(None) };
+}
+
+fn now() -> chrono::DateTime<chrono::Utc> {
+    #[cfg(test)]
+    if let Some(at) = TEST_TIME.get() {
+        return at;
+    }
+    std::time::SystemTime::now().into()
+}
+
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{

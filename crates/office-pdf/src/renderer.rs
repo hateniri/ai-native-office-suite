@@ -36,28 +36,51 @@ impl PdfAssets {
 
     /// Check a configured file against the output intent embedded by krilla.
     pub fn validate_srgb_file(path: &Path) -> io::Result<()> {
-        if !path.metadata()?.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "通常の ICC ファイルを指定してください。",
-            ));
+        require_regular_file(&path.metadata()?)?;
+        let mut options = File::options();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // The path can be replaced with a FIFO between metadata and open.
+            options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
         }
+        let file = options.open(path)?;
+        let metadata = file.metadata()?;
+        require_regular_file(&metadata)?;
+        if metadata.len() > SRGB_V4.len() as u64 {
+            return Err(profile_mismatch());
+        }
+        // Bound the read even if this regular file grows after the size check.
         let mut bytes = Vec::new();
-        File::open(path)?
-            .take(SRGB_V4.len() as u64 + 1)
+        file.take(SRGB_V4.len() as u64 + 1)
             .read_to_end(&mut bytes)?;
         validate_srgb_profile(&bytes)
     }
+}
+
+fn require_regular_file(metadata: &std::fs::Metadata) -> io::Result<()> {
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "通常の ICC ファイルを指定してください。",
+        ));
+    }
+    Ok(())
+}
+
+fn profile_mismatch() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。",
+    )
 }
 
 // krilla 0.8.2 selects the RGB output intent by PDF version. Accept only
 // the exact v4 profile that its PDF 1.7 writer embeds.
 fn validate_srgb_profile(bytes: &[u8]) -> io::Result<()> {
     if bytes != SRGB_V4 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。",
-        ));
+        return Err(profile_mismatch());
     }
     Ok(())
 }

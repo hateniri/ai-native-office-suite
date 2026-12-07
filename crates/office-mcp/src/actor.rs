@@ -36,6 +36,9 @@ impl Actor {
     }
     pub fn connect(root: &Path) -> io::Result<Self> {
         let path = root.join(".office-actors.json");
+        Self::from_account_file(&path).map_err(|e| crate::workspace::path_error(&path, e))
+    }
+    fn from_account_file(path: &Path) -> io::Result<Self> {
         let token = std::env::var_os("OFFICE_MCP_TOKEN");
         let denied = || {
             io::Error::new(

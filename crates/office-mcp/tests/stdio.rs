@@ -29,20 +29,78 @@ fn scenario(case: &str) {
         String::from_utf8_lossy(&result.stderr)
     );
 }
-#[test]
-fn retired_pdf_backend_is_rejected_before_serving_the_workspace() {
-    let root = tempfile::tempdir().unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_office-mcp"))
+
+fn startup_command(workspace: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_office-mcp"));
+    command
         .arg("--workspace")
-        .arg(root.path())
-        .env("OFFICE_PDF_BACKEND", "legacy")
-        .output()
-        .unwrap();
+        .arg(workspace)
+        .env_remove("OFFICE_PDF_BACKEND")
+        .env_remove("OFFICE_PDFA_SRGB_ICC")
+        .env_remove("OFFICE_MCP_TOKEN");
+    command
+}
+
+fn assert_startup_error(command: &mut Command, message: &str) {
+    let result = command.output().unwrap();
     assert_eq!(result.status.code(), Some(1));
     assert!(result.stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&result.stderr),
-        "legacy PDF 経路は廃止されました。krilla を指定してください。\n"
+        format!("{message}\n")
+    );
+}
+
+#[test]
+fn retired_pdf_backend_is_rejected_before_serving_the_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    assert_startup_error(
+        startup_command(root.path()).env("OFFICE_PDF_BACKEND", "legacy"),
+        "legacy PDF 経路は廃止されました。krilla を指定してください。",
+    );
+    assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
+}
+
+#[test]
+fn workspace_startup_errors_identify_the_requested_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("absent workspace");
+    let mut command = startup_command(&path);
+    let cause = path.canonicalize().unwrap_err();
+    assert_startup_error(&mut command, &format!("{}: {cause}", path.display()));
+    assert!(!path.exists());
+
+    std::fs::write(&path, []).unwrap();
+    assert_startup_error(
+        &mut command,
+        &format!(
+            "{}: ワークスペースのディレクトリを指定してください。",
+            path.display()
+        ),
+    );
+}
+
+#[test]
+fn credential_startup_error_identifies_the_account_file() {
+    let root = tempfile::tempdir().unwrap();
+    let accounts = root
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join(".office-actors.json");
+    assert_startup_error(
+        startup_command(root.path()).env("OFFICE_MCP_TOKEN", "invalid"),
+        &format!("{}: 接続資格情報を確認できません。", accounts.display()),
+    );
+}
+
+#[test]
+fn empty_icc_stops_startup() {
+    let root = tempfile::tempdir().unwrap();
+    let cause = std::fs::metadata("").unwrap_err();
+    assert_startup_error(
+        startup_command(root.path()).env("OFFICE_PDFA_SRGB_ICC", ""),
+        &format!("OFFICE_PDFA_SRGB_ICC (): {cause}"),
     );
     assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
 }
@@ -238,8 +296,13 @@ fn finalize_restores_verified_slide_pdf_without_overwriting_other_files() {
 
 #[cfg(unix)]
 #[test]
-fn finalize_rechecks_external_changes_and_deadline_at_publication() {
-    scenario("finalize/during_render");
+fn finalize_rejects_a_writerless_fifo_and_retries_the_same_approval() {
+    scenario("finalize/fifo_at_finalize");
+}
+
+#[test]
+fn finalize_rejects_invalid_profiles_and_retries_the_same_approval() {
+    scenario("finalize/invalid_icc_at_finalize");
 }
 
 #[test]
@@ -273,8 +336,8 @@ fn signing_decline_retains_the_reason_and_prior_signatures() {
 }
 
 #[test]
-fn expired_signatures_are_rejected_without_mutating_verification() {
-    scenario("signing/expiry");
+fn signing_requests_already_expired_when_prepared_cannot_be_sent() {
+    scenario("signing/expired_on_prepare");
 }
 
 #[test]

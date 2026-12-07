@@ -1,8 +1,6 @@
 """Exercise the approval-to-PDF boundary using the shipped stdio server and real storage."""
 
 import concurrent.futures
-from datetime import datetime, timedelta, timezone
-import errno
 import hashlib
 import os
 import json
@@ -448,95 +446,6 @@ def session_with_icc(h, actor):
     return profile
 
 
-def during_render(h):
-    h.session(OWNER)
-    profile = session_with_icc(h, A)
-    # Startup checked the regular file. The next read is after approval and
-    # before the post-render source/deadline check.
-    profile.unlink()
-    os.mkfifo(profile)
-    srgb = BUNDLED_ICC.read_bytes()
-
-    def run(phase, replacement, entry_timeout):
-        meta = h.call(OWNER, "file_read_meta", {"path": PATH})
-        args = request([{"assignees": [A]}], revision=meta["revision"])
-        started = time.monotonic()
-        entry_limit = started + entry_timeout
-        deadline = None
-        if replacement is None:
-            # Even the last permitted converter entry precedes the workflow deadline.
-            deadline = datetime.now(timezone.utc) + timedelta(seconds=entry_timeout + 1)
-            args["params"]["deadline"] = deadline.isoformat()
-
-        def approve():
-            wf = h.call(OWNER, "workflow_start", args)
-            assert wf["status"] == "waiting", wf["status"]
-            error = "revision_conflict" if deadline is None else "validation_failed"
-            return wf, h.vote(A, wf, error=error, idempotency_key=phase)
-
-        entry_error = f"{phase}: timed out waiting for converter entry ({entry_timeout:.3f}s)"
-        with concurrent.futures.ThreadPoolExecutor(1) as pool:
-            result = pool.submit(approve)
-            writer = None
-            try:
-                while writer is None:
-                    try:
-                        writer = os.open(profile, os.O_WRONLY | os.O_NONBLOCK)
-                    except OSError as error:
-                        if error.errno != errno.ENXIO:
-                            raise
-                        if result.done():
-                            raise AssertionError(f"{phase}: vote finished before profile read: {result.result()}")
-                        if time.monotonic() >= entry_limit:
-                            stop_clients(h)
-                            raise AssertionError(entry_error)
-                        time.sleep(0.025)
-                entry_monotonic, entry_utc = time.monotonic(), time.time()
-                setup_seconds = entry_monotonic - started
-                assert setup_seconds <= entry_timeout, entry_error
-                if deadline is None:
-                    h.doc.write_bytes(replacement)
-                else:
-                    entered_at = datetime.fromtimestamp(entry_utc, timezone.utc)
-                    assert entered_at < deadline, (entered_at, deadline)
-                    while (remaining := (deadline - datetime.now(timezone.utc)).total_seconds()) > 0:
-                        time.sleep(remaining)
-                    released_at = datetime.now(timezone.utc)
-                    assert released_at >= deadline
-            finally:
-                if writer is not None:
-                    with os.fdopen(writer, "wb") as stream:
-                        stream.write(srgb)
-            try:
-                wf, reply = result.result(timeout=20)
-            except concurrent.futures.TimeoutError as exc:
-                stop_clients(h)
-                raise AssertionError(f"{phase}: timed out waiting for vote response after converter release (20s)") from exc
-        assert not archive_rows(h) and not list(h.folder.glob("*.pdf"))
-        state = h.status(wf)
-        events = state["history"]
-        assert not any(e["type"] == "pdf_finalize" for e in events)
-        if deadline is None:
-            assert state["status"] == "waiting" and state["pending"]["revision"] > wf["revision"]
-            assert any(e["type"] == "verify_hash_conflict" for e in events)
-            print(f"{phase}: converter entry after {setup_seconds:.3f}s, revision_conflict, zero PDFs")
-        else:
-            assert reply["error"]["details"] == {"workflow_id": wf["workflow_id"], "status": "expired"}
-            assert state["status"] == "expired" and state["result"]["outcome"] == "expired"
-            expired, = (e for e in events if e["type"] == "expired")
-            expired_at = datetime.fromisoformat(expired["at"].replace("Z", "+00:00"))
-            assert expired["actor"] == SERVICE and expired_at >= deadline
-            print(f"deadline: setup {setup_seconds:.3f}s, budget {entry_timeout:.3f}s, "
-                  f"entered {entered_at.isoformat()}, deadline {deadline.isoformat()}, "
-                  f"released {released_at.isoformat()}, expired once, zero PDFs")
-        return setup_seconds
-
-    run("edit", h.raw.replace("開発チーム週次報告".encode(), "外部編集後の週報".encode()), 60)
-    # Restoring the original is a second external edit and measures the warm path.
-    warm_entry = run("restore", h.raw, 60)
-    run("deadline", None, max(5, 4 * warm_entry))
-
-
 def structure(h):
     doc = json.loads((FIXTURES / "proposal.jslide").read_text())
     doc["slides"][1]["id"] = doc["slides"][0]["id"]
@@ -590,6 +499,58 @@ def converter_retry(h):
     print("recoverable renderer error recorded in status and audit; same vote produced one PDF", path.name)
 
 
+def assert_icc_failure(h, wf, profile, label, reason):
+    started = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        vote = pool.submit(h.vote, A, wf, error="pdf_generation_failed", idempotency_key="repair")
+        try:
+            reply = vote.result(timeout=60)
+        except concurrent.futures.TimeoutError:
+            h.clients[A].interrupt()
+            raise AssertionError(f"{label}: no finalization response within 60s")
+    elapsed = time.monotonic() - started
+    error = reply["error"]
+    assert error["message"] == f"sRGB ICC プロファイル {profile}: {reason}", error
+    assert error["retryable"] and error["details"]["step_id"] == "pdf_finalize"
+    assert not archive_rows(h) and not list(h.root.rglob("*.pdf"))
+    print(f"{label}: {elapsed:.3f}s, {error['code']}, {reason} DB=0 PDF=0")
+
+
+def repair_icc_and_retry(h, wf, profile):
+    shutil.copyfile(BUNDLED_ICC, profile)
+    h.vote(A, wf, idempotency_key="repair")
+    state, path = verify(h, wf)
+    assert state["error"] is None and h.events(wf).count("decision") == 1
+    assert list(h.root.rglob("*.pdf")) == [path]
+    print(f"same approval key: DB=1 PDF=1, {path.stat().st_size} bytes")
+
+
+def fifo_at_finalize(h):
+    wf = start(h)
+    profile = session_with_icc(h, A)
+    profile.unlink()
+    os.mkfifo(profile)  # No writer is ever opened.
+    assert_icc_failure(h, wf, profile, "FIFO", "通常の ICC ファイルを指定してください。")
+    profile.unlink()
+    repair_icc_and_retry(h, wf, profile)
+
+
+def invalid_icc_at_finalize(h):
+    wf = start(h)
+    profile = session_with_icc(h, A)
+    expected = BUNDLED_ICC.read_bytes()
+    for label, content in [("same size", expected[:-1] + bytes([expected[-1] ^ 1])),
+                           ("short", expected[:-1]), ("extra byte", expected + b"x")]:
+        profile.write_bytes(content)
+        assert_icc_failure(h, wf, profile, label,
+                           "保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。")
+    profile.unlink()
+    profile.mkdir()
+    assert_icc_failure(h, wf, profile, "directory", "通常の ICC ファイルを指定してください。")
+    profile.rmdir()
+    repair_icc_and_retry(h, wf, profile)
+
+
 CASES = {
     f.__name__: f
     for f in (
@@ -607,7 +568,8 @@ CASES = {
         recover_action,
         original_lost_after_approval,
         slides,
-        during_render,
+        fifo_at_finalize,
+        invalid_icc_at_finalize,
         structure,
         converter_retry,
     )

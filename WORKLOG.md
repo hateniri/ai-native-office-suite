@@ -4738,3 +4738,125 @@ export OFFICE_MCP_BIN="$binary" OFFICE_INSPECT_BIN="$CARGO_TARGET_DIR/release/of
 GitHub の main を新規クローンし、2026-12-06T23:15:12Z に同じ実装コミットとクリーンな作業ツリーを確認した。実装で変更した10ファイルは作業クローンと全バイト一致し、ファイルごとの SHA-256 を `target/batch64/published-check.json` に保存した。第64バッチ起点からの `docs/DECISIONS.md` の差分は0。
 
 この反映記録コミット自体の完全ハッシュ・三者一致・作業ツリー状態・照合時刻 UTC は、push 後の `target/batch64/push-verification.json` と完了報告に記す。第64バッチの D-013 独立判定は監督側の手配を待つ。
+
+## 第65バッチ　確定時の ICC 再検査、起動診断、署名期限の試験
+
+第64バッチの独立判定は OK。判定対象は `0fa618cbc1962202e4a77ae1e0489189039b2c67`、判定記録は `8a459f8a8d80346389056528eef34ccbf437061d`。既設の読み取り専用 `.git` の HEAD は第61バッチの `e1b8e19e85e0a663d01b84235ab09c0cbde36403` だったため、GitHub の main を `target/batch65/main` に複製し、その `core.worktree` で元の作業ツリーを照合した。
+
+| 照合 | UTC | ls-remote・fetch 後の origin/main・作業クローンの HEAD |
+|---|---|---|
+| 実装前の起点 | 2026-12-07T01:29:24Z | `8a459f8a8d80346389056528eef34ccbf437061d` |
+| 指示書のみを push した直後 | 2026-12-07T01:29:44Z | `63c39e6eb5dd6097dbe097b1554486c1ddbefa08` |
+
+両時点とも追跡差分は0、未追跡は既存の相談メモ3件。指示書は監督側の原本と全バイト一致した。
+
+### ICC の検査と再試行
+
+MCP の起動と確定で同じ `PdfAssets::validate_srgb_file` を呼ぶ。指定先と開いたファイルの両方が通常ファイルであることを確認する。Unix では検査と open の間に FIFO に差し替わる場合に備え、既に Cargo.lock に含まれる `rustix` の `O_NONBLOCK` で開く。開いたファイルが480バイトを超えていればその場で拒否し、サイズ確認後に追記されても読み取りは481バイトで打ち切る。同梱版と全バイト一致した場合に同梱プロファイルで描画する。指定パスは承認後の各試行で開き直す。
+
+起動時には、ワークスペースの指定、走査に失敗したディレクトリ・項目、接続資格情報のファイルについて、該当パスを既存の診断に添える。空の `OFFICE_PDFA_SRGB_ICC=` は起動エラーになると README に明記し、新規試験 `empty_icc_stops_startup` で終了コード、標準出力、診断、状態 DB が作られないことを固定した。
+
+### 描画直後の原稿変更と署名期限
+
+従来の FIFO 同期は、ICC 読み取り中に承認処理を止めていた。今回から特殊ファイルは即時拒否するので、競合試験は Rust のサーバー試験へ移した。実際の PDF 描画が成功した直後、公開前の原稿・期限再検査に戻る直前に、試験用コールバックで原稿の書き換え・原本への復元・時計の進行をそれぞれ行う。2件の原稿変更は `revision_conflict` で再承認待ち、期限到達は失効イベント1件となる。どの場合も SQLite の正本と公開 PDF は0件。書き手のいない FIFO の拒否と修復後の確定は別途、出荷用実行ファイルの stdio で検査する。
+
+署名の期限試験も実際のサーバーのツール呼び出し、SQLite、確定 PDF を使う。試験スレッドごとに時刻を固定し、送信確認は期限の1マイクロ秒前、検証と署名要求は期限ちょうどに行う。検証前後で署名状態の保存内容が全バイト一致すること、署名が拒否されること、署名者とワークフローが失効し、失効イベントが1件であることを確かめる。準備や I/O にかかる実時間はこの4秒の論理窓を消費しない。試験用時計と描画コールバックは `cfg(test)` に限定し、製品では従来どおり `SystemTime::now()` と既存の期限比較を使う。新規の境界試験では期限の1マイクロ秒前に署名を完了し、期限ちょうどでも完了状態と証跡が有効なことを確認する。追加の stdio 試験では過去の固定期限で作った依頼の送信拒否と証跡検証を確かめる。
+
+第65バッチのファイルシステム上の一時領域で、上の境界試験3件を release の2並列と3並列で実行した。どちらも全件成功し、試験本体3件の実経過時間はそれぞれ32.01秒と19.60秒だった（`target/batch65/log/focused-unit.log`、`timing-regression.log`）。
+
+### release 実行ファイルの実測
+
+正常な ICC でレビュアーを起動した後、同じ接続の指定パスを差し替えた。時間は承認要求の送信からエラー応答を受け取るまでの単調時計の実測で、SQLite の処理を含む。
+
+| 起動後の指定先 | 承認要求の所要時間 | 応答の理由 | DB 正本／公開 PDF |
+|---|---:|---|---:|
+| 書き手のいない FIFO | 4.263 s | 通常の ICC ファイルを指定してください。 | 0／0 |
+| 同梱版の末尾1バイトを反転（480 B） | 1.317 s | 保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。 | 0／0 |
+| 末尾を1バイト削除（479 B） | 0.205 s | 保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。 | 0／0 |
+| 1バイト追加（481 B） | 0.092 s | 保存用の色設定には同梱版の sRGB v4 ICC プロファイルを指定してください。 | 0／0 |
+| ディレクトリ | 0.198 s | 通常の ICC ファイルを指定してください。 | 0／0 |
+
+全5件でパスを含む明示的なエラー `pdf_generation_failed` と `retryable=true` を確認した。FIFO 試験と通常ファイル・ディレクトリの試験はそれぞれ、修復後に同じ接続・同じ承認キー `repair` で再送し、承認決定1件、正本1件、公開 PDF 1件（39,544 B）を確認した。PDF は SQLite 正本と全バイト一致した。ログは `target/batch65/log/fifo_at_finalize.log`、`invalid_icc_at_finalize.log`、欠落の既存試験は `converter_retry.log`。
+
+シンボリックリンクで正常起動した同一接続でも、別内容へのリンクに差し替えると確定に失敗し、リンク先を同梱版に戻すと同じキーで PDF 1件（39,544 B）を確定できた（`log/matching-symlink.log`）。
+
+起動の実測では標準入力を開いたまま要求を送らずに終了を待った。6件すべて終了コード1、標準出力0バイト、標準エラーは診断1行で、状態 DB は作られなかった。
+
+| 条件 | 終了まで | 標準エラー（作業用親ディレクトリを省略） |
+|---|---:|---|
+| 存在しないワークスペース | 142.964 ms | `…/存在しないワークスペース: No such file or directory (os error 2)` |
+| 通常ファイルをワークスペースに指定 | 174.660 ms | `…/通常ファイル: ワークスペースのディレクトリを指定してください。` |
+| 資格情報ファイルが無い状態でトークンを指定 | 102.394 ms | `…/作業領域/.office-actors.json: 接続資格情報を確認できません。` |
+| 読めない子ディレクトリ | 66.128 ms | `…/作業領域/読み取り不可: Permission denied (os error 13)` |
+| 空文字列の ICC | 114.247 ms | `OFFICE_PDFA_SRGB_ICC (): No such file or directory (os error 2)` |
+| 旧 PDF 経路 | 35.102 ms | `legacy PDF 経路は廃止されました。krilla を指定してください。` |
+
+完全パスと所要時間は `target/batch65/startup-measurements.json` に保存した。
+
+### 回帰と自己検証
+
+| 対象 | 成功 | 失敗 | 無視・スキップ |
+|---|---:|---:|---:|
+| 製品（release） | 253 | 0 | 0 |
+| デスクトップ（GUI 有効） | 6 | 0 | 0 |
+| デスクトップ（GUI 無効） | 6 | 0 | 0 |
+| サービス | 39 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+
+第64バッチの製品246件を試験名で照合した。描画後の変更・期限再検査と署名期限の2件は同名で Rust の `server::tests` に移し、既存試験の欠落は0。追加は7件。製品・デスクトップ・共同編集の fmt 出力はすべて0バイト、全ターゲットの Clippy 警告はデスクトップ両構成を含め0件。HTTP スモークでは3形式で、編集前と編集後それぞれの無編集保存がバイト一致した。
+
+最終表の製品欄は `log/product-release-final.log` の全件実行。先行回は期限直前に署名を完了する新規試験を加える前のバイナリで始まった。端末に割り込みを送った後も試験プロセスは継続し、先行ログ `log/product-release.log` は252件成功、失敗・無視0、終了コード0で完走した。最終版は別の一時領域で新規試験を含む全件を再実行した。
+
+### 再測定
+
+リポジトリ直下の同じシェルで順に実行する。Python 3、Poppler の `pdftotext`、デスクトップの GTK/WebKitGTK 4.1、サービスの Python 依存を用意する。実測環境は Rust/Cargo 1.100.0、Poppler 26.01.0、サービスの Python 3.14.4。以下の `--offline` は Cargo の依存を取得済みの環境で使う。この機では製品用に `. target/batch65/env.sh` を読み、サービスには `target/batch18/venv/bin/python` を使った。
+
+~~~sh
+set -e
+unset OFFICE_PDF_BACKEND OFFICE_PDFA_SRGB_ICC OFFICE_MCP_TOKEN
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+cargo build --locked --offline --release -p office-mcp -p office-inspect
+binary="$CARGO_TARGET_DIR/release/office-mcp"
+for test_case in fifo_at_finalize invalid_icc_at_finalize converter_retry
+do
+  python3 -B crates/office-mcp/tests/finalize_stdio.py "$test_case" "$binary"
+done
+python3 -B crates/office-mcp/tests/signing_stdio.py expired_on_prepare "$binary"
+cargo test --locked --offline --release -p office-mcp --test stdio startup
+cargo test --locked --offline --release -p office-mcp --bin office-mcp server::tests::
+
+sample=$(mktemp -d)
+if "$binary" --workspace "$sample/存在しないワークスペース"; then exit 1; else test "$?" = 1; fi
+if OFFICE_PDFA_SRGB_ICC= "$binary" --workspace "$sample"; then exit 1; else test "$?" = 1; fi
+rmdir "$sample"
+~~~
+
+~~~sh
+set -e
+cargo fmt --all --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+run_tmp=$(mktemp -d /tmp/office-batch65-product.XXXXXXXX)
+TMPDIR="$run_tmp" RUST_TEST_THREADS=2 cargo test --locked --offline --release --workspace --no-fail-fast
+rmdir "$run_tmp"
+python3 -B crates/office-web/tests/smoke.py
+
+app=crates/office-desktop/Cargo.toml
+cargo fmt --manifest-path "$app" --all --check
+for feature in '' --no-default-features
+do
+  cargo test --locked --offline --manifest-path "$app" $feature
+  cargo clippy --locked --offline --manifest-path "$app" $feature --all-targets -- -D warnings
+done
+
+exp=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+
+export OFFICE_MCP_BIN="$binary" OFFICE_INSPECT_BIN="$CARGO_TARGET_DIR/release/office-inspect"
+service_tmp=$(mktemp -d /tmp/office-batch65-service.XXXXXXXX)
+(cd services/workflow-langgraph && TMPDIR="$service_tmp" python -B -m unittest discover -v -s tests)
+rmdir "$service_tmp"
+~~~
+
+実測では第64バッチの Cargo ビルド出力を reflink で `target/batch65/{build,desktop-target,collab-target}` に複製し、それぞれ第65バッチのソースとロックファイルでビルド・実行した。デスクトップ用の別シェルでは `. target/batch62/env.sh` で GTK/WebKitGTK の検索先を設定した。開始・終了 UTC、終了コード、標準出力・標準エラーは `target/batch65/log/`、集計は `target/batch65/regression-summary.json` に保存した。

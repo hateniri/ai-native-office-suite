@@ -10,6 +10,7 @@ mod verify;
 
 use crate::{
     actor::{Actor, DocumentAccess, human_id},
+    now,
     server::{failure, problem},
     workflow::{Request, denied},
     workspace::Workspace,
@@ -20,15 +21,11 @@ use office_core::{Id, operations::Problem, snapshot::digest};
 use rusqlite::{Connection, TransactionBehavior, params};
 use serde_json::{Value, json};
 pub(crate) use source::for_parent as parent_target;
-use std::time::SystemTime;
 use store::By;
 
 pub const LEVELS: [&str; 1] = ["L1"];
 type Time = chrono::DateTime<chrono::Utc>;
 type Result<T> = std::result::Result<T, Value>;
-fn now() -> Time {
-    SystemTime::now().into()
-}
 fn invalid(path: &str, e: impl ToString) -> Value {
     problem(Problem::invalid(path, e))
 }

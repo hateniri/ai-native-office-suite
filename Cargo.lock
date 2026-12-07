@@ -1180,6 +1180,7 @@ dependencies = [
  "krilla",
  "lopdf",
  "office-core",
+ "rustix",
  "rustybuzz",
  "serde_json",
  "tempfile",

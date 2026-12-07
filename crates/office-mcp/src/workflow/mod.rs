@@ -8,7 +8,7 @@ mod tests;
 
 use crate::{
     actor::{Actor, human_id, kind},
-    read,
+    now, read,
     server::{failure, problem, store_error},
     workspace::Workspace,
 };
@@ -20,7 +20,7 @@ use office_core::{
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use state::{Decision, Events, Graph, State, Status, Time};
-use std::{path::Path, time::SystemTime};
+use std::path::Path;
 use store::{Location, db_error};
 use uuid::Uuid;
 
@@ -43,9 +43,6 @@ fn conflict(rev: u64, hash: &str, pending: Value) -> Value {
         "対象の版を読み直してください。",
         json!({"current_revision":rev,"current_content_hash":hash,"pending":pending}),
     )
-}
-fn now() -> Time {
-    SystemTime::now().into()
 }
 fn response(st: &State, history: Option<Vec<Value>>) -> Value {
     let mut v = json!(st);

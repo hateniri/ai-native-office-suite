@@ -1,7 +1,6 @@
 """End-to-end L1 consent against real finalized PDFs, separate users and SQLite."""
 import base64
 import concurrent.futures
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +8,6 @@ import shutil
 import sqlite3
 import sys
 import tempfile
-import time
 
 sys.dont_write_bytecode = True
 from finalize_stdio import start as finalize
@@ -168,20 +166,12 @@ def decline(h):
     decide(h, e, B, error="validation_failed")
 
 
-def expiry(h):
-    pdf = finalized(h)
-    end = datetime.now(timezone.utc) + timedelta(seconds=4)
-    e = h.call(OWNER, "signing_prepare", request_for(pdf, expires_at=end.isoformat()))
-    confirm(h, e)
-    time.sleep(max(0, (end - datetime.now(timezone.utc)).total_seconds()) + .05)
-    with sqlite3.connect(h.root / VAULT) as db:
-        snapshot = db.execute("SELECT state FROM signing_envelopes").fetchone()
-        assert verify(h, e)["valid"]
-        assert db.execute("SELECT state FROM signing_envelopes").fetchone() == snapshot
-    decide(h, e, A, error="validation_failed")
-    end = status(h, e)
-    assert end["status"] == h.status(e)["status"] == "expired"
-    assert all(s["status"] == "expired" for s in end["signers"]) and kinds(h, e).count("expired") == 1
+def expired_on_prepare(h):
+    e = make(h, expires_at="2000-01-01T00:00:00Z")
+    assert e["status"] == "expired"
+    denied = h.call(OWNER, "signing_request", args(e), "validation_failed")
+    assert denied["error"]["details"]["issues"][0]["location"] == "/expires_at"
+    assert verify(h, e)["valid"] and kinds(h, e) == ["created", "expired"]
 
 
 def authority(h):
