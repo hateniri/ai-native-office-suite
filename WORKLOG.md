@@ -5030,3 +5030,37 @@ Python ワークフローの `unittest discover` 初回は39件中38件成功。
 ### CONV-9R2 独立チェック判定（監督側の記録）
 
 Claude Code による再チェックの判定は NG。E1・E2・E3 は解消し、全コーパスの数値・後退なし・テストは全て主張どおり再現された。NG の理由は1件で、照合に使った Unicode の小文字化が文脈依存の規則（語末の Σ を ς に変える）を含むため、"ΑΣ"="ασ" が偽になり COUNTIF も 0 を返す。Excel は Σ・σ・ς を同じ文字として扱う。大文字小文字の照合は小文字化ではなく case folding で行うのが正しい。あわせて İ・ß・合字のように単純な対応と完全な対応が食い違う文字は、Excel の挙動が未確定のため推測せず未評価にする。対応は CONV-9R3 とする。
+
+## 2026-12-07 CONV-9R3　語末シグマの照合と曖昧な文字の未評価
+
+CONV-9R2 の文字列比較は文字列全体を小文字化していた。語末の大文字 `Σ` だけが `ς` になるため、同じ単語を小文字の `σ` で終えた場合に等値判定と条件集計を誤った。チェッカーの旧バイナリでこの相違を再現し、同じソースの `probex` と `probe62` を修正版でも実行した。
+
+| チェッカーの入力 | CONV-9R2 | CONV-9R3 |
+| --- | --- | --- |
+| `"ΑΣ"="ασ"` | 偽 | 真 |
+| `"ΟΔΟΣ"<>"οδοσ"` | 真 | 偽 |
+| `"Σ"="σ"` | 真 | 真 |
+| `ΑΣ`、`İ`、`あ`、`ß` の4セルに対する `COUNTIF`、条件 `"ασ"` | 0件 | 1件 |
+| `"İ"="i"`、`"ß"="SS"`、`"ﬁ"="FI"` | すべて偽 | すべて未評価。検算 JSON に `unsupported`、数式セルの位置、U+0130・U+00DF・U+FB01 と Excel の照合結果が未確認である理由を記録 |
+
+数式の比較と、layout の矩形・table の列に対する COUNTIF・SUMIF に ICU4X の単純な case folding を適用した。使用する `icu_casemap` とデータを 2.4.0 にロックした。単純な対応と完全な対応が異なる文字は Unicode データから判定する。文字列同士の比較では両辺を検査し、文字列条件は行を読む前に検査する。検索対象にだけ曖昧な文字がある場合は、そのセルの扱いが結果を左右し得る条件を未評価とする。上表の4セルなら `"i"` と `"SS"` はいずれも未評価になる。型間の順序と保存キャッシュの照合には従来の規則を使う。[形式仕様 §4.5](docs/FORMAT_SPEC.md#45-数式構文)
+
+table の回帰試験では、`ΑΣ`、`İ`、`ß`、`ας` に対するシグマ条件の COUNTIF は2件、対応する単価の SUMIF は109＋95＝204だった。行を空にしても、条件が `İ` または `ß` の集計は理由付き未評価になった。
+
+XLSX の回帰試験では、シグマの等値・不等値と条件集計の6式がキャッシュと一致した。曖昧な文字を含む等値、不等値、大小比較、条件集計の10式はキャッシュを保持し、計算値を出さずに理由を記録した。Unicode 18.0.0 の公式表から別途作成した XLSX でも、共通の対応（C）1,501件すべてが一致し、完全な対応が単純な対応と異なる文字（F）105件すべてが理由付き未評価になった。検証物は `target/conv9r3/repro-checks.json`、`unicode18-checks.json`、`folds.log`。[変換器の回帰試験](crates/office-convert/tests/jsheet.rs)・[コアの回帰試験](crates/office-core/tests/forms.rs)・[Unicode の折り畳み表](https://www.unicode.org/Public/18.0.0/ucd/CaseFolding.txt)
+
+チェッカーの入力33件の SHA-256 を `corpus/inputs.tsv` と照合してから、リリース版 `xlsx2report` を別プロセスで2回実行した。評価316・一致294・不一致0・未照合22・未評価0。未照合の理由は22件すべて `missing_cache` だった。そのまま使える5件・手直しすれば使える27件・変換不可1件、手直し候補666件。2回分の全98ファイルは、CONV-9 保存版および CONV-9R2 チェッカーの2回分の出力とバイト一致した。変化した数式は0件。全体 JSON の SHA-256 は `1b682e4ccb1168f5eaf10a11495d38ee702080e1c892c677eeb1407ddb655e0b`。再現用 XLSX の検算 JSON も同一入力で2回バイト一致した。記録は `target/conv9r3/corpus.log`、`corpus-comparison.log`、`repro-sha256.log`。
+
+旧チェッカーの `probe62` は出力61行すべてが修正前とバイト一致した。D1・D2・E1・E2・E3、空欄と各型の組み合わせ、型間の順序、ASCII・アクセント付き英字・全角英字の条件集計に後退はなかった。拡張プローブ43件では、シグマの判定・件数が5件、曖昧な文字の未評価・理由が11件変わり、残り27件は同じだった。`あ=ア` と `ア=ｱ` は偽、NFC で同じ表記になる濁音は真、かなの大小比較は理由付き未評価。修正前後の出力と全件の照合記録は `target/conv9r3/probe-comparison.log`、`probe62-{before,after}.log`、`probex-{before,after}.log`。
+
+### 全件試験と作業範囲
+
+`cargo fmt --all --check` は出力0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0。リリースビルドと Web の TCP スモーク試験も成功した。JMD・JSHEET・JSLIDE の3形式で編集直後と再保存後のバイト列が一致した。記録は `target/conv9r3/fmt.log`、`clippy-final.log`、`build-release.log`、`web-smoke.log`。
+
+リリース版で `RUST_TEST_THREADS=4 cargo test --release --locked --offline --workspace --no-fail-fast` を実行した。doc-test を含む28スイートで260件（既存258件と追加2件）が成功し、失敗・無視・除外は0件、終了コード0。office-mcp の標準入出力試験115件と、その中の期限テスト `composite_expires_parent_and_envelope_together` も同じ全件実行で成功した。全ログは `target/conv9r3/workspace.log`。
+
+Python ワークフローの初回は39件中35件成功、4件が子プロセスの起動・中断位置を待つ180秒の上限に達した。対象は `test_cancel_paused_finalization_and_refuse_agents`、`test_loopback_confirmation_restart_and_concurrent_agreement`、`test_resend_an_interrupted_approval_command`、`test_restart_after_product_commits_and_key_replays`。既存の仮想環境でサービスを import するだけでも201.812秒かかった（import の内訳を計測した回は197.465秒）。worktree 内の検証用仮想環境で同じ純 Python 依存ファイルを ZIP から読み込むと4.884秒だった。固定46バージョンと ZIP 内の1,217ファイルを元のインストールと照合し、全ファイルのバイト一致を確認した。試験コード・期限・リリースバイナリをそろえて全39件を再実行した。初回のトレースは `target/conv9r3/workflow.log`、読み込み時間と依存の照合は `workflow-import-physical.log`、`workflow-import.log`、`workflow-import-final.log`、`workflow-dependencies.log`。
+
+再実行は1,852.684秒で39件すべて成功し、終了コード0だった。記録は `target/conv9r3/workflow-final.log`、全件試験の集計は `quality.log`。
+
+指定 worktree の `converter/conv-1`、起点 `ba921d8` で作業した。検証物と Cargo の依存キャッシュは `target/conv9r3/` に置いた。共有の Git 管理領域は読み取り専用のため、この worktree を作業ツリーとする `target/conv9r3/git` でコミットと push を行う。公開先は `origin/converter/conv-1`、先端の照合記録は `target/conv9r3/push-verification.txt`。

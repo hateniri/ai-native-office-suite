@@ -716,6 +716,83 @@ fn string_ordering_that_requires_excel_collation_is_reported_as_unevaluated() {
 }
 
 #[test]
+fn case_folding_matches_sigma_and_reports_uncertain_excel_results() {
+    let bytes = workbook_with_rows(
+        r#"<row r="1"><c r="A1" t="str"><v>ΑΣ</v></c><c r="B1"><v>7</v></c>
+          <c r="C1" t="b"><f>"ΑΣ"="ασ"</f><v>1</v></c>
+          <c r="D1" t="b"><f>"ΟΔΟΣ"&lt;&gt;"οδοσ"</f><v>0</v></c>
+          <c r="E1" t="b"><f>"Σ"="σ"</f><v>1</v></c>
+          <c r="F1" t="b"><f>"ας"="ασ"</f><v>1</v></c>
+          <c r="G1"><f>COUNTIF(A1:A4,"ασ")</f><v>1</v></c>
+          <c r="H1"><f>SUMIF(A1:A4,"ας",B1:B4)</f><v>7</v></c></row>
+        <row r="2"><c r="A2" t="str"><v>İ</v></c>
+          <c r="C2" t="b"><f>"İ"="i"</f><v>1</v></c>
+          <c r="D2" t="b"><f>"ß"="SS"</f><v>1</v></c>
+          <c r="E2" t="b"><f>"ﬁ"="FI"</f><v>1</v></c>
+          <c r="F2" t="b"><f>"a"&lt;&gt;"zև"</f><v>1</v></c>
+          <c r="G2" t="b"><f>"ẞ"&lt;="Z"</f><v>1</v></c>
+          <c r="H2" t="b"><f>"ﬁ"="ﬁ"</f><v>1</v></c></row>
+        <row r="3"><c r="A3" t="str"><v>あ</v></c>
+          <c r="C3"><f>COUNTIF(B1:B4,A2)</f><v>0</v></c>
+          <c r="D3"><f>SUMIF(B2:B4,"aﬁ",B2:B4)</f><v>0</v></c>
+          <c r="E3"><f>COUNTIF(A1:A4,"i")</f><v>0</v></c>
+          <c r="F3"><f>SUMIF(A1:A4,"SS",B1:B4)</f><v>0</v></c></row>
+        <row r="4"><c r="A4" t="str"><v>ß</v></c></row>"#,
+    );
+    let report = convert_xlsx(Cursor::new(bytes)).unwrap().report;
+    let check = |r: &str| report.cells.iter().find(|c| c.reference == r).unwrap();
+    for (r, value) in [
+        ("C1", json!(true)),
+        ("D1", json!(false)),
+        ("E1", json!(true)),
+        ("F1", json!(true)),
+        ("G1", json!(1)),
+        ("H1", json!(7)),
+    ] {
+        let c = check(r);
+        assert_eq!(c.calculated_value, Some(value), "{}", c.formula);
+        assert_eq!(c.comparison, Comparison::Matched);
+    }
+    for (r, codepoint) in [
+        ("C2", "U+0130"),
+        ("D2", "U+00DF"),
+        ("E2", "U+FB01"),
+        ("F2", "U+0587"),
+        ("G2", "U+1E9E"),
+        ("H2", "U+FB01"),
+        ("C3", "U+0130"),
+        ("D3", "U+FB01"),
+        ("E3", "U+0130"),
+        ("F3", "U+00DF"),
+    ] {
+        let c = check(r);
+        assert!(
+            !c.evaluated && c.calculated_value.is_none(),
+            "{}",
+            c.formula
+        );
+        assert_eq!(
+            c.cached_value,
+            Some(if r.ends_with('2') {
+                json!(true)
+            } else {
+                json!(0)
+            })
+        );
+        assert_eq!(c.comparison, Comparison::NotCompared);
+        assert!(
+            c.reasons.iter().any(|reason| reason.code == "unsupported"
+                && reason.location.ends_with(&format!("/{r}"))
+                && reason.message.contains(codepoint)
+                && reason.message.contains("Excel")),
+            "{}",
+            c.formula
+        );
+    }
+    assert_eq!(report.summary.unevaluated, 10);
+}
+
+#[test]
 fn cli_emits_deterministic_core_json_and_a_separate_report() {
     let exe = env!("CARGO_BIN_EXE_xlsx2jsheet");
     let path = fixtures().join("cached/sample_invoice.xlsx");

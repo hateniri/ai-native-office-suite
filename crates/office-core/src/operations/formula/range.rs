@@ -146,12 +146,13 @@ impl Criterion {
         let criterion = match value.into_comparison_value()? {
             Blank => Number(BigRational::zero()),
             Text(s) => {
+                let folded = collation::fold(&s)?;
                 if s.starts_with(['=', '<', '>']) || s.contains(['*', '?', '~']) {
                     return Err(Problem::unsupported(format!(
                         "{op} の条件式・ワイルドカードは未対応です: {s}"
                     )));
                 }
-                criterion_number(&s)?.map_or(Text(s), Number)
+                criterion_number(&s)?.map_or(Text(folded), Number)
             }
             other => other,
         };
@@ -167,6 +168,9 @@ impl Criterion {
             Text(s) if matches!(self.0, Number(_)) => criterion_number(&s)?.map_or(Text(s), Number),
             other => other,
         };
+        if let (Text(criterion), Text(text)) = (&self.0, &cell) {
+            return collation::matches_criterion(criterion, text);
+        }
         Comparison::Equal.test(&self.0, &cell)
     }
 }

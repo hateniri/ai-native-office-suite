@@ -1,4 +1,5 @@
 //! Calculated views of a workbook. Stored formulas, values and row order are untouched.
+mod collation;
 mod decimal;
 mod parser;
 mod range;
@@ -104,6 +105,8 @@ impl Comparison {
     }
 
     fn text(self, left: &str, right: &str) -> Result<bool> {
+        let folded_left = collation::fold(left)?;
+        let folded_right = collation::fold(right)?;
         if matches!(self, Self::Ordered(_))
             && !left
                 .bytes()
@@ -114,7 +117,7 @@ impl Comparison {
                 "ASCII 英数字以外を含む文字列の大小比較に必要な Excel の照合順は未対応です。",
             ));
         }
-        Ok(self.accepts(left.to_lowercase().cmp(&right.to_lowercase())))
+        Ok(self.accepts(folded_left.cmp(&folded_right)))
     }
 
     // A blank takes its peer's type, so formula equality is pairwise:

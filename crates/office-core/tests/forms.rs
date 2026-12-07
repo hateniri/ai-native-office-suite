@@ -325,6 +325,8 @@ fn comparisons_use_the_other_operands_type_for_blanks_and_unicode_text_equality(
         (r#""ａｂｃ"<>"ＡＢＣ""#, "n"),
         (r#""É"<>"e""#, "y"),
         (r#""É "<>"é""#, "y"),
+        (r#""µ"="Μ""#, "y"),
+        (r#""ſ"="S""#, "y"),
         ("J25>=0", "y"),
         ("J25>=1", "n"),
         ("-1<J25", "y"),
@@ -335,6 +337,7 @@ fn comparisons_use_the_other_operands_type_for_blanks_and_unicode_text_equality(
         (r#""AbB"<J20"#, "y"),
         (r#""A12">="a12""#, "y"),
         (r#"1<"ア""#, "y"),
+        (r#"1<"ß""#, "y"),
         (r#""{"<FALSE"#, "y"),
         ("J20>=1", "y"),
         ("FALSE>J20", "y"),
@@ -399,6 +402,38 @@ fn countif_and_sumif_share_text_and_blank_criteria_across_ranges_and_tables() {
     ] {
         set_cell(&mut v, "B13", json!(formula));
         assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+}
+
+#[test]
+fn table_criteria_fold_sigma_and_check_ambiguity_even_without_rows() {
+    let mut v = model();
+    let table = &mut v["sheets"][0];
+    let item = table["columns"][0]["id"].as_str().unwrap().to_owned();
+    for (row, label) in table["rows"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(["ΑΣ", "İ", "ß", "ας"])
+    {
+        row["cells"][&item] = json!(label);
+    }
+    for (formula, expected) in [
+        (r#"=COUNTIF(明細.品目,"ασ")"#, 2),
+        (r#"=SUMIF(明細.品目,"ΑΣ",明細.単価)"#, 204),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+    v["sheets"][0]["rows"] = json!([]);
+    for (formula, codepoint) in [
+        (r#"=COUNTIF(明細.品目,"İ")"#, "U+0130"),
+        (r#"=SUMIF(明細.品目,"ß",明細.単価)"#, "U+00DF"),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        let error = calculate(&v, "B13").unwrap_err();
+        assert_eq!(error.code, "unsupported", "{formula}");
+        assert!(error.message.contains(codepoint), "{}", error.message);
     }
 }
 
