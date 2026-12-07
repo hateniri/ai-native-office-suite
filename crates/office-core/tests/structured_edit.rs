@@ -1,4 +1,4 @@
-use office_core::{FileEdit, edit_file};
+use office_core::{FileEdit, SaveMode, edit_file, load, save};
 use serde_json::{Value, json};
 
 const INVOICE: &[u8] = include_bytes!("../../../tests/fixtures/invoice.jsheet");
@@ -98,16 +98,66 @@ fn json_edits_refuse_ambiguous_targets_and_source_data_the_writer_would_erase() 
     let mut cached = base.clone();
     let computed = base["sheets"][0]["columns"][4]["id"].as_str().unwrap();
     cached["sheets"][0]["rows"][0]["cells"][computed] = json!(999);
-    assert!(apply(&cached, vec![op.clone()]).is_err());
-    let mut omitted = base;
-    omitted["sheets"][1]["borders"] = json!([]);
-    assert!(
-        apply(&omitted, vec![op])
-            .unwrap_err()
-            .to_string()
-            .contains("/sheets/1/borders")
+    cached["sheets"][1]["borders"] = json!([]);
+    assert!(apply(&cached, vec![op]).is_err());
+    assert!(apply(&cached, vec![]).unwrap().is_none());
+}
+
+#[test]
+fn sheet_edits_accept_default_empty_arrays_and_keep_other_empty_arrays() {
+    let mut source = parse(INVOICE);
+    source["sheets"][0]["columns"][3]["values"] = json!([]);
+    source["sheets"][0]["borders"] = json!([]); // Extra field on a table sheet.
+    let mut expected = source.clone();
+    for (parent, key) in [
+        ("", "named_ranges"),
+        ("/meta", "tags"),
+        ("/sheets/1", "borders"),
+        ("/sheets/1", "merges"),
+    ] {
+        source.pointer_mut(parent).unwrap()[key] = json!([]);
+        expected
+            .pointer_mut(parent)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+    }
+    let op = cell(&source, 1, json!({"kind":"number","value":"4"}));
+    let column = op["target"]["column_id"].as_str().unwrap();
+    expected["sheets"][0]["rows"][0]["cells"][column] = json!(4);
+    assert_eq!(parse(&apply(&source, vec![op]).unwrap().unwrap()), expected);
+}
+
+#[test]
+fn empty_and_populated_slide_notes_round_trip_through_a_neighboring_edit() {
+    let mut expected = parse(PROPOSAL);
+    let notes = expected["slides"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("notes_blocks")
+        .unwrap();
+    expected["slides"][1]["notes_blocks"] = notes;
+    let mut source = expected.clone();
+    source["slides"][0]["notes_blocks"] = json!([]);
+    source["slides"][0]["blocks"][0]["items"][0]["children"] = json!([]);
+    source["slides"][1]["notes_blocks"][0]["content"][0]["marks"] = json!([]);
+
+    let doc = load(&serde_json::to_vec(&source).unwrap()).unwrap();
+    let bytes = save(&doc, SaveMode::SingleText).unwrap();
+    assert_eq!(parse(&bytes), expected);
+    assert_eq!(load(&bytes).unwrap(), doc);
+    let op = block(
+        &source["slides"][0]["blocks"][0]["items"][0],
+        "改訂した段落",
     );
-    assert!(apply(&omitted, vec![]).unwrap().is_none());
+    expected["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] = op["text"].clone();
+    let edited = apply(&source, vec![op]).unwrap().unwrap();
+    assert_eq!(parse(&edited), expected);
+    assert_eq!(
+        save(&load(&edited).unwrap(), SaveMode::SingleText).unwrap(),
+        edited
+    );
 }
 
 #[test]

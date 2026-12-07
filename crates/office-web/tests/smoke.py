@@ -19,6 +19,9 @@ SAMPLES = {
     "proposal.jslide": ("点検アプリ導入提案",
         "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
         "07d3cbc9a13cbb7aa7bfc93de790ec3422e0861d3a27cc61a0f08067defeb096", ["slides: 2", "blocks: 2"]),
+    "empty-notes.jslide": ("点検アプリ導入提案",
+        "bb5f6725596eba2f5bfe2e6fde5256afcdd21e6aa7a15d3c109a0149256dc291",
+        "95a3020318aedeec2e934d867ad5377153abfb9f767ea14ebdae5b84c8ad79c4", ["slides: 2", "blocks: 1"]),
 }
 
 
@@ -135,7 +138,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="office-web-") as tmp:
         for name in SAMPLES:
             file = Path(tmp) / name
-            shutil.copyfile(ROOT / "tests/fixtures" / name, file)
+            fixtures = ROOT / "tests/fixtures"
+            if name == "empty-notes.jslide":
+                deck = json.loads((fixtures / "proposal.jslide").read_bytes())
+                deck["slides"][0]["notes_blocks"] = []
+                file.write_text(json.dumps(deck, ensure_ascii=False), encoding="utf-8")
+            else:
+                shutil.copyfile(fixtures / name, file)
             print(name, "stdio" if args.stdio else "TCP / curl", flush=True)
             if args.stdio:
                 verify(file, lambda path, data=None: stdio(executable, file, path, data))

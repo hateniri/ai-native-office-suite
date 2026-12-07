@@ -127,32 +127,47 @@ fn altered_asset_with_valid_zip_crc_fails_manifest_digest() {
 
 #[test]
 fn packaged_json_edits_check_explicit_source_members_before_replacing_the_file() {
-    let mut files = members(&packed(&load(INVOICE).unwrap()));
-    let mut book: Value = serde_json::from_slice(&files["sheet.jsheet"]).unwrap();
-    book["sheets"][1]["borders"] = json!([]);
-    let main = serde_json::to_vec(&book).unwrap();
+    let mut deck: Value = serde_json::from_slice(DECK).unwrap();
+    deck["slides"][0]["notes_blocks"] = json!([]);
+    let mut files = members(&packed(&load(DECK).unwrap()));
     let mut manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
-    manifest["files"][0]["sha256"] = json!(format!("{:x}", Sha256::digest(&main)));
-    files.insert("sheet.jsheet".into(), main);
-    files.insert(
-        "manifest.json".into(),
-        serde_json::to_vec(&manifest).unwrap(),
-    );
-    let bytes = archive(files);
     let edit = serde_json::from_value(json!({
-        "sheet_id": book["sheets"][0]["id"],
-        "target": {"kind":"table", "row_id":book["sheets"][0]["rows"][0]["id"],
-                   "column_id":book["sheets"][0]["columns"][1]["id"]},
-        "value": {"kind":"number", "value":"17"}
+        "block_id": deck["slides"][0]["blocks"][0]["items"][0]["id"],
+        "inline_path": [0], "text": "編集した段落"
     }))
     .unwrap();
-    assert!(office_core::edit_file(&bytes, &[]).unwrap().is_none());
-    assert!(
-        office_core::edit_file(&bytes, &[edit])
-            .unwrap_err()
-            .0
-            .contains("/sheets/1/borders")
-    );
+    for attrs in [json!({"style":"body"}), json!({})] {
+        deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = attrs.clone();
+        let main = serde_json::to_vec(&deck).unwrap();
+        manifest["files"][0]["sha256"] = json!(format!("{:x}", Sha256::digest(&main)));
+        files.insert("slides.jslide".into(), main);
+        files.insert(
+            "manifest.json".into(),
+            serde_json::to_vec(&manifest).unwrap(),
+        );
+        let bytes = archive(files.clone());
+        assert!(office_core::edit_file(&bytes, &[]).unwrap().is_none());
+        let result = office_core::edit_file(&bytes, std::slice::from_ref(&edit));
+        if attrs == json!({}) {
+            assert!(
+                result
+                    .unwrap_err()
+                    .0
+                    .contains("/slides/0/blocks/0/items/0/attrs")
+            );
+        } else {
+            let written = members(&result.unwrap().unwrap());
+            let saved: Value = serde_json::from_slice(&written["slides.jslide"]).unwrap();
+            let mut expected = deck.clone();
+            expected["slides"][0]
+                .as_object_mut()
+                .unwrap()
+                .remove("notes_blocks");
+            expected["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] =
+                json!("編集した段落");
+            assert_eq!(saved, expected);
+        }
+    }
 }
 
 #[test]

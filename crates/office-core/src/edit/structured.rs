@@ -1,7 +1,7 @@
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
 use crate::{
-    CURRENT_VERSION, Document, Id, SaveError, Sheet, SheetFile, SlidesFile, load, load_text,
-    package, save_text,
+    Block, CURRENT_VERSION, Document, Id, Inline, InlineKind, InlineValue, SaveError, Sheet,
+    SheetFile, SlidesFile, load, load_text, package, save_text,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -230,18 +230,93 @@ pub(crate) fn checked_json_save(
     if expected != actual {
         return Err(SaveError("保存すると指定した編集以外の値が変わります。数式列の保存値と空セルを確認してください。".into()));
     }
-    // The typed model cannot distinguish omitted optional fields from an
-    // explicit null or empty list. Refuse a write that would erase a source key.
     if let Some(source) = source {
         let read_json =
             |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
         let mut original = read_json(&package::source_main(source, expected.format())?)?;
         crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
+        omit_default_arrays(&mut original, &actual);
         check_members(&original, &read_json(&bytes)?, "")?;
     }
     match contents {
         Some(contents) => package::write(actual.format(), &bytes, &contents),
         None => Ok(bytes),
+    }
+}
+
+// For the source-key comparison only, apply the writer's empty-list defaults.
+// Follow typed owners so identically named keys in opaque payloads stay protected.
+fn omit_default_arrays(source: &mut Value, doc: &Document) {
+    omit_empty(&mut source["meta"], "tags");
+    match doc {
+        Document::Sheet(book) => {
+            omit_empty(source, "named_ranges");
+            for (raw, sheet) in items(source, "sheets").zip(&book.sheets) {
+                if matches!(sheet, Sheet::Layout(_)) {
+                    omit_empty(raw, "merges");
+                    omit_empty(raw, "borders");
+                }
+            }
+        }
+        Document::Slides(deck) => {
+            omit_empty(source, "layouts");
+            for (raw, slide) in items(source, "slides").zip(&deck.slides) {
+                omit_empty(raw, "notes_blocks");
+                for (note, block) in items(raw, "notes_blocks").zip(&slide.notes_blocks) {
+                    omit_block_defaults(note, block);
+                }
+                for (group, role) in items(raw, "blocks").zip(&slide.blocks) {
+                    for (item, block) in items(group, "items").zip(&role.items) {
+                        omit_block_defaults(item, block);
+                    }
+                }
+            }
+        }
+        Document::Doc(_) => unreachable!("JMD has its own save check"),
+    }
+}
+
+fn omit_block_defaults(raw: &mut Value, block: &Block) {
+    if let Block::Known(block) = block {
+        omit_empty(raw, "content");
+        omit_empty(raw, "children");
+        for (item, inline) in items(raw, "content").zip(&block.content) {
+            omit_inline_defaults(item, inline);
+        }
+        for (item, child) in items(raw, "children").zip(&block.children) {
+            omit_block_defaults(item, child);
+        }
+    }
+}
+
+fn omit_inline_defaults(raw: &mut Value, inline: &Inline) {
+    match &inline.kind {
+        InlineKind::Known(InlineValue::Text { .. }) => omit_empty(raw, "marks"),
+        InlineKind::Known(InlineValue::Link { content, .. }) => {
+            for (item, child) in items(raw, "content").zip(content) {
+                omit_inline_defaults(item, child);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn items<'a>(object: &'a mut Value, key: &str) -> impl Iterator<Item = &'a mut Value> {
+    object
+        .get_mut(key)
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+}
+
+fn omit_empty(object: &mut Value, key: &str) {
+    if let Some(fields) = object.as_object_mut()
+        && fields
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+    {
+        fields.remove(key);
     }
 }
 
@@ -268,4 +343,53 @@ fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveEr
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn source_guard_rejects_lost_notes_and_opaque_members() {
+        let mut deck: Value = serde_json::from_slice(include_bytes!(
+            "../../../../tests/fixtures/extensions.jslide"
+        ))
+        .unwrap();
+        deck["slides"][0]["x-original"] = json!({"notes_blocks": [], "value": null});
+        let source = serde_json::to_vec(&deck).unwrap();
+        let note_path = "/slides/0/notes_blocks";
+        for (parent, key) in [
+            ("/slides/0", "notes_blocks"),
+            ("/slides/0/notes_blocks/1", "content"),
+            ("/slides/0/x-original", "notes_blocks"),
+            ("/slides/0/x-original", "value"),
+        ] {
+            let mut damaged = deck.clone();
+            damaged
+                .pointer_mut(parent)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(key)
+                .unwrap();
+            let model = load(&serde_json::to_vec(&damaged).unwrap()).unwrap();
+            let err = checked_json_save(Some(&source), model).unwrap_err();
+            assert_eq!(
+                err.0,
+                format!("保存すると項目 {parent}/{key} が失われます。")
+            );
+        }
+        deck.pointer_mut(note_path)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        let model = load(&serde_json::to_vec(&deck).unwrap()).unwrap();
+        let err = checked_json_save(Some(&source), model).unwrap_err();
+        assert_eq!(
+            err.0,
+            format!("保存すると項目 {note_path}/1 が失われます。")
+        );
+    }
 }

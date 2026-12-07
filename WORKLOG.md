@@ -5860,3 +5860,68 @@ cargo clippy --manifest-path "$collab" --locked --offline --all-targets -- -D wa
 指示書 `9aad83de3d6bacbb77b4ef7b693597035c02d462` に続けて、実装と実測を `7255286a76e0a74716244b940b96cfaf94715da6` として main に push した。2026-12-07T21:31:40Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD の三者一致を確認した。追跡差分は0件、未追跡は起点と同じ4件。`target/batch71/implementation-push.json` に照合値を記録した。
 
 2026-12-07T21:32:08Z に、Git オブジェクトを共有していない別クローン `target/batch71/public` へ公開 main を取得し、追跡する全383ファイル（93,337,110バイト）を共有作業ツリーと比較した。変更対象6件を含む全ファイルがバイト単位で一致した。全件の SHA-256 は `target/batch71/published-files.json` にある。本節のみを加えた反映記録コミットの完全ハッシュ・三者の値・作業ツリー状態には `target/batch71/push-verification.json`、その公開ツリー全件の再照合には `target/batch71/final-published-files.json` を用いる。D-013 独立判定は監督側の手配待ち。
+
+## 第72バッチ　JSlide の明示的な空ノートを含む文書の編集保存
+
+### 起点と指示書
+
+2026-12-07 UTC。公開 main の先端は第71独立判定 OK の `2eb3344e55e7ac9f7a0095d49d7f6a967a367d42`。共有ツリーの読み取り専用 Git は `e1b8e19` で46コミット古かった。公開 main から `target/batch72/main` に複製し、その `core.worktree` を共有ツリーに設定した。共有ツリーに未展開だった公開済みの `REVIEW_BATCH70R_CLAUDE.md` と `REVIEW_BATCH71.md` を起点から補った。
+
+22:52:29Z に `ls-remote`、`origin/main`、作業クローン HEAD の三者が起点に一致し、追跡差分0件を確認した。既存の未追跡は相談メモ3件、`docs/REVIEW_BATCH66_CLAUDE.md`、`.claude/scheduled_tasks.lock` の計5件。監督側原本を `docs/BATCH72_INSTRUCTIONS.md` に複写し、`cmp` 一致、SHA-256 `47354d46fb21b9cc16cde76fce3c7c91e24a836c81731ba2f4325043ec7794fa`。この1ファイルのみのコミット `866c1b2e06a27571298270c48461d3b938db4922` を main に push し、22:52:33Z に同じ三者一致と追跡差分0件を確認してから実装を開始した。照合票は `target/batch72/start-verification.json` と `instructions-push.json`。
+
+### 空配列が省略される段階と 422 の発生箇所
+
+`proposal.jslide` の1枚目を明示的な `notes_blocks: []`、2枚目を元どおりキー省略とした。先頭の空白と CRLF を含む同一バイト列を、変更前後それぞれのコア、release の office-web と office-inspect に渡した。
+
+| 段階 | 修正前の実測 | 修正後の実測 |
+|---|---|---|
+| `office_core::load → save(SingleText) → load` | 2枚とも読み込み時の `notes_blocks.len()` は0。正規書き出しで1枚目のキーを省略し、再読み込みした文書は元のモデルと等価 | 同じモデル・同じ正規形 |
+| HTTP GET と無編集 POST | ともに 200。GET の1枚目にはキーがなく、保存後の原本は全バイト一致 | ともに 200、原本は全バイト一致。元と同じ文字列を指定する POST も常設試験で確認 |
+| 隣接段落だけを編集する POST | 422、「保存すると項目 /slides/0/notes_blocks が失われます。」。ファイルの SHA-256 は元と同じ `ed9f9881…b546` | 200。正規形の1段落だけを変えた期待 JSON に一致。保存後の SHA-256 は `0e23fe7d…6158`。再オープンと office-inspect は成功 |
+
+空配列を明示した原本は1,108バイト。キー省略版と明示版はいずれも変更前後の正規出力が1,765バイトで全バイト一致し、内容ハッシュは `sha256:bb5f6725596eba2f5bfe2e6fde5256afcdd21e6aa7a15d3c109a0149256dc291`。非空版はノートの JSON 値を保ち、既存の内容ハッシュ `sha256:bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b` と一致した。実測値は `target/batch72/codec-comparison.json`。
+
+`Slide::notes_blocks` は Serde の `default` と `skip_serializing_if = "Vec::is_empty"` を持つ。読み込みで省略と空配列が同じ値になり、最初にキーが消えるのは型付きモデルの直列化時である。Web の GET も同じ型を直列化する。保存リクエストはリビジョンと編集命令を渡し、サーバーは原本を読み直して編集する。無編集なら `edit_file` が `None` を返して書き換えを省く。変更があれば `checked_json_save` は書き出して再読み込みしたモデルの一致を調べ、さらに `check_members` が原本と書き出し後の JSON のキーと配列要素を比較する。修正前はこの後者が空配列のキーにも存在を要求し、office-web がそのエラーを 422 に変換していた。ファイルの置き換えはこの検査の後に行われる。
+
+### 採用した修正と横断確認
+
+指示書の方針 (b) を採用した。既存のコーデック試験は既知の任意配列の空値を省略する正規形を定めており、内容ハッシュもそのバイト列から計算する。そこで原本のキーを比較する際に限り、型ごとに列挙した任意配列で値がちょうど `[]` の項目を省略形にそろえた。本文・ノート・子ブロックとリンクラベルをたどる際は型付きの既知ブロックとインラインを参照する。未知ブロックや拡張値内の同名キーも従来の存在検査を通る。非空のノート全体、その一要素、拡張の明示的な空配列と null を欠落させた対照例は、それぞれの欠落パスで拒否された。
+
+出荷用 HTTP の検査は、修正前後とも3形式の同じ30入力を使った。全30件で開く・無編集保存が成功し、原本は全バイト一致した。
+
+| 形式と対象 | 件数 | 編集 POST の修正前 → 修正後 |
+|---|---:|---|
+| JSlide の任意配列。スライドの `notes_blocks`、ルートの `layouts`、`meta.tags`、既知ブロックの `content`・`children`、テキストの `marks`、ノートの引用ブロックの子の `content`、二重リンク内の `marks` | 8 | 422 → 200、正規形で省略 |
+| JSlide の `placeholders`・`blocks`・`items`、リンクの `content`、未知ブロック直下とその独自ペイロード内の空配列、拡張配列、非空のノート | 8 | 200 → 200、全対象値を保持 |
+| JSheet の `meta.tags`、`named_ranges`、レイアウトシートの `merges`・`borders` | 4 | 422 → 200、正規形で省略 |
+| JSheet の列の `values`、印刷の `repeat_rows`、レイアウトの `cells`、表の `rows`・`columns`、拡張配列 | 6 | 200 → 200、空配列を保持 |
+| JMD のフロントマターの `tags`、`x-items`、`x-office:block_ids` | 3 | 200 → 200。空のタグは省略、拡張の空配列は保持、空の ID 副表には本文から決定した ID を出力 |
+| JSheet の数式列の保存値 `999` と空の `borders` を併記し、別の通常セルを編集 | 1 | 422 → 422。書き出しが保存値を null にするため、モデルの再読込比較で拒否し、ファイルは全バイト一致 |
+
+修正後に編集を受理した29件は HTTP 再オープンと office-inspect の終了0を確認し、両者の内容ハッシュを照合した。JSON 入力では編集した葉だけを更新した期待正規形とファイル全体が一致した。入力ごとのキー位置、応答、SHA-256 は `target/batch72/arrays-before.json` と `arrays-after.json` にある。
+
+旧 embed 5形を含む `tests/fixtures/legacy/embeds.jslide` からも明示的な空ノート付き原稿を生成した。Chrome の保存ボタンで、無編集は前後とも 200・全バイト一致、同じ隣接段落の編集は 422 から 200 に変わった。修正後は5個の embed を含む文書全体が期待 JSON に一致し、画面の再読み込みと office-inspect も成功した。記録は `target/batch72/browser-notes.json`。
+
+第71の要確認事項（接頭辞なしの種別名、接頭辞だけの名前、アセットの非名前空間属性 `style`）は監督側の判断待ち。今回の製品コードの差分は `crates/office-core/src/edit/structured.rs` に収まる。公開スキーマ、FORMAT_SPEC、DECISIONS、第71判定記録、種別判定とモデル定義は起点とバイト一致した。
+
+補足として7入力を別に比較した。正規のアセット embed の空の `content`・`children` でも編集が 422 から 200 に変わった。JSheet の表セル、レイアウトセル、名前付き値に置いた `[]` は前後とも隣接セルの編集後に値として残った。JSlide のルート `slides: []` は編集対象が0件で、前後ともコア往復と Web 無編集保存が成功した。`sheets: []` の JSheet は最小1枚の制約により、前後とも読み込み時に `/sheets` で拒否された。結果は `target/batch72/extra-arrays.json`。
+
+### 常設試験と全回帰
+
+製品 release の新規試験は5件。コア3件で、空ノートと非空ノートを持つ同一文書の往復・隣接段落の編集、JSheet の任意配列と保持すべき配列、非空ノート・未知の項目を欠落させた保存候補の拒否を検査する。Web 2件で、空ノート付き原稿の GET・無編集・同値編集・実編集と保存後の文書全体、実際に項目や数式列の保存値が失われる場合の 422 と元バイト維持を検査する。旧期待値が空の `borders` による拒否だったコアと ZIP の既存2試験を更新した。ZIP では空ノートの編集が通り、別の明示的な `attrs: {}` が落ちる場合は ZIP 内原本の正しいパスで拒否される。
+
+| 対象 | 第71 | 第72 成功 | 増分 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|---:|
+| 製品 release | 261 | 266 | +5 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 | 0 |
+| サービス | 39 | 39 | 0 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 | 0 |
+| Chrome 互換 | 3 | 3 | 0 | 0 | 0 |
+| 合計 | 394 | 399 | +5 | 0 | 0 |
+
+製品の `--list` と本実行の成功名を重複数込みで比較し、第71の261件すべてと追加5件の一致を確認した。ほかの5構成は第71と試験名・件数が一致した。Rust の measured・filtered out、Chrome の cancelled・skipped・todo はいずれも0件。上表と別集計の TCP/HTTP スモークは従来3原稿に空ノート付き1原稿を加えた4件が成功し、保存後の実行ファイル office-inspect の内容ハッシュ・件数も一致した。
+
+`cargo fmt --all --check` は製品・デスクトップ・共同編集の3構成で終了0・出力0バイト。`cargo clippy --all-targets -- -D warnings` は製品・デスクトップ GUI 有効／無効・共同編集の4構成で終了0・警告0件。サービスは release ビルドから別置きした office-mcp と office-inspect、Chrome は同じビルドの office-web を使用した。3実行ファイルの SHA-256 はコピー元と同じで、試験前後でも一致した。製品の stdio、inspect、PDF の export・invoice 試験の実行先4件も照合した。 全回帰後、最終ソースから release を再ビルドし、office-mcp・office-inspect・office-web の3本が試験に使った実行ファイルと SHA-256 で一致した（`target/batch72/log/final-bin.sha256`）。
+
+全コマンドで `TMPDIR=/tank/userdata/codex-tmp` を使用した。この環境ではリポジトリ直下で `target/batch72/regress.sh` に `bins`、`product`、`desktop`、`service`、`collab`、`browser`、`quality` を渡すと再実行できる。製品本体は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`。デスクトップは単独 manifest の既定構成と `--no-default-features`、共同編集は専用 manifest、サービスは実行ファイル指定の `unittest discover`、Chrome は `node --test crates/office-web/tests/legacy-blocks.cjs` を使った。回帰対象を個別に再現するには、リポジトリ直下で `cargo test --release -p office-core --test structured_edit empty_and_populated_slide_notes_round_trip_through_a_neighboring_edit`、`cargo test --release -p office-web slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_changes`、`python3 -B crates/office-web/tests/smoke.py` を実行する。構成別のログ・開始終了時刻と終了コードは `target/batch72/log/`、試験名の差分と集計は `target/batch72/regression-summary.json`。D-013 独立判定は監督側の手配待ち。

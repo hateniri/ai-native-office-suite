@@ -350,6 +350,81 @@ fn editing_one_invoice_cell_changes_its_hash_and_preserves_the_whole_book() {
 }
 
 #[test]
+fn slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_changes() {
+    let mut deck: Value = serde_json::from_slice(PROPOSAL).unwrap();
+    deck["slides"][0]["notes_blocks"] = json!([]);
+    let bytes = serde_json::to_vec(&deck).unwrap();
+    let sample = Sample::named("empty-notes.jslide", &bytes);
+    let view = sample.model();
+    for edits in [
+        json!([]),
+        json!([slide_body(&view, "初週は二つの現場で試します。")]),
+    ] {
+        let reply = sample.save(&view, edits);
+        assert_eq!(reply.status, 200);
+        assert_eq!(serde_json::from_slice::<Value>(&reply.body).unwrap(), view);
+        assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    }
+    let op = slide_body(&view, "改訂した段落");
+    let reply = sample.save(&view, json!([op]));
+    assert_eq!(
+        reply.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&reply.body).unwrap(),
+        sample.model()
+    );
+    deck["slides"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("notes_blocks");
+    deck["slides"][0]["blocks"][0]["items"][0]["content"][0]["text"] = op["text"].clone();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
+        deck
+    );
+}
+
+#[test]
+fn empty_arrays_do_not_mask_loss_of_other_source_data() {
+    let mut deck: Value = serde_json::from_slice(PROPOSAL).unwrap();
+    deck["slides"][0]["notes_blocks"] = json!([]);
+    deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = json!({});
+    let mut sheet: Value = serde_json::from_slice(INVOICE).unwrap();
+    sheet["sheets"][1]["borders"] = json!([]);
+    let computed = sheet["sheets"][0]["columns"][4]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    sheet["sheets"][0]["rows"][0]["cells"][computed] = json!(999);
+    for (name, original, message) in [
+        ("test.jslide", deck, "/slides/0/blocks/0/items/0/attrs"),
+        ("test.jsheet", sheet, "数式列の保存値"),
+    ] {
+        let bytes = serde_json::to_vec(&original).unwrap();
+        let sample = Sample::named(name, &bytes);
+        let view = sample.model();
+        let edit = if name == "test.jslide" {
+            slide_body(&view, "改訂した段落")
+        } else {
+            quantity(&view, "4")
+        };
+        let reply = sample.save(&view, json!([edit]));
+        assert_eq!(reply.status, 422);
+        assert!(
+            serde_json::from_slice::<Value>(&reply.body).unwrap()["error"]
+                .as_str()
+                .unwrap()
+                .contains(message)
+        );
+        assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn editing_one_proposal_block_changes_its_hash_and_preserves_the_whole_deck() {
     let mut source: Value = serde_json::from_slice(PROPOSAL).unwrap();
     source["slides"][0]["blocks"][0]["items"]
