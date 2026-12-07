@@ -5493,3 +5493,9 @@ for file in "${allowed[@]}"; do outside+=(":(exclude)$file"); done
 ~~~
 
 実装コミット後の再照合では `--cached` を外し、起点と対象コミットを2点指定する。
+
+### 第69バッチの main 反映
+
+指示書 `1b59dee0b9360c9e0c7c4e61b232c5136b26cfd1` を親とする仕様反映コミット `d28b677ce76bc8e28be16a2dc5118de46a0b17de` を main に push した。2026-12-07T15:02:47Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこの完全ハッシュで一致した。追跡差分は0件、未追跡は起点と同じ4件だった。`target/batch69/implementation-push.json` に照合値と作業ツリーの状態を記録した。
+
+2026-12-07T15:03:19Z に別クローンへ公開 main を fetch し、取得した同一コミットの8ファイルを作業ツリーとバイト単位で照合した。各 SHA-256 は `target/batch69/published-documents.json` にある。本節だけを追記した反映記録コミットについても、完全ハッシュ、三者一致、作業ツリー状態、照合時刻 UTC を `target/batch69/push-verification.json` に記録する。第69バッチの D-013 独立判定は監督側の手配事項である。
