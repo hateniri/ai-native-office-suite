@@ -1,0 +1,73 @@
+{
+  "format": "jslide",
+  "format_version": "1.0",
+  "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z0",
+  "meta": {
+    "title": "旧形式の埋め込み",
+    "language": "ja-JP",
+    "created_at": "2026-12-07T09:00:00+09:00",
+    "updated_at": "2026-12-07T09:00:00+09:00"
+  },
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "slides": [
+    {
+      "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z1",
+      "layout": "title-and-body",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z2",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "隣の段落"
+                }
+              ]
+            },
+            {
+              "attrs": {
+                "source": "other.jmd"
+              },
+              "content": [],
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z3",
+              "type": "embed"
+            },
+            {
+              "attrs": {
+                "source": "data/集計.jsheet",
+                "view": "table"
+              },
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z4",
+              "type": "embed"
+            },
+            {
+              "attrs": {
+                "source": "https://example.test/a.png"
+              },
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z5",
+              "type": "embed"
+            },
+            {
+              "attrs": {
+                "caption": "x"
+              },
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z6",
+              "type": "embed"
+            },
+            {
+              "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z7",
+              "type": "embed"
+            }
+          ]
+        }
+      ],
+      "notes": ""
+    }
+  ]
+}

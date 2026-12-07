@@ -175,9 +175,69 @@ fn asset_reference_with_extension_attrs_survives_an_adjacent_edit() {
     let reopened = json(&canonical(&doc));
     assert_eq!(reopened["slides"][0]["notes_blocks"][0], original);
     assert_eq!(reopened["meta"]["title"], "修正版");
+}
 
-    deck["slides"][0]["notes_blocks"][0]["attrs"] = json!({"source": "../outside.png"});
-    assert!(load(&bytes(&deck)).is_err());
+#[test]
+fn legacy_slide_embeds_survive_save_and_neighboring_paragraph_edit() {
+    use office_core::{FileEdit, TextEdit, TextPart, edit_file};
+
+    let source = include_str!("../../../tests/fixtures/legacy/embeds.jslide");
+    let doc = round_trip(source.as_bytes());
+    assert_eq!(canonical(&doc), source.as_bytes());
+    let Document::Slides(deck) = &doc else {
+        panic!()
+    };
+    let (paragraph, embeds) = deck.slides[0].blocks[0].items.split_first().unwrap();
+    assert_eq!(embeds.len(), 5);
+    assert!(
+        embeds
+            .iter()
+            .all(|block| matches!(block, Block::Unknown { raw } if raw["type"] == "embed"))
+    );
+
+    let edit = FileEdit::Block(TextEdit {
+        block_id: paragraph.id().unwrap(),
+        inline_path: vec![0],
+        part: TextPart::Text,
+        text: "編集した段落".into(),
+    });
+    let edited = edit_file(source.as_bytes(), &[edit]).unwrap().unwrap();
+    assert_eq!(
+        edited,
+        source.replace("隣の段落", "編集した段落").as_bytes()
+    );
+    assert_eq!(canonical(&load(&edited).unwrap()), edited);
+}
+
+#[test]
+fn only_asset_embeds_require_known_block_content() {
+    let mut deck = json(PROPOSAL);
+    let note = &mut deck["slides"][0]["notes_blocks"][0];
+    note["type"] = json!("embed");
+    note["content"] = json!({"plugin": [null, 2]});
+    let asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png";
+    for attrs in [
+        json!({"source": "../outside.png"}),
+        json!({"source": asset, "caption": 1}),
+        json!(["future"]),
+        Value::Null,
+    ] {
+        deck["slides"][0]["notes_blocks"][0]["attrs"] = attrs;
+        assert_eq!(json(&canonical(&round_trip(&bytes(&deck)))), deck);
+    }
+    deck["slides"][0]["notes_blocks"][0]["attrs"] = json!({"source": asset});
+    assert_eq!(
+        load(&bytes(&deck)).unwrap_err().location,
+        "/slides/0/notes_blocks/0/content"
+    );
+
+    let note = &mut deck["slides"][0]["notes_blocks"][0];
+    note["attrs"] = Value::Null;
+    note["id"] = json!("invalid");
+    assert_eq!(
+        load(&bytes(&deck)).unwrap_err().location,
+        "/slides/0/notes_blocks/0/id"
+    );
 }
 
 #[test]

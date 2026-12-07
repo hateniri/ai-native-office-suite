@@ -45,39 +45,52 @@ async function original(format) {
     return JSON.stringify(deck);
 }
 
+async function openInBrowser(t, format, input) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-legacy-"));
+    t.after(() => fs.rm(dir, {recursive: true, force: true}));
+    const file = path.join(dir, "legacy." + format);
+    await fs.writeFile(file, input);
+    const server = spawn(process.env.OFFICE_WEB_BIN || "office-web", [file, "0"], {stdio: ["ignore", "pipe", "inherit"]});
+    t.after(() => server.kill());
+    const lines = createInterface({input: server.stdout});
+    const [url] = await Promise.race([
+        once(lines, "line"),
+        once(server, "exit").then(([code]) => { throw Error("office-web exited with " + code); }),
+    ]);
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+    const browser = await chromium.launch(process.env.CHROME_BIN
+        ? {executablePath: process.env.CHROME_BIN} : {channel: "chrome"});
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const requests = [];
+    page.on("request", request => requests.push(request.url()));
+    await page.goto(url);
+    const blocks = page.locator("#blocks");
+    const save = async () => {
+        const reply = page.waitForResponse(r => r.url() === url + "api/document" && r.request().method() === "POST");
+        await page.locator("#save").click();
+        const response = await reply;
+        assert.equal(response.status(), 200, await response.text());
+        await page.locator("#receipt").waitFor();
+    };
+    const allowed = ["", "api/document", "app.js", "dom.js", "sheets.js", "style.css"].map(p => url + p);
+    t.after(() => assert.deepEqual(requests.filter(request => !allowed.includes(request)), []));
+    return {file, page, url, blocks, save};
+}
+
+async function assertPlaceholder(blocks, block) {
+    const placeholder = blocks.locator("details#b-" + block.id);
+    assert.equal(await placeholder.locator("summary").textContent(), "原文を保持 · " + block.type);
+    assert.equal(await placeholder.locator("textarea, table").count(), 0);
+}
+
 for (const format of ["jmd", "jslide"]) {
     test(format + " renders asset references and preserves retired blocks across a neighboring edit", async t => {
-        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-legacy-"));
-        t.after(() => fs.rm(dir, {recursive: true, force: true}));
-        const file = path.join(dir, "legacy." + format);
         const input = await original(format);
-        await fs.writeFile(file, input);
-        const server = spawn(process.env.OFFICE_WEB_BIN || "office-web", [file, "0"], {stdio: ["ignore", "pipe", "inherit"]});
-        t.after(() => server.kill());
-        const lines = createInterface({input: server.stdout});
-        const [url] = await Promise.race([
-            once(lines, "line"),
-            once(server, "exit").then(([code]) => { throw Error("office-web exited with " + code); }),
-        ]);
-        assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
-        const browser = await chromium.launch(process.env.CHROME_BIN
-            ? {executablePath: process.env.CHROME_BIN} : {channel: "chrome"});
-        t.after(() => browser.close());
-        const page = await browser.newPage();
-        const requests = [];
-        page.on("request", request => requests.push(request.url()));
-        await page.goto(url);
-        const blocks = page.locator("#blocks");
+        const {file, page, url, blocks, save} = await openInBrowser(t, format, input);
         const model = async () => (await page.request.get(url + "api/document")).json();
         const items = view => format === "jmd" ? view.blocks : view.slides[0].blocks[0].items;
         const before = items(await model());
-        const save = async () => {
-            const reply = page.waitForResponse(r => r.url() === url + "api/document" && r.request().method() === "POST");
-            await page.locator("#save").click();
-            const response = await reply;
-            assert.equal(response.status(), 200, await response.text());
-            await page.locator("#receipt").waitFor();
-        };
         await save();
         assert.equal(await fs.readFile(file, "utf8"), input);
         for (const mode of ["read", "edit"]) {
@@ -85,9 +98,7 @@ for (const format of ["jmd", "jslide"]) {
             const protectedBlocks = [before[1], before[2], before[4], before[6]];
             if (format === "jslide") protectedBlocks.push(before[7]);
             for (const block of protectedBlocks) {
-                const placeholder = blocks.locator("details#b-" + block.id);
-                assert.equal(await placeholder.locator("summary").textContent(), "原文を保持 · " + block.type);
-                assert.equal(await placeholder.locator("textarea, table").count(), 0);
+                await assertPlaceholder(blocks, block);
             }
             const visible = await blocks.innerText();
             assert.ok(!visible.includes(columnText) && !visible.includes(sheetCaption));
@@ -110,7 +121,24 @@ for (const format of ["jmd", "jslide"]) {
             assert.ok(saved.includes("::: plugin.future version=2\n独自の原文\n:::"));
             assert.ok(saved.includes("source=" + asset) && saved.includes("sheet=" + sheet));
         }
-        const allowed = ["", "api/document", "app.js", "dom.js", "sheets.js", "style.css"].map(p => url + p);
-        assert.deepEqual(requests.filter(request => !allowed.includes(request)), []);
     });
 }
+
+test("legacy JSlide embeds remain opaque when saving and editing a neighboring paragraph", async t => {
+    const input = await fs.readFile(path.join(fixtures, "legacy/embeds.jslide"), "utf8");
+    const {file, page, blocks, save} = await openInBrowser(t, "jslide", input);
+    const embeds = JSON.parse(input).slides[0].blocks[0].items.filter(b => b.type === "embed");
+    assert.equal(embeds.length, 5);
+    await save();
+    assert.equal(await fs.readFile(file, "utf8"), input);
+    for (const mode of ["read", "edit"]) {
+        await page.locator("#" + mode).click();
+        for (const embed of embeds) await assertPlaceholder(blocks, embed);
+    }
+    await page.getByLabel("段落の本文", {exact: true}).fill("編集した段落");
+    await save();
+    assert.equal(await fs.readFile(file, "utf8"), input.replace("隣の段落", "編集した段落"));
+    await page.reload();
+    await blocks.getByText("編集した段落", {exact: true}).waitFor();
+    for (const embed of embeds) await assertPlaceholder(blocks, embed);
+});

@@ -14,22 +14,12 @@ static FILE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         .expect("bundled schema is JSON")
 });
 
-// Preserve old sheet references and asset references with unfamiliar metadata.
-fn opaque_embed_attrs() -> Value {
-    let asset = &FILE_SCHEMA["$defs"]["assetEmbedAttrs"];
-    serde_json::json!({"type": "object", "anyOf": [
-        {"required": ["sheet"]},
-        {"required": ["source"], "properties": {"source": FILE_SCHEMA["$defs"]["id"]}},
-        {"required": ["view"], "properties": {"view": {"type": "string", "pattern": "^range(:|$)"}}},
-        {"required": ["source"], "properties": asset["properties"], "not": asset}
-    ]})
-}
-
 pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
-    static ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-        jsonschema::draft202012::new(&opaque_embed_attrs()).expect("valid opaque embed schema")
+    static ASSET_ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+        jsonschema::draft202012::new(&FILE_SCHEMA["$defs"]["assetEmbedAttrs"])
+            .expect("bundled asset embed schema is valid")
     });
-    attrs.is_some_and(|attrs| ATTRS.is_valid(attrs))
+    !attrs.is_some_and(|attrs| ASSET_ATTRS.is_valid(attrs))
 }
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
@@ -38,9 +28,11 @@ static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let mut schema = FILE_SCHEMA.clone();
     let block = &mut schema["$defs"]["block"];
     block["else"] = Value::Bool(true);
-    block["if"]["not"] = serde_json::json!({
-        "properties": {"type": {"const": "embed"}, "attrs": opaque_embed_attrs()},
-        "required": ["attrs"]
+    // Only asset embeds have a known payload. Apply the same test as the block decoder.
+    block["if"]["if"] = serde_json::json!({"properties": {"type": {"const": "embed"}}});
+    block["if"]["then"] = serde_json::json!({
+        "required": ["attrs"],
+        "properties": {"attrs": {"$ref": "#/$defs/assetEmbedAttrs"}}
     });
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)

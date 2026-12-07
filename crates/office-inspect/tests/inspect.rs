@@ -18,6 +18,11 @@ fn reads_each_fixture_with_its_canonical_digest() {
             "slides: 2",
             "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
         ),
+        (
+            "legacy/embeds.jslide",
+            "blocks: 6",
+            "b13f85c51f7f6a7a8071f27c7999035b18bad724496b12bc72dfbf8840d64c22",
+        ),
     ] {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures")

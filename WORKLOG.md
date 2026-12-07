@@ -5636,3 +5636,94 @@ fmt は製品・デスクトップ・共同編集の3件とも終了0、出力0�
 指示書 `2d1d4a29c73e66246ce9c79c679db53a19c308ce` を親とする実装コミット `6ff58597f0855e2c677fe6753fb23fb5775fd6db` を main に push した。2026-12-07T17:02:44Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこのハッシュで一致した。追跡差分は0件、未追跡は起点からの相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の4件だった。照合値は `target/batch70/implementation-push.json` にある。
 
 2026-12-07T17:03:24Z に別の空のリポジトリへ公開 main を取得し、起点から変わった24ファイルを作業ツリーの内容とバイト単位で照合した。全件一致し、各 SHA-256 を `target/batch70/published-files.json` に記録した。本節の反映記録コミットの完全ハッシュ、三者一致、作業ツリー状態、照合時刻 UTC は `target/batch70/push-verification.json` に記録する。D-013 の独立判定は監督側の手配を待つ。
+
+## 第70Rバッチ　旧 JSlide の embed の読み込みと保存
+
+### 起点と指示書
+
+第70バッチ独立判定 NG の記録 `be60e34570a8ba7a33c8cc477df02e0367f804dd` を起点とした。開始時の `ls-remote` はこの値で、共有ツリー直下の読み取り専用 `.git` は `origin/main` が `a50e352d7fbd3d9a08da08531d16543425e73b12`、HEAD が `e1b8e19e85e0a663d01b84235ab09c0cbde36403` だった。
+
+公開 main を `git clone --no-checkout --single-branch --branch main --reference-if-able "$PWD/.git"` で `target/batch70r/main` に複製した。複製側の `core.worktree` を共有ツリーの絶対パスに設定し、既設の `.git/info/exclude` を引き継ぎ、`git read-tree HEAD` で index を作った。起点と実ファイルの追跡差分は判定記録 `docs/REVIEW_BATCH70.md` の欠落1件だった。これを起点から復元した。
+
+2026-12-07T18:41:53Z に `ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD が起点に一致した。正式指示書を `docs/BATCH70R_INSTRUCTIONS.md` に複写し、`cmp` で全バイトを照合した。その1件だけを `b786ef6f3f4ea1a2c94641fb2c9652c9fa22a75e` として push し、18:41:59Z に再度三者一致を確認した。両時点とも追跡差分0件、未追跡は既存の相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の計4件。照合値は `target/batch70r/{start-verification,instructions-push}.json` にある。
+
+### 読み込みと書き出しの扱い
+
+`crates/office-core/src/json.rs` にあった旧形の列挙を削除した。読み込み用の構造検証器とブロックのデコードは、いずれも公開スキーマの `$defs/assetEmbedAttrs` を基準にする。これを満たす `attrs` がある `embed` には既知ブロックの構造検証を適用する。それ以外はブロック全体を `Block::Unknown` で保持する。これにより `attrs` の省略、未知の型や属性、空の配列なども、元の位置と内容のまま書き戻せる。ブロック共通の ID と種別の検証はすべての形に適用される。
+
+FORMAT_SPEC 2.3 は他ファイルの ID・パスや表示形式を記載し、2.1 は `attrs` を必須としていない。仕様本文を維持し、これらの入力を開いて保持できるようにして、独立判定の「NG とする理由」2に対応した。1.6・8.3 に沿って Web は不透明ブロックを既存の「原文を保持 · embed」で表示する。正規の書き出し形は引き続き公開スキーマで厳格に検証する。既存文書の無損失な書き戻しには、読み込み側と同じ互換条件を用いる。
+
+**要確認**　公開スキーマは `plugin.keiri.summary` などのプラグイン種別、`x-` で始まる種別、アセット `embed` に付いた `x-plugin:style` などの拡張属性を拒否する。FORMAT_SPEC 1.7・8.1・8.3 の拡張および未知項目の扱いとの食い違いは、判定側が挙げた留意事項として監督側の確認に残す。
+
+### 互換性の自己検証
+
+`tests/fixtures/legacy/embeds.jslide` は編集できる段落に続けて、他ファイルパス `other.jmd`、`data/集計.jsheet` と `view=table`、外部 URL、`caption` のみ、`attrs` の省略を置いた正規化済みの試験原稿である。先頭の embed には明示的な空の `content` もある。コア・office-inspect・Chrome の3経路で同じ原稿を使う。
+
+5形を1ファイルに1形ずつ書き、第70バッチの出荷用 `office-inspect` で開いた。3種類の `source` ではパスのパターン検証に失敗し、残り2形では `source` または `attrs` の必須検証に失敗した（5件とも終了1）。修正版で同一バイトの5ファイルを個別に開くと、すべて `office-inspect` が終了0になった。各ファイルを `office-web` の HTTP API で無編集保存し、全バイトが入力と一致した。隣の段落を編集すると、出力はその段落の文字を置換した期待バイト列に一致した。保存後の Web 再読み込みと `office-inspect` の再実行にも成功した。形ごとの終了コードと SHA-256 は `target/batch70r/legacy-{before,after}.json` にある。
+
+共通の試験原稿の SHA-256 は `b13f85c51f7f6a7a8071f27c7999035b18bad724496b12bc72dfbf8840d64c22`。CLI の既存の正規化ハッシュ試験にこの原稿を加えた。Chrome の追加試験では、5ブロックそれぞれの閲覧・編集表示、無編集保存の全バイト、隣の段落の編集後の全バイトと再表示を照合した。参照先への通信は0件。既存の JMD・JSlide のブラウザー試験でも旧段組み・範囲参照・未知属性付きアセットの保持を確認した。
+
+公開スキーマを Python の `jsonschema` 4.25.1（Draft 2020-12、FormatChecker 有効）に直接渡し、本文とノートで各36ケース、ACL で6ケースの計78件を照合した。アセットパスと文字列の caption は受理され、`columns`、旧 `embed:sheet`、他ファイルパス、URL、`attrs` の欠落などは拒否された。ACL は `inherit: true` だけを受理した。結果と公開スキーマ2件の SHA-256 は `target/batch70r/schema-verification.json` にある。従来のコア試験にあった `../outside.png` の読み込み拒否は今回の契約に合わせて保持の検査に替え、公開スキーマの親ディレクトリ参照の拒否は継続して検査した。
+
+### 再現手順
+
+リポジトリ直下で実行する。Rust ワークスペース、GTK/WebKit を使うデスクトップ、Poppler、サービスの Python 依存、Chrome と `playwright-core` を導入した環境を使う。`CARGO_TARGET_DIR` は絶対パスとする。
+
+```bash
+set -eu
+root=$PWD
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+cargo fmt --all --check
+cargo build --release --locked --offline --workspace --bins
+shipping=$(mktemp -d)
+cp "$CARGO_TARGET_DIR/release"/office-{inspect,mcp,web} "$shipping/"
+(cd "$shipping" && sha256sum office-mcp office-inspect > SHA256SUMS)
+RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+cargo test --release --locked --offline --workspace -- --list
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+
+"$shipping/office-inspect" tests/fixtures/legacy/embeds.jslide
+OFFICE_WEB_BIN="$shipping/office-web" node --test crates/office-web/tests/legacy-blocks.cjs
+python3 -B crates/office-web/tests/smoke.py
+(
+  cd services/workflow-langgraph
+  export OFFICE_MCP_BIN="$shipping/office-mcp"
+  export OFFICE_INSPECT_BIN="$shipping/office-inspect"
+  "${SERVICE_PYTHON:-python3}" -B -m unittest discover -v -s tests
+)
+(cd "$shipping" && sha256sum -c SHA256SUMS)
+(
+  if [[ -n ${DESKTOP_ENV:-} ]]; then source "$DESKTOP_ENV"; fi
+  app=crates/office-desktop/Cargo.toml
+  cargo fmt --manifest-path "$app" --all --check
+  for flags in '' --no-default-features; do
+    cargo test --locked --offline --manifest-path "$app" $flags
+    cargo clippy --locked --offline --manifest-path "$app" $flags --all-targets -- -D warnings
+  done
+)
+exp=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+```
+
+この機の実測コマンドと環境設定は `target/batch70r/regress.sh` にある。製品は `target/batch70/cargo-env.sh`、デスクトップは `target/batch62/env.sh` の導入済みツールを使った。サービスでは出荷用の release 実行ファイル2本を tmpfs に複写し、仮想環境と一時領域も tmpfs を使った。ブラウザー試験の `NODE_PATH` は `target/batch70/js-tools/node_modules` を指定した。
+
+5形を個別に再検証するには `python3 target/batch70r/check_legacy.py before` と `python3 target/batch70r/check_legacy.py after` をリポジトリ直下で順に実行する。公開スキーマの確認表は `jsonschema` を導入した Python で `target/batch70r/check_schema.py` を実行する。Cargo の公開スキーマ試験だけを抽出するコマンドは `cargo test --release --locked --offline -p office-core --test codec published_` である。
+
+### 回帰の実測
+
+| 対象 | 成功 | 第70バッチからの増分 | 失敗 | 無視 | 開始–終了（2026-12-07 UTC） |
+|---|---:|---:|---:|---:|---|
+| 製品 release | 259 | +2 | 0 | 0 | 18:47:47–19:21:55 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 0 | 18:45:27–19:03:54 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 0 | 19:03:54–19:10:05 |
+| サービス（出荷用 release） | 39 | 0 | 0 | 0 | 18:57:04–19:08:19 |
+| 共同編集 | 79 | 0 | 0 | 0 | 18:45:33–18:58:29 |
+| Chrome 互換試験（別集計） | 3 | +1 | 0 | 0 | 18:57:03–18:57:50 |
+
+製品 release は第70バッチの257件を全件含み、登録名（`--list`）と実際に成功した259件の名前が重複数まで一致した。増分2件は `legacy_slide_embeds_survive_save_and_neighboring_paragraph_edit` と `only_asset_embeds_require_known_block_content`。前者は5ブロックが不透明であることと、無編集・隣接段落編集後の保存と再読み込みを検査する。後者は配列・null・型の違う caption を含む旧属性で独自の content を保持すること、正規のアセットでは不正な content を拒否すること、不透明な embed でも不正な ID を拒否することを検査する。CLI は既存試験の入力を1件増やした。Chrome は上表のとおり既存2件に新規1件を加えた。Rust の measured・filtered out も全構成で0件だった。
+
+fmt は3構成とも終了0・出力0バイト。Clippy は製品、デスクトップ両構成、共同編集の全ターゲットで警告0件。既存 Web HTTP スモークは JMD・JSheet・JSlide の3形式で成功した。サービスは39件を 666.627 秒で実行して `OK`。ビルド直後と、サービス試験に使用した2本の実行ファイルの試験前後の SHA-256 が一致した。製品の stdio・inspect・export・invoice の4試験実行体が使うバイナリのパスも release の出力先と照合した。各コマンドの開始・終了 UTC、出力、終了コードは `target/batch70r/log/`、集計は `target/batch70r/regression-summary.json` にある。
+
+本番コードの差分は `crates/office-core/src/json.rs` の1件。起点からの変更は指示書、コア実装、試験コード3件、試験原稿、WORKLOG の7件である。公開スキーマ2件、仕様本文4件、決定台帳、第70バッチの独立判定記録は起点と一致した。第70バッチの独立判定は NG。第70Rバッチの D-013 再判定は監督側の手配を待つ。
