@@ -6,7 +6,7 @@ fn reads_each_fixture_with_its_canonical_digest() {
         (
             "weekly-report.jmd",
             "blocks: 26",
-            "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
+            "c7a21cc7a9bec37de6639f963d4a074768a692630d7034c83ff8bb9467f2d435",
         ),
         (
             "invoice.jsheet",

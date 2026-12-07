@@ -394,13 +394,10 @@ fn block(node: Node<'_>, lines: &[&str], markers: &BTreeMap<usize, Marker>) -> B
                 .strip_prefix("{{embed:")
                 .and_then(|s| s.strip_suffix("}}"))
                 && !s.contains('\n')
-                && let Some(mut fields) = attrs::parse(s)
+                && let Some(fields) = attrs::parse(s)
             {
                 if fields.contains_key("sheet") && fields.contains_key("source") {
                     return opaque("markdown.raw", &raw);
-                }
-                if let Some(sheet) = fields.remove("sheet") {
-                    fields.insert("source".into(), sheet);
                 }
                 let mut b = new_block(BlockKind::Embed);
                 b.attrs = fields;

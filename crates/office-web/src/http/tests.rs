@@ -6,7 +6,7 @@ use std::{fs, path::PathBuf};
 const REPORT: &[u8] = include_bytes!("../../../../tests/fixtures/weekly-report.jmd");
 const INVOICE: &[u8] = include_bytes!("../../../../tests/fixtures/invoice.jsheet");
 const PROPOSAL: &[u8] = include_bytes!("../../../../tests/fixtures/proposal.jslide");
-const GOLDEN: &str = "sha256:18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110";
+const GOLDEN: &str = "sha256:c7a21cc7a9bec37de6639f963d4a074768a692630d7034c83ff8bb9467f2d435";
 
 struct Sample {
     directory: PathBuf,

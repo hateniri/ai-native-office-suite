@@ -51,7 +51,7 @@ fn edit_and_reopen_report() {
         "report.jmd",
         REPORT,
         |v| text_edit(&v["blocks"][0], "点検アプリの進捗（確認済み）"),
-        "sha256:7578a66ba578eab28a990a3152f60f26759b9ab672c7a2e52847e402d80ad081",
+        "sha256:cff61022fbc7482aab34abeeab72bdb4790fda05805fb163c9d87d68aea7d14a",
     );
 }
 

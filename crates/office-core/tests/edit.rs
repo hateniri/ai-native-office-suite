@@ -44,7 +44,7 @@ fn heading_list_and_rich_paragraph_edits_keep_their_structure() {
         "# 今週の進捗",
         "- 端末を再確認",
         "{検査|てんけん}",
-        "{{ref:figure:計測結果}}",
+        "{{ref:table:作業分担}}",
         "audience=",
     ] {
         assert!(written.contains(word), "{word}");

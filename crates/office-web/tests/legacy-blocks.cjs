@@ -1,0 +1,116 @@
+// Run with node --test, playwright-core, Chrome, and a built office-web executable.
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { createInterface } = require("node:readline");
+const { test } = require("node:test");
+const { chromium } = require("playwright-core");
+
+const fixtures = path.resolve(__dirname, "../../../tests/fixtures");
+const asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png";
+const sheet = "01J9Z3K7Q8M2N4P6R8T0V2X4Y7";
+const columnText = "段組みの内側";
+const sheetCaption = "元シートの範囲";
+const assetCaption = "同梱した図";
+const imageLabel = "既存の画像表示名";
+
+async function original(format) {
+    if (format === "jmd") {
+        const report = await fs.readFile(path.join(fixtures, "weekly-report.jmd"), "utf8");
+        const header = report.slice(0, report.indexOf("\n---\n") + 5);
+        return [header, "# 表題", "::: columns\n" + columnText + "\n:::",
+            `{{embed:sheet=${sheet} view=range:集計!A1:D8 caption="${sheetCaption}"}}`,
+            `{{embed:source=${asset} caption="${assetCaption}"}}`,
+            "::: plugin.future version=2\n独自の原文\n:::", "生成時の値は12秒。",
+            `{{embed:source=${asset} view=range:A1:D8 caption="${sheetCaption}"}}\n`].join("\n\n");
+    }
+    const deck = JSON.parse(await fs.readFile(path.join(fixtures, "proposal.jslide"), "utf8"));
+    const items = deck.slides[0].blocks[0].items;
+    const id = n => "01J9Z3K7Q8M2N4P6R8T0V2X4Z" + n;
+    items.push(
+        {id: id(1), type: "columns", attrs: {widths: [1, 2]}, children: [
+            {id: id(2), type: "paragraph", content: [{t: "text", text: columnText}]}
+        ], "x-original": null},
+        {id: id(3), type: "embed", attrs: {source: sheet, view: "range:集計!A1:D8", caption: sheetCaption}, content: []},
+        {id: id(4), type: "embed", attrs: {source: asset, caption: assetCaption}},
+        {id: id(5), type: "plugin.future", content: {opaque: [null, 2]}, attrs: []},
+        {id: id(6), type: "paragraph", content: [{t: "text", text: "生成時の値は12秒。"}]},
+        {id: id(7), type: "embed", attrs: {source: asset, view: "range:A1:D8", caption: sheetCaption}},
+        {id: id(8), type: "embed", attrs: {source: asset, "x-plugin:style": {palette: [null, 2]}}, children: []},
+        {id: id(9), type: "image", attrs: {source: asset, view: imageLabel}}
+    );
+    return JSON.stringify(deck);
+}
+
+for (const format of ["jmd", "jslide"]) {
+    test(format + " renders asset references and preserves retired blocks across a neighboring edit", async t => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-legacy-"));
+        t.after(() => fs.rm(dir, {recursive: true, force: true}));
+        const file = path.join(dir, "legacy." + format);
+        const input = await original(format);
+        await fs.writeFile(file, input);
+        const server = spawn(process.env.OFFICE_WEB_BIN || "office-web", [file, "0"], {stdio: ["ignore", "pipe", "inherit"]});
+        t.after(() => server.kill());
+        const lines = createInterface({input: server.stdout});
+        const [url] = await Promise.race([
+            once(lines, "line"),
+            once(server, "exit").then(([code]) => { throw Error("office-web exited with " + code); }),
+        ]);
+        assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
+        const browser = await chromium.launch(process.env.CHROME_BIN
+            ? {executablePath: process.env.CHROME_BIN} : {channel: "chrome"});
+        t.after(() => browser.close());
+        const page = await browser.newPage();
+        const requests = [];
+        page.on("request", request => requests.push(request.url()));
+        await page.goto(url);
+        const blocks = page.locator("#blocks");
+        const model = async () => (await page.request.get(url + "api/document")).json();
+        const items = view => format === "jmd" ? view.blocks : view.slides[0].blocks[0].items;
+        const before = items(await model());
+        const save = async () => {
+            const reply = page.waitForResponse(r => r.url() === url + "api/document" && r.request().method() === "POST");
+            await page.locator("#save").click();
+            const response = await reply;
+            assert.equal(response.status(), 200, await response.text());
+            await page.locator("#receipt").waitFor();
+        };
+        await save();
+        assert.equal(await fs.readFile(file, "utf8"), input);
+        for (const mode of ["read", "edit"]) {
+            await page.locator("#" + mode).click();
+            const protectedBlocks = [before[1], before[2], before[4], before[6]];
+            if (format === "jslide") protectedBlocks.push(before[7]);
+            for (const block of protectedBlocks) {
+                const placeholder = blocks.locator("details#b-" + block.id);
+                assert.equal(await placeholder.locator("summary").textContent(), "原文を保持 · " + block.type);
+                assert.equal(await placeholder.locator("textarea, table").count(), 0);
+            }
+            const visible = await blocks.innerText();
+            assert.ok(!visible.includes(columnText) && !visible.includes(sheetCaption));
+            assert.ok(visible.includes(assetCaption));
+            if (format === "jslide") assert.ok(visible.includes(imageLabel));
+            if (mode === "read") assert.ok(visible.includes("生成時の値は12秒。"));
+        }
+        const field = format === "jmd" ? page.getByLabel("見出し 1", {exact: true})
+            : page.getByLabel("スライド 1 のタイトル", {exact: true});
+        await field.fill("編集済みの表題");
+        await save();
+        await page.reload();
+        await blocks.getByText("編集済みの表題", {exact: format === "jmd"}).first().waitFor();
+        assert.deepEqual(items(await model()).slice(1), before.slice(1));
+        const saved = await fs.readFile(file, "utf8");
+        if (format === "jslide") {
+            assert.deepEqual(JSON.parse(saved).slides[0].blocks, JSON.parse(input).slides[0].blocks);
+        } else {
+            assert.ok(saved.includes("::: columns\n" + columnText + "\n:::"));
+            assert.ok(saved.includes("::: plugin.future version=2\n独自の原文\n:::"));
+            assert.ok(saved.includes("source=" + asset) && saved.includes("sheet=" + sheet));
+        }
+        const allowed = ["", "api/document", "app.js", "dom.js", "sheets.js", "style.css"].map(p => url + p);
+        assert.deepEqual(requests.filter(request => !allowed.includes(request)), []);
+    });
+}

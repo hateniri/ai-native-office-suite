@@ -43,7 +43,7 @@ x-office:block_ids:
 # 点検アプリの進捗
 {#progress .section x-office:id=01J9Z3K7Q8F8APM07P1B662H5J}
 
-{点検|てんけん}の入力時間を短縮しました。内訳は {{ref:figure:計測結果}} を参照してください。[^plan]
+{点検|てんけん}の入力時間を短縮しました。次週の担当は {{ref:table:作業分担}} を参照してください。[^plan]
 {audience="社内 関係者" .body #01J9Z3K7Q8AJMBTMZBKV9E1E38}
 
 ::: callout kind=decision
@@ -62,7 +62,7 @@ x-office:block_ids:
 | :--- | ---: |
 | 計測 | 田中 |
 | 集計 | 佐藤 |
-{#01J9Z3K7Q8RF3F3T4JFPPVG3RC}
+{caption=作業分担 #01J9Z3K7Q8RF3F3T4JFPPVG3RC}
 
 > 現場で片手入力を試したい、という声がありました。
 {#01J9Z3K7Q8E9E20AYBHC3T3PEQ}
@@ -72,7 +72,7 @@ x-office:block_ids:
 ```
 {#01J9Z3K7Q8GJP790WMAN1XYEG4}
 
-{{embed:caption=計測結果 sheet=01J9Z3K7Q8M2N4P6R8T0V2X4Y7 view=range:集計!A1:D8}}
+端末Aの入力時間は12秒、端末Bは15秒でした。
 {#01J9Z3K7Q8QJFFBY9AY4BJDWAX}
 
 [^plan]: 次回の比較は同じ端末で実施します。

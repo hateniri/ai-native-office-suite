@@ -11,8 +11,8 @@ ROOT = Path(__file__).resolve().parents[3]
 # Canonical digests before and after the single edit, followed by inspect's counts.
 SAMPLES = {
     "weekly-report.jmd": ("開発チーム週次報告",
-        "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
-        "7578a66ba578eab28a990a3152f60f26759b9ab672c7a2e52847e402d80ad081", ["blocks: 26"]),
+        "c7a21cc7a9bec37de6639f963d4a074768a692630d7034c83ff8bb9467f2d435",
+        "cff61022fbc7482aab34abeeab72bdb4790fda05805fb163c9d87d68aea7d14a", ["blocks: 26"]),
     "invoice.jsheet": ("十一月分 点検業務請求書",
         "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
         "16ab070b0413099655b921c3cdf4ed2bc2e5a6cc60b793b60ecec553b4a766fc", ["sheets: 2"]),

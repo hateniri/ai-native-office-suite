@@ -25,7 +25,7 @@ TOOLS = dict.fromkeys("""
 """.split())
 DOC, BOOK, DECK = "weekly-report.jmd", "invoice.jsheet", "proposal.jslide"
 GOLDEN = {
-    DOC: "18cc841c4919b9bb64fb889d8a5499496e302f9f4ca4bc393155b9d32d1ab110",
+    DOC: "c7a21cc7a9bec37de6639f963d4a074768a692630d7034c83ff8bb9467f2d435",
     BOOK: "9ab5073ec4a2ff5a7910d078f31d9952364e569937adcc943bf2d34540277bff",
     DECK: "bf2d0818afe814b33129434471e21ed853b7a0e3227bec1f0b9869c3311dd21b",
 }

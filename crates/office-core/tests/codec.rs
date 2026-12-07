@@ -75,7 +75,7 @@ fn report_round_trips_through_editable_blocks() {
             BlockKind::Table,
             BlockKind::Quote,
             BlockKind::Code,
-            BlockKind::Embed,
+            BlockKind::Paragraph,
             BlockKind::Footnote
         ]
     );
@@ -114,6 +114,88 @@ fn proposal_round_trip_keeps_notes_and_roles() {
     assert!(!deck.slides[0].notes_blocks.is_empty());
     assert_eq!(json(&canonical(&doc))["slides"][1]["notes"], "");
     assert!(validate(&doc).is_empty());
+}
+
+#[test]
+fn published_block_schema_accepts_only_current_embed_shapes() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut deck = json(PROPOSAL);
+    let asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png";
+    for (kind, attrs, valid) in [
+        ("embed", json!({"source": asset}), true),
+        (
+            "embed",
+            json!({"source": asset, "caption": "計測結果"}),
+            true,
+        ),
+        ("columns", json!({}), false),
+        ("embed", json!({}), false),
+        ("embed", json!({"sheet": "集計"}), false),
+        (
+            "embed",
+            json!({"source": asset, "view": "range:A1:D8"}),
+            false,
+        ),
+        ("embed", json!({"source": asset, "sheet": "集計"}), false),
+        (
+            "embed",
+            json!({"source": "01J9Z3K7Q8M2N4P6R8T0V2X4Y6"}),
+            false,
+        ),
+        ("embed", json!({"source": "../測定.png"}), false),
+        ("embed", json!({"source": "assets/not-a-ulid.png"}), false),
+        (
+            "embed",
+            json!({"source": format!("https://example.test/{asset}")}),
+            false,
+        ),
+    ] {
+        let block = &mut deck["slides"][0]["blocks"][0]["items"][0];
+        block["type"] = json!(kind);
+        block["attrs"] = attrs.clone();
+        assert_eq!(validator.is_valid(&deck), valid, "{kind} {attrs}");
+    }
+    let block = &mut deck["slides"][0]["blocks"][0]["items"][0];
+    block.as_object_mut().unwrap().remove("attrs");
+    assert!(!validator.is_valid(&deck));
+}
+
+#[test]
+fn asset_reference_with_extension_attrs_survives_an_adjacent_edit() {
+    let mut deck = json(PROPOSAL);
+    let note = &mut deck["slides"][0]["notes_blocks"][0];
+    note["type"] = json!("embed");
+    note["attrs"] = json!({"source":"assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png",
+        "x-plugin:style":{"palette":[null,2]}});
+    note["content"] = json!([]);
+    let original = note.clone();
+    let mut doc = round_trip(&bytes(&deck));
+    doc.meta_mut().title = "修正版".into();
+    let reopened = json(&canonical(&doc));
+    assert_eq!(reopened["slides"][0]["notes_blocks"][0], original);
+    assert_eq!(reopened["meta"]["title"], "修正版");
+
+    deck["slides"][0]["notes_blocks"][0]["attrs"] = json!({"source": "../outside.png"});
+    assert!(load(&bytes(&deck)).is_err());
+}
+
+#[test]
+fn published_acl_schema_requires_true_inheritance() {
+    let schema = json(include_bytes!("../../../docs/schemas/document-acl.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut acl = json!({"document_id": "01J9Z3K7Q8M2N4P6R8T0V2X4Y6", "entries": []});
+    assert!(!validator.is_valid(&acl));
+    for value in [
+        json!(true),
+        json!(false),
+        json!(1),
+        json!("true"),
+        Value::Null,
+    ] {
+        acl["inherit"] = value.clone();
+        assert_eq!(validator.is_valid(&acl), value == json!(true), "{acl}");
+    }
 }
 
 #[test]

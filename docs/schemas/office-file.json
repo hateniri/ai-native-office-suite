@@ -707,90 +707,123 @@
         }
       },
       "additionalProperties": true,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "enum": [
-                  "heading",
-                  "paragraph",
-                  "list",
-                  "list_item",
-                  "quote",
-                  "table",
-                  "table_row",
-                  "table_cell",
-                  "image",
-                  "code",
-                  "divider",
-                  "callout",
-                  "columns",
-                  "embed",
-                  "footnote"
-                ]
-              }
-            },
-            "required": [
-              "type"
+      "if": {
+        "properties": {
+          "type": {
+            "enum": [
+              "heading",
+              "paragraph",
+              "list",
+              "list_item",
+              "quote",
+              "table",
+              "table_row",
+              "table_cell",
+              "image",
+              "code",
+              "divider",
+              "callout",
+              "embed",
+              "footnote"
             ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "attrs": {
+            "type": "object"
           },
-          "then": {
-            "properties": {
-              "attrs": {
-                "type": "object"
-              },
-              "content": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/inline"
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/inline"
+            }
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/block"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "heading"
                 }
               },
-              "children": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/block"
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "type": "object",
+              "required": [
+                "attrs"
+              ],
+              "properties": {
+                "attrs": {
+                  "type": "object",
+                  "required": [
+                    "level"
+                  ],
+                  "properties": {
+                    "level": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 6
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "embed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "attrs"
+              ],
+              "properties": {
+                "attrs": {
+                  "$ref": "#/$defs/assetEmbedAttrs"
                 }
               }
             }
           }
+        ]
+      },
+      "else": false
+    },
+    "assetEmbedAttrs": {
+      "type": "object",
+      "required": [
+        "source"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^assets/[0-7][0-9A-HJKMNP-TV-Z]{25}(?:\\.[^./\\\\?#\\s\\u0000-\\u001f\\u007f-\\u009f]+)+(?![\\s\\S])"
         },
-        {
-          "if": {
-            "properties": {
-              "type": {
-                "const": "heading"
-              }
-            },
-            "required": [
-              "type"
-            ]
-          },
-          "then": {
-            "type": "object",
-            "required": [
-              "attrs"
-            ],
-            "properties": {
-              "attrs": {
-                "type": "object",
-                "required": [
-                  "level"
-                ],
-                "properties": {
-                  "level": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 6
-                  }
-                },
-                "additionalProperties": true
-              }
-            },
-            "additionalProperties": true
-          }
+        "caption": {
+          "type": "string"
         }
-      ]
+      },
+      "additionalProperties": false
     },
     "layout": {
       "type": "object",

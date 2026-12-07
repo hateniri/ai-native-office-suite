@@ -28,6 +28,9 @@ pub enum BlockKind {
     Code,
     Divider,
     Callout,
+    // Keep the old JMD container's child IDs when re-saving its Markdown.
+    // JSON columns blocks use the opaque representation.
+    #[serde(skip_deserializing)]
     Columns,
     Embed,
     Footnote,
@@ -68,7 +71,8 @@ impl<'de> Deserialize<'de> for Block {
             .get("type")
             .and_then(Value::as_str)
             .ok_or_else(|| de::Error::custom("block needs a type string"))?;
-        if BlockKind::deserialize(Value::String(kind.into())).is_ok() {
+        let opaque_embed = kind == "embed" && crate::json::is_opaque_embed(raw.get("attrs"));
+        if !opaque_embed && BlockKind::deserialize(Value::String(kind.into())).is_ok() {
             return crate::json::typed::<KnownBlock>(&Value::Object(raw))
                 .map(Self::Known)
                 .map_err(de::Error::custom);

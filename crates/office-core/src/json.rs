@@ -9,10 +9,39 @@ use std::{
     sync::LazyLock,
 };
 
+static FILE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../docs/schemas/office-file.json"))
+        .expect("bundled schema is JSON")
+});
+
+// Preserve old sheet references and asset references with unfamiliar metadata.
+fn opaque_embed_attrs() -> Value {
+    let asset = &FILE_SCHEMA["$defs"]["assetEmbedAttrs"];
+    serde_json::json!({"type": "object", "anyOf": [
+        {"required": ["sheet"]},
+        {"required": ["source"], "properties": {"source": FILE_SCHEMA["$defs"]["id"]}},
+        {"required": ["view"], "properties": {"view": {"type": "string", "pattern": "^range(:|$)"}}},
+        {"required": ["source"], "properties": asset["properties"], "not": asset}
+    ]})
+}
+
+pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
+    static ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+        jsonschema::draft202012::new(&opaque_embed_attrs()).expect("valid opaque embed schema")
+    });
+    attrs.is_some_and(|attrs| ATTRS.is_valid(attrs))
+}
+
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
-    let schema: Value =
-        serde_json::from_str(include_str!("../../../docs/schemas/office-file.json"))
-            .expect("bundled schema is JSON");
+    // The published schema describes current blocks. On read and write-back,
+    // opaque blocks still need a valid ID and type, but own their whole payload.
+    let mut schema = FILE_SCHEMA.clone();
+    let block = &mut schema["$defs"]["block"];
+    block["else"] = Value::Bool(true);
+    block["if"]["not"] = serde_json::json!({
+        "properties": {"type": {"const": "embed"}, "attrs": opaque_embed_attrs()},
+        "required": ["attrs"]
+    });
     jsonschema::options()
         .with_draft(jsonschema::Draft::Draft202012)
         .should_validate_formats(true)

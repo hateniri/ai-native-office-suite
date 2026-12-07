@@ -172,6 +172,9 @@ function outlineEntry(label: string, target: string, nested = false): void {
   toc.append(entry);
 }
 
+// FORMAT_SPEC 1.8, also checked by office-file.json (assetEmbedAttrs).
+const assetPath = /^assets\/[0-7][0-9A-HJKMNP-TV-Z]{25}(?:\.[^.\/\\?#\s\u0000-\u001f\u007f-\u009f]+)+(?![\s\S])/;
+
 function blockNode(b: Block, inItem = false): HTMLElement {
   const a = b.attrs ?? {};
   const contents = b.content ?? [];
@@ -247,13 +250,11 @@ function blockNode(b: Block, inItem = false): HTMLElement {
       root = element("aside", undefined, "callout");
       root.append(caption(a.kind === "decision" ? "決定事項" : a.kind === "warning" ? "注意" : "補足"), ...children.map(c => blockNode(c)));
       break;
-    case "columns": root = element("div"); root.append(...children.map(c => blockNode(c))); break;
     case "code": root = element("pre"); root.append(element("code", textOf(contents, b.id))); break;
     case "divider": root = element("hr"); break;
-    case "embed":
     case "image":
       root = element("div", undefined, "protected");
-      root.append(caption(b.type === "embed" ? "埋め込み" : "画像"), String(a.caption ?? a.alt ?? a.view ?? a.source ?? ""));
+      root.append(caption("画像"), String(a.caption ?? a.alt ?? a.view ?? a.source ?? ""));
       break;
     case "footnote": {
       root = element("aside", undefined, "footnote");
@@ -263,6 +264,15 @@ function blockNode(b: Block, inItem = false): HTMLElement {
       root.append(note, ...children.map(c => blockNode(c)));
       break;
     }
+    case "embed":
+      if (typeof a.source === "string" && assetPath.test(a.source)
+          && (a.caption === undefined || typeof a.caption === "string")
+          && Object.keys(a).every(key => key === "source" || key === "caption")) {
+        root = element("div", undefined, "protected");
+        root.append(caption("埋め込み"), a.caption ?? a.source);
+        break;
+      }
+      // Keep older embed payloads behind the same placeholder as unknown blocks.
     default:
       root = element("details", undefined, "protected");
       root.append(element("summary", "原文を保持 · " + b.type), element("pre", b.markdown ?? b.type));

@@ -135,11 +135,7 @@ fn block(item: &Block, alternate: bool) -> Result<String, SaveError> {
             if b.attrs.contains_key("sheet") && b.attrs.contains_key("source") {
                 return Err(SaveError("embed has both sheet and source".into()));
             }
-            let mut attrs = b.attrs.clone();
-            if let Some(source) = attrs.remove("source") {
-                attrs.insert("sheet".into(), source);
-            }
-            return Ok(format!("{{{{embed:{}}}}}", attrs::render(&attrs, &[])));
+            return Ok(format!("{{{{embed:{}}}}}", attrs::render(&b.attrs, &[])));
         }
         Footnote => {
             let name = string(&b.attrs, "name");

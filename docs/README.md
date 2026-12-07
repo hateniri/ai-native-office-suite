@@ -21,15 +21,16 @@
 | ファイル | 内容 | 規模 |
 |---|---|---|
 | REQUIREMENTS.md | 統合要件定義書。設計思想、機能要件、実装順序 | 176行 |
-| FORMAT_SPEC.md | 別紙1: 共通規約、共通ブロックモデル、.jmd / .jsheet / .jslide 詳細、帳票の表現、JSON Schema骨格、Rust実装方針 | 522行 |
-| MCP_SPEC.md | 別紙2: 確認プロトコル、リビジョン、エラー、監査、バッチ、分野別ツール一覧、プラグイン規約 | 243行 |
-| WORKFLOW_SPEC.md | 別紙3: ワークフロー層の配置、共通状態と遷移、interrupt／再開、並列承認、ハッシュ照合、期限・監査・復旧、4グラフ | 258行 |
+| FORMAT_SPEC.md | 別紙1: 共通規約、共通ブロックモデル、.jmd / .jsheet / .jslide 詳細、帳票の表現、JSON Schema骨格、Rust実装方針 | 542行 |
+| MCP_SPEC.md | 別紙2: 確認プロトコル、リビジョン、エラー、監査、バッチ、分野別ツール一覧、プラグイン規約 | 254行 |
+| WORKFLOW_SPEC.md | 別紙3: ワークフロー層の配置、共通状態と遷移、interrupt／再開、並列承認、ハッシュ照合、期限・監査・復旧、4グラフ | 259行 |
 | [WORKFLOW_LANGGRAPH_SERVICE.md](WORKFLOW_LANGGRAPH_SERVICE.md) | 第18バッチのローカル承認サービス。実 MCP を使った確定、再起動、再承認、期限・監査の実測と再実行手順 | − |
-| AUTH_SPEC.md | 別紙4: 主体と認証、組織・文書ロール、固定規則、エージェントのスコープ、共有、組織ポリシー、ツールと権限の対応 | 175行 |
+| AUTH_SPEC.md | 別紙4: 主体と認証、組織・文書ロール、固定規則、エージェントのスコープ、共有、組織ポリシー、ツールと権限の対応 | 174行 |
 | SIGNING_SPEC.md | 別紙5: 署名水準3段階、PAdESと長期検証、タイムスタンプ、本人確認、証跡、バックエンド抽象化、検証手順 | 188行 |
-| COLLAB_SPEC.md | 別紙6: CRDT採用、二層構造、競合規則、同期、リビジョンとの整合、Gitマージ、受け入れ試験 | 120行 |
+| COLLAB_SPEC.md | 別紙6: CRDT採用、二層構造、競合規則、同期、リビジョンとの整合、Gitマージ、受け入れ試験 | 118行 |
 | RESEARCH_2026-11.md | 着手前リサーチ: 技術選定11項目の裏取り結果、12月の試作で潰す順番 | |
 | DECISIONS.md | 決定台帳（D-001 ライセンス等） | − |
+| [CUT_LIST.md](CUT_LIST.md) | 対象外と決めた機能、その根拠と候補 | 28行 |
 | LICENSE | Apache License 2.0 公式テキスト | − |
 | schemas/mcp-tools.json | MCPツール59件の機械可読定義 | − |
 | schemas/workflow-state.json | ワークフロー共通状態のJSON Schema | − |
