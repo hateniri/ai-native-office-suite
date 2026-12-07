@@ -138,48 +138,36 @@ impl<'a> LayoutRange<'a> {
     }
 }
 
-pub(super) enum Criterion {
-    Text(String),
-    Number(BigRational),
-    Bool(bool),
-}
+pub(super) struct Criterion(ComparisonValue);
 
 impl Criterion {
     pub(super) fn new(value: Scalar, op: &str) -> Result<Self> {
-        match value {
-            Scalar::Number(n) => Ok(Self::Number(n)),
-            Scalar::Stored(Value::Null) => Ok(Self::Number(BigRational::zero())),
-            Scalar::Stored(Value::Bool(b)) => Ok(Self::Bool(b)),
-            text => {
-                let s = text.into_text()?;
+        use ComparisonValue::*;
+        let criterion = match value.into_comparison_value()? {
+            Blank => Number(BigRational::zero()),
+            Text(s) => {
                 if s.starts_with(['=', '<', '>']) || s.contains(['*', '?', '~']) {
                     return Err(Problem::unsupported(format!(
                         "{op} の条件式・ワイルドカードは未対応です: {s}"
                     )));
                 }
-                if let Some(n) = criterion_number(&s)? {
-                    Ok(Self::Number(n))
-                } else {
-                    Ok(Self::Text(s.to_lowercase()))
-                }
+                criterion_number(&s)?.map_or(Text(s), Number)
             }
-        }
+            other => other,
+        };
+        Ok(Self(criterion))
     }
 
-    fn matches(&self, value: Scalar) -> Result<bool> {
-        match value {
-            Scalar::Stored(Value::Null) => Ok(matches!(self, Self::Text(s) if s.is_empty())),
-            Scalar::Stored(Value::Bool(v)) => Ok(matches!(self, Self::Bool(b) if *b == v)),
-            Scalar::Number(v) => Ok(matches!(self, Self::Number(n) if n == &v)),
-            text => {
-                let s = text.into_text()?;
-                Ok(match self {
-                    Self::Text(needle) => needle == &s.to_lowercase(),
-                    Self::Number(n) => criterion_number(&s)?.as_ref() == Some(n),
-                    Self::Bool(_) => false,
-                })
-            }
-        }
+    pub(super) fn matches(&self, value: Scalar) -> Result<bool> {
+        use ComparisonValue::*;
+        let cell = match value.into_comparison_value()? {
+            // An empty range cell matches the empty-text criterion. A blank
+            // supplied as the criterion itself was read as zero above.
+            Blank => Text(String::new()),
+            Text(s) if matches!(self.0, Number(_)) => criterion_number(&s)?.map_or(Text(s), Number),
+            other => other,
+        };
+        Ok(self.0.compare(&cell).is_eq())
     }
 }
 

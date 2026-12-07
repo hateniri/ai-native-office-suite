@@ -631,7 +631,8 @@ fn rectangle_and_text_checks_compare_typed_caches_and_propagate_only_used_values
           <c r="C2" t="str"><v>OK</v></c><c r="D2"><v>0.2</v></c>
           <c r="F2"><f>COUNTA(A1:B4)</f><v>6</v></c>
           <c r="G2"><f>COUNTA(D1:D4)</f><v>4</v></c>
-          <c r="H2"><f>IF(A3="","",A3)</f><v>0</v></c></row>
+          <c r="H2"><f>IF(A3="","",A3)</f><v>0</v></c>
+          <c r="I2" t="str"><f>IF(A3=0,"y","n")</f><v>y</v></c></row>
         <row r="3"><c r="A3"/><c r="B3"><v>0.09</v></c><c r="C3" t="str"><v>NO</v></c>
           <c r="D3"><f>UNKNOWN()</f><v>999</v></c>
           <c r="F3"><f>SUMIF(C1:C4,"OK",D1:D4)</f><v>10.3</v></c>
@@ -639,15 +640,16 @@ fn rectangle_and_text_checks_compare_typed_caches_and_propagate_only_used_values
           <c r="H3"><f>COUNTIF(A1:B4,"")</f><v>3</v></c><c r="I3"><f>COUNTA(I1)</f><v>1</v></c></row>
         <row r="4"><c r="B4" t="str"><v>7</v></c><c r="D4"><v>2.5</v></c>
           <c r="F4"><f>COUNTIF(C1:C4,"ok")</f><v>3</v></c>
-          <c r="G4"><f>COUNTIF(C1:C4,"O*")</f><v>2</v></c><c r="H4"><f>SUM(I1)</f><v>0</v></c></row>"#,
+          <c r="G4"><f>COUNTIF(C1:C4,"O*")</f><v>2</v></c><c r="H4"><f>SUM(I1)</f><v>0</v></c>
+          <c r="I4" t="str"><f>IF(C1&lt;&gt;"OK","n","y")</f><v>Y</v></c></row>"#,
     );
     let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
     let cells = &converted.report.cells;
     let check = |r: &str| cells.iter().find(|c| c.reference == r).unwrap();
-    for r in ["B2", "F1", "F2", "F3", "G3", "H3", "I3"] {
+    for r in ["B2", "F1", "F2", "F3", "G3", "H3", "I2", "I3"] {
         assert_eq!(check(r).comparison, Comparison::Matched, "{r}");
     }
-    for (r, calculated) in [("F4", json!(2)), ("H2", json!(""))] {
+    for (r, calculated) in [("F4", json!(2)), ("H2", json!("")), ("I4", json!("y"))] {
         assert_eq!(check(r).comparison, Comparison::Mismatched, "{r}");
         assert_eq!(check(r).calculated_value.as_ref(), Some(&calculated));
     }

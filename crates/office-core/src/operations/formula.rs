@@ -10,6 +10,7 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 use serde_json::Value;
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 const MAX_DEPTH: usize = 64;
@@ -38,29 +39,13 @@ enum Scalar {
     Stored(Value),
 }
 impl Scalar {
-    fn equals(&self, other: &Self) -> bool {
-        // Layout formulas can refer to the same printed label as invoice-jp,
-        // for example IF(B6="切り捨て", ...) when B6 contains styled text.
-        if let (Self::Stored(a), Self::Stored(b)) = (self, other)
-            && (a.is_array() || b.is_array())
-        {
-            return matches!((cell_text(a), cell_text(b)),
-                (Some(CellText::Filled(left)), Some(CellText::Filled(right))) if left == right);
-        }
-        self == other
-    }
-    fn formula_equals(&self, other: &Self) -> bool {
-        // A blank reference compares as empty text in an IF condition. The
-        // cache comparison must still distinguish a null result from "".
-        match (self, other) {
-            (Self::Stored(Value::Null), Self::Stored(text))
-            | (Self::Stored(text), Self::Stored(Value::Null))
-                if !text.is_null() =>
-            {
-                matches!(cell_text(text), Some(CellText::Filled(s)) if s.is_empty())
-            }
-            _ => self.equals(other),
-        }
+    fn into_comparison_value(self) -> Result<ComparisonValue> {
+        Ok(match self {
+            Self::Stored(Value::Null) => ComparisonValue::Blank,
+            Self::Number(n) => ComparisonValue::Number(n),
+            Self::Stored(Value::Bool(b)) => ComparisonValue::Bool(b),
+            text => ComparisonValue::Text(text.into_text()?),
+        })
     }
     fn into_text(self) -> Result<String> {
         match self {
@@ -91,6 +76,36 @@ impl Scalar {
             Self::Number(n) => Ok(Some(n)),
             Self::Stored(Value::Null) => Ok(None),
             _ => Err(mismatch()),
+        }
+    }
+}
+
+enum ComparisonValue {
+    Blank,
+    Number(BigRational),
+    Text(String),
+    Bool(bool),
+}
+impl ComparisonValue {
+    // A blank takes its peer's type, so formula equality is pairwise:
+    // 0 = blank and blank = "", while 0 and "" have different types.
+    fn compare(&self, other: &Self) -> Ordering {
+        use ComparisonValue::*;
+        match (self, other) {
+            (Blank, Blank) => Ordering::Equal,
+            (Blank, Number(n)) => BigRational::zero().cmp(n),
+            (Blank, Text(s)) => "".cmp(s.as_str()),
+            (Blank, Bool(b)) => false.cmp(b),
+            (_, Blank) => other.compare(self).reverse(),
+            (Number(a), Number(b)) => a.cmp(b),
+            (Text(a), Text(b)) => a
+                .as_bytes()
+                .iter()
+                .map(u8::to_ascii_lowercase)
+                .cmp(b.as_bytes().iter().map(u8::to_ascii_lowercase)),
+            (Bool(a), Bool(b)) => a.cmp(b),
+            (Number(_), Text(_) | Bool(_)) | (Text(_), Bool(_)) => Ordering::Less,
+            (Text(_) | Bool(_), Number(_)) | (Bool(_), Text(_)) => Ordering::Greater,
         }
     }
 }
@@ -138,10 +153,17 @@ pub struct Evaluator<'a> {
     active: HashSet<Key>,
 }
 impl<'a> Evaluator<'a> {
-    /// Compare calculated and stored JSON values using the formula engine's
-    /// exact decimal and displayed-text equality rules.
+    /// Verify a stored result, preserving its type and the case of its displayed text.
     pub fn values_equal(left: &Value, right: &Value) -> Result<bool> {
-        Ok(Scalar::read(left)?.equals(&Scalar::read(right)?))
+        let left = Scalar::read(left)?;
+        let right = Scalar::read(right)?;
+        if let (Scalar::Stored(a), Scalar::Stored(b)) = (&left, &right)
+            && (a.is_array() || b.is_array())
+        {
+            return Ok(matches!((cell_text(a), cell_text(b)),
+                (Some(CellText::Filled(a)), Some(CellText::Filled(b))) if a == b));
+        }
+        Ok(left == right)
     }
 
     pub fn new(book: &'a SheetFile) -> Self {

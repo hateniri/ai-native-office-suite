@@ -295,6 +295,95 @@ fn invoice_formulas_compare_exact_values_and_only_evaluate_the_selected_if_arm()
 }
 
 #[test]
+fn comparisons_use_the_other_operands_type_for_blanks_and_fold_ascii_case() {
+    let mut v = model();
+    v["sheets"][1]["cells"].as_array_mut().unwrap().extend([
+        json!({"ref": "J20", "value": "abc"}),
+        json!({"ref": "J21", "value": [{"t": "text", "text": "aBc"}]}),
+        json!({"ref": "J22", "value": null}),
+    ]);
+    // J25 is absent. J22 is a physical blank.
+    for (condition, expected) in [
+        ("J25=0", "y"),
+        (r#"J20="ABC""#, "y"),
+        ("0=J25", "y"),
+        ("J25=FALSE", "y"),
+        ("FALSE=J22", "y"),
+        ("J22=J25", "y"),
+        (r#"J25="""#, "y"),
+        ("J25=TRUE", "n"),
+        (r#"J25="0""#, "n"),
+        (r#"""=0"#, "n"),
+        ("0=FALSE", "n"),
+        (r#"J20<>"ABC""#, "n"),
+        (r#"J21<>"AbD""#, "y"),
+        ("J20=J21", "y"),
+        (r#""Ａ"="A""#, "n"),
+        (r#""É"="é""#, "n"),
+        ("J25>=0", "y"),
+        ("J25>=1", "n"),
+        ("-1<J25", "y"),
+        (r#"J25<"A""#, "y"),
+        (r#"""<=J22"#, "y"),
+        ("TRUE>J25", "y"),
+        ("J22>FALSE", "n"),
+        (r#""AbB"<J20"#, "y"),
+        ("J20>=1", "y"),
+        ("FALSE>J20", "y"),
+    ] {
+        let formula = format!(r#"=IF({condition},"y","n")"#);
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+}
+
+#[test]
+fn countif_and_sumif_share_text_and_blank_criteria_across_ranges_and_tables() {
+    let mut v = model();
+    let item = v["sheets"][0]["columns"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (row, value) in [json!("abc"), json!("ABC"), json!("ＡＢＣ"), Value::Null]
+        .into_iter()
+        .enumerate()
+    {
+        v["sheets"][0]["rows"][row]["cells"][&item] = value;
+    }
+    let cells = v["sheets"][1]["cells"].as_array_mut().unwrap();
+    cells.extend([
+        json!({"ref": "J20", "value": [{"t": "text", "text": "abc"}]}),
+        json!({"ref": "J21", "value": "ABC"}),
+        json!({"ref": "J22", "value": "ＡＢＣ"}),
+        json!({"ref": "K20", "value": 109}),
+        json!({"ref": "K21", "value": 109}),
+        json!({"ref": "K23", "value": 95}),
+        json!({"ref": "J24", "value": 0}),
+        json!({"ref": "J25", "value": false}),
+        json!({"ref": "J26", "value": "00"}),
+        json!({"ref": "J27", "value": "=\"\""}),
+    ]);
+    for (formula, expected) in [
+        (r#"=COUNTIF(J20:J23,"AbC")"#, 2),
+        (r#"=COUNTIF(明細.品目,"AbC")"#, 2),
+        (r#"=COUNTIF(J20:J23,"ａｂｃ")"#, 0),
+        (r#"=COUNTIF(明細.品目,"ａｂｃ")"#, 0),
+        (r#"=SUMIF(J20:J23,"AbC",K20:K23)"#, 218),
+        (r#"=SUMIF(明細.品目,"AbC",明細.単価)"#, 218),
+        (r#"=SUMIF(J20:J23,"",K20:K23)"#, 95),
+        (r#"=SUMIF(明細.品目,"",明細.単価)"#, 95),
+        (r#"=COUNTIF(J23:J27,"")"#, 2),
+        ("=COUNTIF(J23:J27,0)", 2),
+        ("=COUNTIF(J23:J27,J23)", 2),
+        ("=COUNTIF(明細.単価,J23)", 0),
+        ("=COUNTIF(J23:J27,FALSE)", 1),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+}
+
+#[test]
 fn text_formulas_choose_the_live_branch_and_keep_digits_and_spaces() {
     let mut v = model();
     set_cell(&mut v, "B2", json!([{"t":"text","text":"　札😀幌 "}]));
@@ -335,6 +424,10 @@ fn text_formulas_choose_the_live_branch_and_keep_digits_and_spaces() {
     }
     for (value, cache) in [
         (Value::Null, json!("")),
+        (Value::Null, json!(0)),
+        (Value::Null, json!(false)),
+        (json!("abc"), json!("ABC")),
+        (json!([{"t": "text", "text": "abc"}]), json!("ABC")),
         (json!("3"), json!(3)),
         (json!(" "), json!("")),
     ] {

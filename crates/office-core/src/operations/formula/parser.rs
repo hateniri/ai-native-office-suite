@@ -3,6 +3,15 @@ use super::*;
 use num_traits::ToPrimitive;
 
 const RANGE_DELIMITERS: &[char] = &[',', '(', ')'];
+type ComparisonTest = fn(Ordering) -> bool;
+const COMPARISONS: [(&str, ComparisonTest); 6] = [
+    ("<>", Ordering::is_ne),
+    ("<=", Ordering::is_le),
+    (">=", Ordering::is_ge),
+    ("=", Ordering::is_eq),
+    ("<", Ordering::is_lt),
+    (">", Ordering::is_gt),
+];
 
 pub(super) fn evaluate<'a>(
     formula: &str,
@@ -72,7 +81,7 @@ fn text_index(value: Scalar) -> Result<usize> {
 }
 fn criterion_type(c: &Column, test: &Scalar) -> bool {
     match test {
-        Scalar::Number(_) => numeric_column(c),
+        Scalar::Number(_) | Scalar::Stored(Value::Null) => numeric_column(c),
         Scalar::Stored(Value::Bool(_)) => c.column_type == "bool",
         Scalar::Stored(Value::String(_)) => matches!(
             c.column_type.as_str(),
@@ -215,10 +224,12 @@ impl<'s> Parser<'s, '_, '_> {
         if self.take('(') {
             return self.function(name, depth + 1);
         }
-        match name {
-            "true" => Ok(Scalar::Stored(Value::Bool(true))),
-            "false" => Ok(Scalar::Stored(Value::Bool(false))),
-            _ => self.evaluator.resolve(self.scope, name),
+        if name.eq_ignore_ascii_case("TRUE") {
+            Ok(Scalar::Stored(Value::Bool(true)))
+        } else if name.eq_ignore_ascii_case("FALSE") {
+            Ok(Scalar::Stored(Value::Bool(false)))
+        } else {
+            self.evaluator.resolve(self.scope, name)
         }
     }
     fn expression(&mut self, minimum: u8, depth: usize) -> Result<Scalar> {
@@ -265,18 +276,15 @@ impl<'s> Parser<'s, '_, '_> {
     }
     fn comparison(&mut self, depth: usize) -> Result<Scalar> {
         let left = self.expression(1, depth)?;
-        if self.take('=') {
-            Ok(Scalar::Stored(Value::Bool(
-                left.formula_equals(&self.expression(1, depth)?),
-            )))
-        } else if let Some(rest) = self.input.strip_prefix(">=") {
-            self.input = rest;
-            let a = left.numeric()?.unwrap_or_default();
-            let b = self.expression(1, depth)?.numeric()?.unwrap_or_default();
-            Ok(Scalar::Stored(Value::Bool(a >= b)))
-        } else {
-            Ok(left)
+        for (operator, accepts) in COMPARISONS {
+            if let Some(rest) = self.input.strip_prefix(operator) {
+                self.input = rest;
+                let a = left.into_comparison_value()?;
+                let b = self.expression(1, depth)?.into_comparison_value()?;
+                return Ok(Scalar::Stored(Value::Bool(accepts(a.compare(&b)))));
+            }
         }
+        Ok(left)
     }
     /// Locate an IF arm without evaluating the unselected expression.
     fn arm(&mut self) -> Result<&'s str> {
@@ -435,11 +443,11 @@ impl<'s> Parser<'s, '_, '_> {
         let mut sum = col;
         if op != "SUM" {
             self.expect(',')?;
-            let test = self.expression(1, depth)?;
+            let test = self.comparison(depth)?;
             if !criterion_type(col, &test) {
                 return Err(mismatch());
             }
-            criterion = Some(test);
+            criterion = Some(Criterion::new(test, op)?);
             if op == "SUMIF" {
                 self.expect(',')?;
                 let last = self.name(RANGE_DELIMITERS)?;
@@ -460,13 +468,10 @@ impl<'s> Parser<'s, '_, '_> {
         for r in &t.rows {
             if let Some(test) = &criterion {
                 let v = self.evaluator.row_value(t, r, col)?;
-                if v == Scalar::Stored(Value::Null) {
-                    continue;
-                }
-                if !criterion_type(col, &v) {
+                if v != Scalar::Stored(Value::Null) && !criterion_type(col, &v) {
                     return Err(mismatch());
                 }
-                if v != *test {
+                if !test.matches(v)? {
                     continue;
                 }
             }

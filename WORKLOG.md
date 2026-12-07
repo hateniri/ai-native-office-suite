@@ -4923,3 +4923,46 @@ Python ワークフローサービスは全39件中38件成功。1件は `test_l
 ### CONV-9 独立チェック判定（監督側の記録）
 
 Claude Code による独立チェックの判定は NG。数値の主張は全て再現され、検算の正直さも合格だった（チェッカーが独立の評価器を書いて全316式を照合し、評価器の計算値と全件一致、未照合22件も CONV-1 の台帳と一致を確認）。NG の理由は比較規則の欠陥2件。(D1) 空欄と 0 の比較が Excel と違う値を黙って返す（CONV-9 の formula_equals が "" との比較だけを特別扱いし、>= の空欄=0 扱いと食い違っていた。IF(X=0,"",X) の形で誤った不一致になる）。(D2) 文字列の = が大文字小文字を区別し Excel と違う（COUNTIF・SUMIF の条件とは食い違う）。対応は CONV-9R として、比較規則を Excel に統一する（空欄は相手の型に合わせる、文字列の = は大文字小文字を区別しない）。全コーパスの数値は変わらない見込み。LEFT・MID・RIGHT の数え方（コードポイント単位）と Excel の互換性バージョンの差は、欠陥ではなく仕様判断として記録する。
+
+## 2026-12-07 CONV-9R　空欄と文字列の比較
+
+`converter/conv-1` の `1f55666` でチェッカーの `target/conv9-check/probe` を実行した。D1 は空欄と空文字列だけを等しいとしていたため、空の J25 と 0 を比較する IF が `"n"` を返した。D2 は文字列を綴りどおりに比較していたため、`"abc"` と `"ABC"` を比較する IF が `"n"` を返した。
+
+`=`、`<>`、`<`、`<=`、`>`、`>=` が同じ比較結果を参照するようにした。空欄には相手の型に応じて 0、空文字列、FALSE を当てはめる。異なる型の値がともに埋まっている場合は数値、文字列、論理値の順に比較する。文字列とリッチテキストの表示文字列には、ASCII 英字の大文字小文字を同一視する規則を適用した。
+
+`COUNTIF`・`SUMIF` は layout の矩形と table の列で同じ条件照合を使う。空セルを条件引数に渡すと 0 を検索し、検索範囲にある空セルは空文字列条件に一致する。数値条件では数値として読める文字列も照合する。原票キャッシュの検算には型と綴りの厳密な照合を使い、`"y"` の計算結果に `"Y"` のキャッシュを与えた XLSX を回帰試験に加えた。
+
+形式仕様 §4.5 に比較規則と `LEFT`・`MID`・`RIGHT` のコードポイント単位の数え方を明記した。`MID("𠮷野家",3,1)` は評価器で「家」、サロゲートペアを2文字と数える Excel の互換性 Version 1 では「野」となる。[形式仕様 §4.5](docs/FORMAT_SPEC.md#45-数式構文)・[Microsoft の互換性バージョンの説明](https://support.microsoft.com/en-us/excel/compatibility-versions)
+
+### チェッカーの再現結果
+
+| ケース | 修正前 | 修正後 | チェッカーの Excel 期待値 |
+| --- | --- | --- | --- |
+| D1　空の J25 に対する `=IF(J25=0,"y","n")` | `"n"` | `"y"` | `"y"` |
+| D2　`abc` の J20 に対する `=IF(J20="ABC","y","n")` | `"n"` | `"y"` | `"y"` |
+| 同じ J20 に対する `=IF(J20>=1,"y","n")` | `type_mismatch` | `"y"` | `"y"` |
+
+26ケース中、ほかの23件は結果が一致した。`COUNTIF(J20:J29,"")` は3、`COUNTIF(J20:J29,"abc")` は2、対応範囲を指定した `SUMIF` は5だった。再現ログは `target/conv9r/probe-before.log` と `target/conv9r/probe-final.log`。
+
+### 全コーパスと決定性
+
+チェッカーが保管した33入力はすべて `corpus/inputs.tsv` の SHA-256 と一致した。修正後の `xlsx2report` を `crates/office-convert/tests/report.py` の `corpus` モードで別プロセスから2回実行した。
+
+| 受入項目 | CONV-9 の記録 | CONV-9R の実測 |
+| --- | --- | --- |
+| 評価／一致／不一致／未照合／未評価 | 316／294／0／22／0 | 316／294／0／22／0 |
+| そのまま使える／手直しすれば使える／変換不可 | 5／27／1 | 5／27／1 |
+| 手直し候補 | 666件 | 666件 |
+| 全体 JSON の SHA-256 | `1b682e4ccb1168f5eaf10a11495d38ee702080e1c892c677eeb1407ddb655e0b` | 2回とも同じ SHA-256 |
+
+未照合22件の理由は全件 `missing_cache`。2回の出力は全98ファイルがバイト一致し、CONV-9 保存版の98ファイルともすべて一致した。`target/conv9r/corpus.log`、`report.sha256`、`conv9-report.diff` に照合結果を残した。
+
+### 回帰試験と作業範囲
+
+`cargo fmt --all --check` は差分0（出力0バイト）、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0。ワークスペースのデバッグ・リリースビルドが成功した。Web の TCP スモーク試験は JMD・JSHEET・JSLIDE の3形式すべてで再保存時のバイト一致を確認した。ログは `target/conv9r/` の `fmt.log`、`clippy.log`、`build.log`、`build-final.log`、`web-smoke.log`。
+
+`RUST_TEST_THREADS=4 cargo test --release --locked --offline --target-dir target/conv8r/optimized --workspace --no-fail-fast` は doc-test まで終了0。既存255件と追加2件の計257件が成功し、失敗・無視・除外は各0件だった。`office-mcp` の標準入出力テスト115件のうち、期限テスト `composite_expires_parent_and_envelope_together` も同じ全体実行で成功した。記録は `target/conv9r/workspace.log`。[コアの回帰試験](crates/office-core/tests/forms.rs)・[XLSX のキャッシュ検算試験](crates/office-convert/tests/jsheet.rs)
+
+同じリリースビルドを使った Python ワークフロー試験は `unittest discover` で39件すべて成功し、1秒の応答期限を扱う試験も初回で成功した。実行記録は `target/conv9r/workflow.log`。
+
+修正、検証用の一時ファイル、コーパス出力は指定された worktree 内に置いた。共有 Git 管理領域は読み取り専用のため、同じ作業ツリーを使う `target/conv9r/git` に `converter/conv-1` の Git 管理情報を置いた。コミットの起点は `1f55666`、公開先は `origin/converter/conv-1`。
