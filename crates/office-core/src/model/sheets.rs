@@ -199,6 +199,23 @@ pub struct RangeStyle {
     pub extra: Extra,
 }
 
+impl RangeStyle {
+    /// Set one of the individual border overrides in FORMAT_SPEC §4.4.
+    /// The flattened representation preserves the wire order and unknown attributes.
+    pub fn set_border_override(&mut self, side: &str, line: &str) -> bool {
+        if matches!(side, "top" | "bottom" | "left" | "right")
+            && matches!(
+                line,
+                "thin" | "medium" | "thick" | "double" | "hair" | "dotted" | "dashed"
+            )
+        {
+            self.extra.insert(side.to_owned(), Value::from(line));
+            return true;
+        }
+        false
+    }
+}
+
 impl SheetFile {
     pub(crate) fn prepare_cells_for_save(&mut self) {
         for sheet in &mut self.sheets {

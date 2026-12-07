@@ -13,6 +13,9 @@ from xml.etree import ElementTree as ET
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
+CORPUS = FIXTURES.parents[3] / "corpus"
+sys.path.insert(0, str(CORPUS))
+from border_census import reconcile, scan_book
 
 
 class OfflineHTML(HTMLParser):
@@ -134,7 +137,7 @@ def fixtures(dest):
     assert summary["classifications"] == dict(ready=1, needs_repair=14, unconvertible=0)
     assert summary["checks"] == dict(total=44, evaluated=22, unevaluated=22, matched=11,
                                      mismatched=0, not_compared=33, needs_review=6)
-    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 1802
+    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 56
     html = OfflineHTML(output / "report.html")
     assert set(names) <= set(html.text)
     for text in ["要確認セル", "候補なし", "対応あり", "対象外", "unsupported_border", "F16", "E11", "E12"]:
@@ -190,17 +193,36 @@ def check_public_fields(files):
         assert sheet["form"] == "survey" and all(f["kind"] != "issuer_registration" for f in sheet["fields"])
 
 
+def check_corpus_borders(data, item, output):
+    # The CONV-6 census reads physical edges directly from the original OOXML.
+    stats, edges = scan_book(data, item["input"])
+    promoted = Counter()
+    projected = []
+    for edge in edges:
+        if edge.first_supported in ("A", "B"):
+            promoted[edge.line] += 1
+            edge = edge._replace(mapping="override")
+        elif edge.mapping == "unsupported":
+            assert (item["input"], edge.side, edge.line, edge.direction) == (
+                "public/otaru_invoice_goods_invoice.xlsx", "diagonal", "thin", "up")
+        projected.append(edge)
+    reconcile(item["input"], stats, projected, item, output)
+    return promoted
+
+
 def corpus(dest):
     inputs = dest / "inputs"
     output = dest / "report"
     repeat = dest / "repeat"
-    with (FIXTURES.parents[3] / "corpus/inputs.tsv").open(encoding="utf-8") as manifest:
+    with (CORPUS / "inputs.tsv").open(encoding="utf-8") as manifest:
         sources = {r["input"]: r["sha256"] for r in DictReader(manifest, delimiter="\t")}
     report = generate(inputs, output)
+    inspect = Path(shutil.which(EXE)).with_name("office-inspect" + Path(EXE).suffix)
     assert [f["input"] for f in report["files"]] == sorted(sources)
     totals = Counter()
     classes = Counter()
     repairs = Counter()
+    promoted = Counter()
     for item in report["files"]:
         path = inputs / item["input"]
         data = path.read_bytes()
@@ -214,13 +236,20 @@ def corpus(dest):
             assert item["reason"] and "artifacts" not in item
             continue
         check_file(item, inputs, output)
+        promoted.update(check_corpus_borders(data, item, output))
+        # office-inspect loads through office-core, then hashes its canonical re-save.
+        saved = output / item["artifacts"]["jsheet"]
+        inspected = subprocess.check_output([inspect, saved], text=True).splitlines()
+        assert "content_hash: sha256:" + sha256(saved.read_bytes()).hexdigest() in inspected, path
         assert source_structure(path) == item["structure"], item["input"]
         totals.update(item["checks"])
         repairs.update(item["repair_counts"])
     summary = report["summary"]
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
     assert totals == summary["checks"] and classes == summary["classifications"]
-    assert sum(repairs.values()) == summary["repair_candidates"] == 9490
+    assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
+    assert repairs["unsupported_border"] == 18
+    assert sum(repairs.values()) == summary["repair_candidates"] == 922
     check_public_fields(report["files"])
     html = OfflineHTML(output / "report.html")
     assert sources.keys() <= set(html.text)
@@ -231,7 +260,8 @@ def corpus(dest):
     assert paths == files(repeat) and len(paths) == 2 + 3 * summary["succeeded"]
     for path in paths:
         assert (output / path).read_bytes() == (repeat / path).read_bytes(), path
-    print(json.dumps({"summary": summary, "repair_counts": repairs, "identical_files": len(paths)}, indent=2))
+    print(json.dumps({"summary": summary, "repair_counts": repairs, "promoted_edges": promoted,
+                      "identical_files": len(paths)}, indent=2))
 
 
 def modified_workbook(target, replacer):

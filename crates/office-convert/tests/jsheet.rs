@@ -307,6 +307,14 @@ fn three_otaru_public_forms_preserve_physical_structure() {
             })
             .collect();
         assert_eq!(diagonals.len(), if form == "goods" { 18 } else { 0 });
+        assert_eq!(
+            report
+                .warnings
+                .iter()
+                .filter(|w| w.code == "unsupported_border")
+                .count(),
+            diagonals.len()
+        );
         assert!(
             diagonals
                 .iter()
@@ -415,22 +423,78 @@ fn hidden_layout_print_images_and_merge_follower_edges_roundtrip() {
     check_borders(&ir.sheets[0], s, &report.warnings);
 }
 
-// Reuse a real workbook package and replace just its worksheet XML.
-fn workbook_with_rows(rows: &str) -> Vec<u8> {
+// Keep the relationships and metadata of the sample workbook.
+fn workbook_with_parts(parts: &[(&str, &str)]) -> Vec<u8> {
     let mut source =
         ZipArchive::new(fs::File::open(fixtures().join("sample_invoice.xlsx")).unwrap()).unwrap();
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for i in 0..source.len() {
         let file = source.by_index(i).unwrap();
-        if file.name() == "xl/worksheets/sheet1.xml" {
+        if let Some((_, xml)) = parts.iter().find(|(name, _)| *name == file.name()) {
             zip.start_file(file.name(), SimpleFileOptions::default())
                 .unwrap();
-            write!(zip, r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
         } else {
             zip.raw_copy_file(file).unwrap();
         }
     }
     zip.finish().unwrap().into_inner()
+}
+
+fn workbook_with_rows(rows: &str) -> Vec<u8> {
+    let sheet = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
+    );
+    workbook_with_parts(&[("xl/worksheets/sheet1.xml", &sheet)])
+}
+
+#[test]
+fn new_border_lines_roundtrip_on_single_mixed_and_merged_cells() {
+    let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetData><row r="1"><c r="A1" s="1"/><c r="B1" s="2"/></row>
+      <row r="2"><c r="A2" s="3"/><c r="B2" s="4"/></row></sheetData>
+      <mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells></worksheet>"#;
+    let styles = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <borders><border/>
+        <border><left style="dashed"/><top style="hair"/><bottom style="dotted"/></border>
+        <border><right style="dotted"/></border>
+        <border diagonalUp="1"><left style="hair"/><right style="dashDot"/><top style="double"/>
+          <bottom style="dashed"/><diagonal style="dotted"/></border>
+        <border><left style="hair"/><right style="hair"/><top style="hair"/><bottom style="hair"/></border>
+      </borders><cellXfs><xf/><xf borderId="1"/><xf borderId="2"/><xf borderId="3"/><xf borderId="4"/></cellXfs>
+      </styleSheet>"#;
+    let bytes = workbook_with_parts(&[
+        ("xl/worksheets/sheet1.xml", sheet),
+        ("xl/styles.xml", styles),
+    ]);
+    let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
+    let book = roundtrip(converted.sheet_file);
+    let s = layout(&book, 0);
+    assert_eq!(s.merges[0].range, "A1:B1");
+    assert_eq!(
+        json!(s.borders),
+        json!([
+            {"range":"A1","preset":"none","left":"dashed","top":"hair","bottom":"dotted"},
+            {"range":"B1","preset":"none","right":"dotted"},
+            {"range":"A2","preset":"none","left":"hair","top":"double","bottom":"dashed",
+             "x-xlsx:unmapped_edges":{"right":"dashDot","diagonal":"dotted"},"x-xlsx:diagonal_direction":"up"},
+            {"range":"B2","preset":"none","left":"hair","right":"hair","top":"hair","bottom":"hair"}
+        ])
+    );
+    let warnings: Vec<_> = converted
+        .report
+        .warnings
+        .iter()
+        .filter(|w| w.code == "unsupported_border")
+        .map(|w| w.location.as_str())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            format!("{}!A2/diagonal", s.name),
+            format!("{}!A2/right", s.name)
+        ]
+    );
 }
 
 #[test]
@@ -513,6 +577,11 @@ fn cli_emits_deterministic_core_json_and_a_separate_report() {
         if flags.is_empty() {
             let doc = load(&out.stdout).unwrap();
             assert_eq!(save(&doc, SaveMode::SingleText).unwrap(), out.stdout);
+            // Canonical output for this input before the border vocabulary was extended.
+            assert_eq!(
+                format!("{:x}", Sha256::digest(&out.stdout)),
+                "68e9591f4eac1ddf6be059bdf1bcf004b455de80d8a06a65270a7916a00bd021"
+            );
             let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(diagnostics["summary"]["needs_review"], 1);
             assert!(diagnostics["warnings"].is_array());

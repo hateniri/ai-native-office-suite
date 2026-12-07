@@ -66,11 +66,11 @@
 リポジトリ直下から実行する。最初のコマンドは同梱分をコピーし、検証専用分をネットワークから取得する。全件のハッシュが一致してから入力フォルダを公開する。配布元が様式を差し替えた場合は異なる版を数えないよう、入力名と不一致を表示して終了する。
 
 ```sh
-python3 corpus/prepare.py target/conv5-replay/inputs
-cargo build --locked -p office-convert --bin xlsx2report
-python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus target/conv5-replay
+python3 corpus/prepare.py target/conv7-replay/inputs
+cargo build --locked -p office-convert --bin xlsx2report -p office-inspect --bin office-inspect
+python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus target/conv7-replay
 ```
 
-`report/report.html` が閲覧用、`report/report.json` と `report/files/` が集計と再照合用。最後のコマンドは別プロセスで生成した `repeat/` とも全バイトを比較する。帳票別の測定値と制約は [CONV-5 の作業記録](../WORKLOG.md#conv-5) にある。
+`report/report.html` が閲覧用、`report/report.json` と `report/files/` が集計と再照合用。最後のコマンドは元の各辺を保存済みの罫線と照合し、`office-inspect` で各帳票の再保存時のハッシュを確認する。別プロセスで生成した `repeat/` とも全バイトを比較する。CONV-7 の手直し候補は922件で、罫線は小樽市の物品請求書の斜線18辺。
 
-修正前の測定には、同じ入力台帳と検証スクリプトを収録したコミット `332220d` を使う。その版で上の3コマンドの `target/conv5-replay` を `target/conv5-baseline` に置き換えて実行すると、修正前の候補9,511件を再現できる。修正後の候補は9,490件。両版の `report.json` の SHA-256 は作業記録に記載した。
+CONV-5 の測定は修正前が `332220d`（9,511件）、修正後が `215f972`（9,490件）。各コミットの手順と入力台帳で再現できる。帳票別の測定値、制約、両版の `report.json` の SHA-256 は [CONV-5 の作業記録](../WORKLOG.md#conv-5) にある。

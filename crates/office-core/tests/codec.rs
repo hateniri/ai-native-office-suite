@@ -89,6 +89,7 @@ fn report_round_trips_through_editable_blocks() {
 fn invoice_round_trip_keeps_definition_order_and_formula_nulls() {
     let doc = round_trip(INVOICE);
     let text = String::from_utf8(canonical(&doc)).unwrap();
+    assert_eq!(text.as_bytes(), INVOICE);
     assert!(
         text.starts_with("{\n  \"format\": \"jsheet\",\n  \"format_version\": \"1.0\",\n  \"id\":")
     );
@@ -144,6 +145,44 @@ fn unknown_sheet_fields_stay_in_their_objects() {
     v["sheets"][1]["cells"][1]["x-cell"] = json!([true, 1]);
     v["sheets"].as_array_mut().unwrap().push(json!({"kind":"plugin.chart","name":"グラフ","id":"01J9Z3K7Q8M2N4P6R8T0V2X4ZZ","data":{"series":[10,20]}}));
     assert_eq!(json(&canonical(&round_trip(&bytes(&v)))), v);
+}
+
+#[test]
+fn individual_border_lines_round_trip_alongside_legacy_and_unknown_styles() {
+    let mut source = json(INVOICE);
+    let legacy = json!({"range":"A3:L20","preset":"outer-only","left":"thin","right":"future-line",
+                        "x-xlsx:unmapped_edges":{"top":"hair"},"x-plugin:color":[1,2,3]});
+    source["sheets"][1]["borders"] = json!([legacy]);
+    let mut doc = round_trip(&bytes(&source));
+    assert_eq!(json(&canonical(&doc)), source);
+    let Document::Sheet(book) = &mut doc else {
+        unreachable!()
+    };
+    let Sheet::Layout(sheet) = &mut book.sheets[1] else {
+        unreachable!()
+    };
+    for (range, line) in [("A1", "hair"), ("B1", "dotted"), ("C1", "dashed")] {
+        let mut border = sheet.borders[0].clone();
+        border.range = range.into();
+        for side in ["top", "bottom", "left", "right"] {
+            assert!(border.set_border_override(side, line));
+        }
+        assert!(!border.set_border_override("right", "dashDot"));
+        assert!(!border.set_border_override("diagonal", line));
+        sheet.borders.push(border);
+        let mut expected = legacy.clone();
+        expected["range"] = json!(range);
+        for side in ["top", "bottom", "left", "right"] {
+            expected[side] = json!(line);
+        }
+        source["sheets"][1]["borders"]
+            .as_array_mut()
+            .unwrap()
+            .push(expected);
+    }
+    let restored = round_trip(&canonical(&doc));
+    assert!(validate(&restored).is_empty());
+    assert_eq!(json(&canonical(&restored)), source);
 }
 
 #[test]

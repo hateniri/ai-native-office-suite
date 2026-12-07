@@ -217,24 +217,24 @@ fn border(cell: &ir::Cell, sheet: &str, warnings: &mut Vec<ir::Warning>) -> Opti
     if source.is_empty() {
         return None;
     }
-    let mut edges = Extra::new();
+    let mut border = RangeStyle {
+        range: cell.reference.clone(),
+        preset: None,
+        extra: Extra::new(),
+    };
     let mut unmapped = Extra::new();
     for (side, line) in source {
-        match (side.as_str(), line.as_str()) {
-            ("top" | "bottom" | "left" | "right", "thin" | "medium" | "thick" | "double") => {
-                edges.insert(side.clone(), json!(line));
-            }
-            (_, "none") => {}
-            _ => {
-                unmapped.insert(side.clone(), json!(line));
-                warnings.push(ir::Warning::new(
-                    "unsupported_border",
-                    &format!("{sheet}!{}/{side}", cell.reference),
-                    format!("No layout border for {side}={line}."),
-                ));
-            }
+        if line == "none" || border.set_border_override(side, line) {
+            continue;
         }
+        unmapped.insert(side.clone(), json!(line));
+        warnings.push(ir::Warning::new(
+            "unsupported_border",
+            &format!("{sheet}!{}/{side}", cell.reference),
+            format!("No layout border for {side}={line}."),
+        ));
     }
+    let edges = &mut border.extra;
     let preset = if edges.len() == 4 && edges.values().all(|v| v == "thin") {
         "all-thin"
     } else if edges.len() == 4 && edges.values().all(|v| v == "thick") {
@@ -253,11 +253,8 @@ fn border(cell: &ir::Cell, sheet: &str, warnings: &mut Vec<ir::Warning>) -> Opti
         }
         edges.insert("x-xlsx:unmapped_edges".into(), Value::Object(unmapped));
     }
-    Some(RangeStyle {
-        range: cell.reference.clone(),
-        preset: Some(preset.into()),
-        extra: edges,
-    })
+    border.preset = Some(preset.into());
+    Some(border)
 }
 
 fn print_settings(

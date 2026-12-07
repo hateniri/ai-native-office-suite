@@ -311,7 +311,9 @@ updated_at: 2026-11-28T13:30:00+09:00
 ```
 
 - セル位置は A1 形式も許すが、これは layout シート内だけ。table シートでは使わない
-- 罫線は範囲＋プリセット名が基本: `outer-thick-inner-thin`（外枠太線＋内部細線）、`outer-only`、`all-thin`、`none`。個別辺の上書きも可（top/bottom/left/right × thin/medium/thick/double）
+- 罫線は範囲とプリセット名（`outer-thick-inner-thin` は外枠太線＋内部細線、ほかに `outer-only`、`all-thin`、`none`）で指定する。
+- `top`、`bottom`、`left`、`right` は各辺を個別に上書きする文字列。線種は `thin`、`medium`、`thick`、`double`、`hair`（極細実線）、`dotted`（点線）、`dashed`（破線）。省略した辺にはプリセットが適用される。例えば `{"range":"A1","preset":"none","top":"hair","left":"dotted","right":"dashed"}` は下辺を空ける。
+- 読み手が知らない線種も §1.6 に従い、元の辺の値を保持して書き戻す。
 - スタイルは名前参照（1.5）。帳票の定型（見積・請求等）はテーマとテンプレート側に寄せる
 
 ### 4.5 数式構文
