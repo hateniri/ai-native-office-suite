@@ -5012,3 +5012,11 @@ service_tmp=$(mktemp -d /tmp/office-batch66-service.XXXXXXXX)
 (cd services/workflow-langgraph && TMPDIR="$service_tmp" python -B -m unittest discover -v -s tests)
 rmdir "$service_tmp"
 ~~~
+
+### 第66バッチの GitHub 反映
+
+実装コミット `3eb1ce50333327385a824c13e01544574818ee69`（親の指示書 `1f707931256b3c9b9c53e406c0d57136a9906a23`）を main に push した。2026-12-07T06:10:46Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` がこの完全ハッシュで一致した。追跡差分は0件、未追跡は既存の相談メモ3件。照合原本は `target/batch66/implementation-push.json`。
+
+GitHub の main を別に新規クローンし、2026-12-07T06:11:25Z に同じ HEAD とクリーンな状態を確認した。実装の4ファイルは作業ツリーと全バイト一致し、指示書も監督側原本と一致した。各ファイルの SHA-256 は `target/batch66/published-check.json` に記録した。起点から `docs/DECISIONS.md` の差分は0件。
+
+この反映記録コミットの完全ハッシュ、push 後の三者の値と作業ツリー状態、照合時刻 UTC は `target/batch66/push-verification.json` と完了報告に記録する。D-013 の独立判定は監督側の手配を待つ。
