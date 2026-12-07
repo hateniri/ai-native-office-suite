@@ -5102,3 +5102,9 @@ rmdir "$TMPDIR"
 共同編集の先行回では各コマンドが成功した後、実行中に編集した計測用シェルが末尾の読み取りで終了127となった。シェルを固定して fmt・全件試験・Clippy を再実行し、シェルも終了0になった回を表に採用した。
 
 製品・サービスの採用ログと開始・終了 UTC、終了コードは `target/batch67/log/product/`、デスクトップ・共同編集・製品 Clippy・HTTP スモークは `target/batch67/log/`。件数・試験名・ハッシュ・警告の照合結果は `target/batch67/regression-summary.json` に保存した。第67バッチの D-013 独立判定は監督側が手配する。
+
+### 第67バッチの main 反映
+
+指示書 `baf8ecf9cef66c19bf5c6964497e8ead43c0531c` を親とする実装コミット `c8f73aa8124ec4aa282a80f1532de6c6e75df4f1` を main に push した。push 前の 2026-12-07T09:02:06Z にコミット差分を再確認し、試験ファイルの差分はコメント6行追加・2行削除、ほかは WORKLOG 末尾への追記だけだった（`target/batch67/diff-committed.json`）。
+
+2026-12-07T09:02:45Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` が実装の完全ハッシュで一致した。追跡差分は0件、未追跡は既存の `CONSULT_*.md` 3件。照合原本は `target/batch67/implementation-push.json`。この追記を含む反映記録コミットの完全ハッシュ・三者一致・作業ツリー状態・照合時刻 UTC は `target/batch67/push-verification.json` に記録する。
