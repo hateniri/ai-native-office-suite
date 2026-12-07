@@ -5363,3 +5363,133 @@ A  docs/RESEARCH_FONT_DISTRIBUTION_2026-12.md
 指示書 `032bb1919a216e7872c7ce3547ea9d77060006c7` を親とする調査の実装コミット `c83b76985db2eb5450a78c7a7a8a7058d33add70` を main に push した。2026-12-07T12:00:28Z に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの `HEAD` がこの完全ハッシュで一致した。追跡差分は0件、未追跡は起点からの相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の計4件。照合原本は `target/batch68/implementation-push.json`。
 
 2026-12-07T12:01:04Z に別クローンでも公開 main を fetch し、同じコミットの指示書、調査文書、本ログが作業ツリーと全バイト一致することを確認した。SHA-256 は `target/batch68/published-documents.json` に記録した。この追記だけを載せた反映記録コミットの完全ハッシュ、三者一致、作業ツリー状態、照合時刻 UTC は `target/batch68/push-verification.json` に残す。第68バッチの D-013 独立判定は監督側の手配事項である。
+
+## 第69バッチ　D-039 で切り捨てた5件の仕様反映（2026-12-07）
+
+### 起点と指示書
+
+第68バッチ独立判定は OK。判定対象は `041e9f93e226bcf0bba32068fd35bf940ed3b944`、判定記録と本バッチの起点は `88e986e30727b2943849d996d10a54af96920d7a` である。既設の読み取り専用 `.git` の HEAD は `e1b8e19e85e0a663d01b84235ab09c0cbde36403`、その `origin/main` と `ls-remote` は指定の起点だった。
+
+`git clone --no-checkout --single-branch --branch main --reference-if-able .git` で公開リポジトリから `target/batch69/main` を作り、その `.git` の `core.worktree` を共有作業ツリーの絶対パスに設定した。`git read-tree HEAD` の後、起点との差分は欠けていた `docs/REVIEW_BATCH68.md` だけだったので、その1ファイルを起点から復元した。2026-12-07T14:27:52Z に `ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD が起点に一致した。
+
+正式な指示書を `docs/BATCH69_INSTRUCTIONS.md` に複写して `cmp` で照合し、この1件だけを `1b59dee0b9360c9e0c7c4e61b232c5136b26cfd1` として main に push した。14:28:27Z に再び三者一致を確認してから仕様本文と回帰の作業を開始した。どちらの時点も追跡差分0件、未追跡は既存の相談メモ3件と `docs/REVIEW_BATCH66_CLAUDE.md` の計4件。各時点の完全ハッシュと porcelain は `target/batch69/{start-verification,instructions-push}.json` にある。
+
+### 正本の収録と本文の変更
+
+| ファイル・節 | 変更前 | 変更後 |
+|---|---|---|
+| `docs/DECISIONS.md` 末尾、`docs/CUT_LIST.md` | 台帳は D-031 まで。切り捨てリストは未収録 | 台帳の既存42,508バイトに続けて、D-038・D-039 の正本2,445バイトをそのまま追記した。リストは候補欄を含む正本3,022バイトを全量収録した |
+| `docs/FORMAT_SPEC.md` 3.3 | 段組みディレクティブで子ブロックを列に割る | 段組みは設けず、横並びは2列の表かレイアウト側で表す |
+| 同 2.3、3.3–3.4 | シート範囲を参照で表示し、帳票の表にもこの埋め込みを推奨 | 文書生成時に値を本文やパイプ表に複写する。帳票のレイアウトはシートで扱う。同梱アセットを相対パスで参照する書式を併記した |
+| 同 3.6、4.5–4.6 | 報告書例が外部シートを参照。名前付き範囲を文書の差込欄から参照できた | 例文には生成時の測定値を表として載せ、参照先を同じ文書の表「計測結果」にした。差込欄は生成時に名前を解決する。シート内での参照・計算と、文書に書き出す固定値の扱いを明記した |
+| `docs/REQUIREMENTS.md` 6.8、別紙6の紹介 | フォームを作成して表計算に連携。共同編集別紙の紹介に Git マージツールが残っていた | フォーム作成と回答収集を対象外とし、入力を表計算への直接入力と MCP で受ける。別紙6の紹介も行マージと競合箇所の明示に更新した |
+| `docs/AUTH_SPEC.md` 4.1 | 所有者・管理者が文書単位でフォルダ権限の継承を遮断できた | フォルダから継承した付与と文書への直接付与の和集合で決める。公開範囲が異なる文書はフォルダを分ける |
+| `docs/COLLAB_SPEC.md` 第1・7章、改訂履歴 | Git 上で分かれたファイルから CRDT を再構築し、祖先やブロックIDで統合して報告書を出す | Git でテキストを行マージし、競合マーカーで両方の変更を示して利用者が解消する。初版のツール記載には廃止を明記した |
+
+### 正本・用語・参照先の照合
+
+この機ではリポジトリ直下で次を実行できる。通常のチェックアウトでは `g=(git)` とする。`src` 配下の3原本は監督側の提供ファイルを使う。
+
+~~~bash
+set -euo pipefail
+base=88e986e30727b2943849d996d10a54af96920d7a
+src=target/batch69
+g=(git --git-dir="$PWD/$src/main/.git")
+cmp "$src/INSTRUCTIONS.md" docs/BATCH69_INSTRUCTIONS.md
+cmp "$src/CUT_LIST.md" docs/CUT_LIST.md
+{
+  "${g[@]}" show "$base:docs/DECISIONS.md"
+  cat "$src/DECISIONS_D038_D039.md"
+} | cmp - docs/DECISIONS.md
+
+specs=(docs/{FORMAT_SPEC,REQUIREMENTS,AUTH_SPEC,COLLAB_SPEC}.md)
+old='::: +columns|\{\{embed:sheet=|view=range:|\.jsheet を embed|値は参照であり複写ではない|フォーム作成（データを表計算へ連携）|取り消し方向の上書き|マージ用ツール|CRDT を2つ構築|祖先が特定できない場合は、ブロックID|マージ報告書|Gitマージツール、'
+"${g[@]}" grep -nE "$old" "$base" -- "${specs[@]}"
+if rg -n "$old" "${specs[@]}"; then exit 1; else test "$?" -eq 1; fi
+rg -n '段組み|ライブ埋め込み|フォーム作成|回答収集|継承の遮断|マージツール' "${specs[@]}"
+~~~
+
+3件の `cmp` はすべて終了0。SHA-256 は指示書 `2865021c017f47e9207c3348b6f465dd8c484646e84492c65e578704725e55bc`、決定2件の原文 `7beb90b0e6c98e15c23f5d5f42a79abb1a444c367ba4eee6bac7f3df215a5d0b`、切り捨てリスト `2d5aa8946d798bb1215f41f7bc434bbfd1c3ef08a8ae22179f161efd3836acba`。正本中の他の決定番号や候補欄も原文どおり収録した。
+
+4本文で旧定義・使用例に一致した行は起点の12行から0行になった。対象語で残る6行は FORMAT 2.3・3.3、REQUIREMENTS 6.8、AUTH 4.1、COLLAB 第7章と初版履歴で、いずれも対象外・廃止を示す。表計算の列定義 `columns`、画像などのアセット参照、ライブ共同編集の CRDT は個別に照合した。COLLAB の採用方針（第0章）、二層構造を含む第2〜6章、第8〜10章は起点と全バイト一致した。
+
+D-039 から参照される各節と、REQUIREMENTS の別紙6から COLLAB 第7章への参照を確認した。FORMAT 3.6 の報告書例では `{{ref:table:計測結果}}` に対応する表が1件あり、既存の `office-inspect` でも JMD・20ブロックとして読み込めた。Web の文書 API を標準入出力で読んでも、参照先と表の caption は「計測結果」で一致し、行の値は A が12秒、B が15秒、埋め込みブロックは0件だった。検索行と例の照合は `target/batch69/spec-verification.json` と `target/batch69/report-example-structure.json` に記録した。検索対象は現行の仕様本文4件である。既存の `tests/fixtures/` の旧表記、`docs/schemas/office-file.json` の種別名、`docs/schemas/document-acl.json` の `inherit` の型は起点のまま。文書に適用する値は AUTH 4.1 が定める。
+
+### 回帰の再現手順
+
+製品はワークスペース全体を release で試験し、サービスは通常の release ビルド直後に取り分けた `office-mcp` と `office-inspect` を使った。実測機では既存キャッシュの絶対パス（製品 `target/batch67/cache/build`、デスクトップ `target/batch67/cache/desktop-target`、共同編集 `target/batch67/collab-target`）を再利用した。次の手順は新しい出力先でも実行できる。Linux では Rust の rustfmt・Clippy、Poppler、GTK/WebKitGTK、`services/workflow-langgraph/requirements.txt` を導入した Python が必要になる。初めての環境では3つの manifest の依存を先に `cargo fetch --locked --manifest-path <manifest>` で取得する。
+
+~~~bash
+set -euo pipefail
+root=$PWD
+out=$(mktemp -d "$root/target/b69-replay.XXXXXXXX")
+export CARGO_HOME="$root/target/checker62/cargo" CARGO_NET_OFFLINE=true
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4
+export PATH="$root/target/batch63/tools/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$root/target/batch63/tools/usr/lib/x86_64-linux-gnu"
+unset OFFICE_MCP_TOKEN OFFICE_PDF_BACKEND OFFICE_PDFA_SRGB_ICC
+TMPDIR=$(mktemp -d /tmp/b69-replay.XXXXXXXX)
+export TMPDIR
+export CARGO_TARGET_DIR="$out/product"
+cargo fmt --all --check
+cargo build --release --locked --offline --workspace --bins
+mkdir "$out/shipping-bin"
+cp "$CARGO_TARGET_DIR/release"/office-{mcp,inspect} "$out/shipping-bin/"
+(cd "$out/shipping-bin" && sha256sum office-mcp office-inspect) > "$out/service-bin.sha256"
+RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast
+cargo test --release --locked --offline --workspace -- --list
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+python3 -B crates/office-web/tests/smoke.py
+(
+  cd services/workflow-langgraph
+  export OFFICE_MCP_BIN="$out/shipping-bin/office-mcp" OFFICE_INSPECT_BIN="$out/shipping-bin/office-inspect"
+  "$root/target/batch18/venv/bin/python" -B -m unittest discover -v -s tests
+)
+(cd "$out/shipping-bin" && sha256sum -c "$out/service-bin.sha256")
+(
+  source "$root/target/batch62/env.sh"
+  export CARGO_TARGET_DIR="$out/desktop"
+  app=crates/office-desktop/Cargo.toml
+  cargo fmt --manifest-path "$app" --all --check
+  for flags in '' --no-default-features; do
+    cargo test --locked --offline --manifest-path "$app" $flags
+    cargo clippy --locked --offline --manifest-path "$app" $flags --all-targets -- -D warnings
+  done
+)
+exp=experiments/collab-proto/Cargo.toml
+export CARGO_TARGET_DIR="$out/collab"
+cargo fmt --manifest-path "$exp" --all --check
+cargo test --locked --offline --manifest-path "$exp"
+cargo clippy --locked --offline --manifest-path "$exp" --all-targets -- -D warnings
+rmdir "$TMPDIR" 2>/dev/null || true
+~~~
+
+`target/` 内の Cargo・Poppler・デスクトップ環境と Python のパスはこの機の配置に合わせている。他の環境では導入済みの同等のツールを指定する。実行ごとの開始・終了 UTC、終了コードと標準出力・標準エラーは `target/batch69/log/` の `.start`、`.end`、`.rc`、`.log` にある。
+
+### 回帰と差分の実測
+
+| 対象 | 成功 | 失敗 | 無視 | 開始–終了（2026-12-07 UTC） |
+|---|---:|---:|---:|---|
+| 製品 release | 254 | 0 | 0 | 14:30:58–14:55:38 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 14:29:36–14:34:54 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 14:34:54–14:37:51 |
+| サービス（出荷用 release バイナリ） | 39 | 0 | 0 | 14:30:58–14:51:33 |
+| 共同編集 | 79 | 0 | 0 | 14:29:36–14:39:17 |
+
+各試験コマンドの終了コードは0。Rust の measured・filtered out も全構成で0件だった。サービスの標準出力・標準エラーには `Ran 39 tests in 1055.251s` と `OK` があり、試験前後で `office-mcp` と `office-inspect` の SHA-256 が一致した。製品・デスクトップ・共同編集の `cargo fmt --check` は3件とも出力0バイト。Clippy は製品、デスクトップ両構成、共同編集の全ターゲットで警告0件。Web の既存 HTTP スモークは JMD・JSHEET・JSLIDE の3形式で読み込み、編集、再保存に成功した。
+
+製品で成功した試験名、今回の `--list`、第68バッチの `--list` を重複件数を含めて比較し、254件が全て一致した（追加0、欠落0）。実行した stdio・inspect・export・invoice の4試験実行体に埋め込まれたバイナリのパスも、今回使用した製品 release の出力先と照合した。集計は `target/batch69/regression-summary.json`、パス照合は `target/batch69/runner-paths.json` にある。
+
+起点からの変更は `WORKLOG.md` の末尾追記、指示書、4つの仕様本文、決定台帳と切り捨てリストの計8ファイル。次の差分検査はいずれも終了0で、本番コード・試験コード（試験登録・fixture を含む）・字体ファイルの変更は0件だった。第69バッチの D-013 独立判定は監督側が手配する。
+
+~~~bash
+g=(git --git-dir="$PWD/target/batch69/main/.git")
+base=88e986e30727b2943849d996d10a54af96920d7a
+allowed=(WORKLOG.md docs/{BATCH69_INSTRUCTIONS,FORMAT_SPEC,REQUIREMENTS,AUTH_SPEC,COLLAB_SPEC,DECISIONS,CUT_LIST}.md)
+outside=(.)
+for file in "${allowed[@]}"; do outside+=(":(exclude)$file"); done
+"${g[@]}" diff --cached --check "$base"
+"${g[@]}" diff --cached --exit-code "$base" -- "${outside[@]}"
+~~~
+
+実装コミット後の再照合では `--cached` を外し、起点と対象コミットを2点指定する。
