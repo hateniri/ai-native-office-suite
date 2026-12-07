@@ -1,6 +1,7 @@
 """Run the shipped CLI and verify its bundle from the serialized intermediates."""
 from collections import Counter
 from csv import DictReader
+from decimal import Decimal
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
@@ -15,7 +16,7 @@ from xml.etree import ElementTree as ET
 FIXTURES = Path(__file__).parent / "fixtures"
 CORPUS = FIXTURES.parents[3] / "corpus"
 sys.path.insert(0, str(CORPUS))
-from border_census import reconcile, scan_book
+from border_census import reconcile, relationships, scan_book
 
 
 class OfflineHTML(HTMLParser):
@@ -142,32 +143,57 @@ def fixtures(dest):
         assert (output / name).read_bytes() == (repeat / name).read_bytes(), name
     summary = report["summary"]
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (15, 15, 0)
-    assert summary["classifications"] == dict(ready=1, needs_repair=14, unconvertible=0)
-    assert summary["checks"] == dict(total=44, evaluated=22, unevaluated=22, matched=11,
-                                     mismatched=0, not_compared=33, needs_review=6)
-    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 56
+    assert summary["classifications"] == dict(ready=5, needs_repair=10, unconvertible=0)
+    assert summary["checks"] == dict(total=44, evaluated=44, unevaluated=0, matched=22,
+                                     mismatched=0, not_compared=22, needs_review=0)
+    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 45
     html = OfflineHTML(output / "report.html")
     assert set(names) <= set(html.text)
-    for text in ["要確認セル", "候補なし", "対応あり", "対象外", "unsupported_border", "F16", "E11", "E12"]:
+    for text in ["候補なし", "対応あり", "対象外", "unsupported_border", "uncompared_formula"]:
         assert text in html.text, text
 
 
-def source_structure(path):
+def check_source_formula(cell, row, sample):
+    # The pinned corpus has string and numeric formula caches. An empty <v/>
+    # is a real empty string for t="str", and a missing cache for a number.
+    assert row["evaluated"] and not row["needs_review"]
+    value = cell.find("{*}v")
+    kind = cell.get("t", "n")
+    assert kind in ("str", "n")
+    if value is None or (kind == "n" and value.text is None):
+        assert row["comparison"] == "not_compared" and "cached_value" not in row
+        assert [r["code"] for r in row["reasons"]] == ["missing_cache"]
+        expected = Decimal(sample[cell.attrib["r"]])
+    else:
+        expected = (value.text or "") if kind == "str" else Decimal(value.text)
+        assert type(row["cached_value"]) is type(expected) and row["cached_value"] == expected
+        assert row["comparison"] == "matched" and not row["reasons"]
+    assert type(row["calculated_value"]) is type(expected) and row["calculated_value"] == expected
+
+
+def source_structure(path, checks, sample):
     counts = dict.fromkeys(["cells", "merges", "formulas", "column_widths"], 0)
+    rows = {(c["sheet"], c["reference"]): c for c in checks}
     with ZipFile(path) as package:
-        # These pinned books use the standard xl/worksheets part layout.
-        for part in package.namelist():
-            if not part.startswith("xl/worksheets/") or "/" in part[len("xl/worksheets/"):] or not part.endswith(".xml"):
-                continue
+        book_part, = [part for kind, part in relationships(package, "").values() if kind == "officeDocument"]
+        rels = relationships(package, book_part)
+        for entry in ET.fromstring(package.read(book_part)).findall("{*}sheets/{*}sheet"):
+            rid = next(v for k, v in entry.attrib.items() if k.endswith("}id"))
+            kind, part = rels[rid]
+            assert kind == "worksheet"
             sheet = ET.fromstring(package.read(part))
             cells = sheet.findall("{*}sheetData/{*}row/{*}c")
             counts["cells"] += len(cells)
-            counts["formulas"] += sum(c.find("{*}f") is not None for c in cells)
+            for cell in cells:
+                if cell.find("{*}f") is not None:
+                    counts["formulas"] += 1
+                    check_source_formula(cell, rows.pop((entry.attrib["name"], cell.attrib["r"])), sample)
             counts["merges"] += len(sheet.findall("{*}mergeCells/{*}mergeCell"))
             widths = set()
             for col in sheet.findall("{*}cols/{*}col[@width]"):
                 widths.update(range(int(col.attrib["min"]), int(col.attrib["max"]) + 1))
             counts["column_widths"] += len(widths)
+    assert not rows
     return counts
 
 
@@ -233,6 +259,7 @@ def corpus(dest):
     promoted = Counter()
     structure = Counter()
     bindings = Counter()
+    samples = read_json(FIXTURES / "manifest.json")
     sheet_count = field_count = 0
     for item in report["files"]:
         path = inputs / item["input"]
@@ -252,7 +279,8 @@ def corpus(dest):
         saved = output / item["artifacts"]["jsheet"]
         inspected = subprocess.check_output([inspect, saved], text=True).splitlines()
         assert "content_hash: sha256:" + sha256(saved.read_bytes()).hexdigest() in inspected, path
-        assert source_structure(path) == item["structure"], item["input"]
+        details = json.loads((output / item["artifacts"]["checks"]).read_bytes(), parse_float=Decimal, parse_int=Decimal)
+        assert source_structure(path, details["cells"], samples.get(path.name, {})) == item["structure"], item["input"]
         structure.update(item["structure"])
         for sheet in item["sheets"]:
             sheet_count += 1
@@ -264,14 +292,17 @@ def corpus(dest):
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
     assert totals == summary["checks"] and classes == summary["classifications"]
     assert structure == dict(cells=76451, merges=2557, formulas=316, column_widths=296136)
-    assert totals == dict(total=316, evaluated=108, matched=38, mismatched=59,
-                          not_compared=219, unevaluated=208, needs_review=6)
+    assert totals == dict(total=316, evaluated=316, matched=294, mismatched=0,
+                          not_compared=22, unevaluated=0, needs_review=0)
     assert (sheet_count, field_count) == (40, 162)
     assert bindings == dict(mapped=34, missing_candidate=2, not_applicable=84)
-    assert classes == dict(ready=1, needs_repair=31, unconvertible=1)
+    assert classes == dict(ready=5, needs_repair=27, unconvertible=1)
+    assert {f["input"] for f in report["files"] if f["classification"] == "ready"} == {
+        f"cached/sample_{form}.xlsx" for form in ("daily_report", "estimate", "grid_form", "inspection", "invoice")
+    }
     assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
     assert repairs["unsupported_border"] == 18
-    assert sum(repairs.values()) == summary["repair_candidates"] == 922
+    assert sum(repairs.values()) == summary["repair_candidates"] == 666
     check_public_fields(report["files"])
     html = OfflineHTML(output / "report.html")
     assert sources.keys() <= set(html.text)
@@ -305,6 +336,7 @@ def mixed(dest):
     shutil.copyfile(FIXTURES / "errors/encrypted_inspection.xlsx", inputs / "c-encrypted.xlsx")
     modified_workbook(inputs / "d-encoding.xlsx", lambda raw: raw.replace(b'encoding="UTF-8"', b'encoding="Shift_JIS"'))
     modified_workbook(inputs / "e-mismatch.xlsx", lambda raw: raw.replace(b"<v>2000000</v>", b"<v>2000001</v>"))
+    modified_workbook(inputs / "f-review.xlsx", lambda raw: raw.replace(b"<v>500000</v>", b"<f>UNKNOWN()</f><v>500000</v>"))
     good = inputs / "z & sample.XLSX"
     shutil.copyfile(FIXTURES / "cached/sample_grid_form.xlsx", good)
 
@@ -313,9 +345,9 @@ def mixed(dest):
     batch = generate(inputs, output)
     files = batch["files"]
     assert [f["input"] for f in files] == sorted(p.name for p in inputs.iterdir())
-    assert batch["summary"]["classifications"] == dict(ready=1, needs_repair=1, unconvertible=4)
-    assert (batch["summary"]["succeeded"], batch["summary"]["failed"]) == (2, 4)
-    assert batch["summary"]["repair_candidates"] == 1
+    assert batch["summary"]["classifications"] == dict(ready=1, needs_repair=2, unconvertible=4)
+    assert (batch["summary"]["succeeded"], batch["summary"]["failed"]) == (3, 4)
+    assert batch["summary"]["repair_candidates"] == 3
     for f, code in zip(files[:4], ["conversion_failed", "unsupported_format", "conversion_failed", "unsupported_encoding"]):
         assert f["status"] == "failed" and f["classification"] == "unconvertible" and f["reason"]
         assert "artifacts" not in f and "checks" not in f
@@ -323,13 +355,16 @@ def mixed(dest):
         assert f["diagnostics"]["counts"]["error"] == len(errors) == 1
         assert errors[0]["severity"] == "error" and errors[0]["code"] == code
         assert errors[0]["location"] and errors[0]["message"]
-    assert len(list((output / "files").iterdir())) == 2
+    assert len(list((output / "files").iterdir())) == 3
     for f in files[4:]:
         check_file(f, inputs, output)
     assert files[4]["repair_counts"] == {"cache_mismatch": 1}
-    assert files[5]["classification"] == "ready"
+    assert files[5]["repair_counts"] == {"unevaluated_formula": 2}
+    assert [c["reference"] for c in files[5]["review_cells"]] == ["G10"]
+    assert files[6]["classification"] == "ready"
     html = OfflineHTML(output / "report.html")
     assert good.name in html.text and "エラー（error）" in html.text and "unsupported_encoding" in html.text
+    assert "要確認セル" in html.text and "G10" in html.text
     assert subprocess.run([EXE, inputs, output], capture_output=True).returncode != 0
     assert read_json(output / "report.json") == batch
 

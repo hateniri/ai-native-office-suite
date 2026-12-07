@@ -1,5 +1,8 @@
+use super::range::{Criterion, LayoutRange};
 use super::*;
 use num_traits::ToPrimitive;
+
+const RANGE_DELIMITERS: &[char] = &[',', '(', ')'];
 
 pub(super) fn evaluate<'a>(
     formula: &str,
@@ -41,6 +44,32 @@ fn limit(q: BigRational) -> Result<Scalar> {
 fn numeric_column(c: &Column) -> bool {
     matches!(c.column_type.as_str(), "number" | "currency" | "formula")
 }
+
+fn append_text(text: &mut String, suffix: &str) -> Result<()> {
+    // Excel cells hold at most 32,767 UTF-16 units. Also bound the growth of
+    // chained references before caching each intermediate concatenation.
+    const MAX_UNITS: usize = 32_767;
+    if text.len().saturating_add(suffix.len()) > MAX_UNITS
+        && text.encode_utf16().count() + suffix.encode_utf16().count() > MAX_UNITS
+    {
+        return Err(Problem::unsupported(
+            "連結結果が文字数の上限を超えています。",
+        ));
+    }
+    text.push_str(suffix);
+    Ok(())
+}
+
+fn text_index(value: Scalar) -> Result<usize> {
+    let n = value.numeric()?.unwrap_or_default();
+    if n.is_negative() {
+        return Err(error(
+            "invalid_argument",
+            "文字位置と文字数には負の数を指定できません。",
+        ));
+    }
+    Ok(n.to_integer().to_usize().unwrap_or(usize::MAX))
+}
 fn criterion_type(c: &Column, test: &Scalar) -> bool {
     match test {
         Scalar::Number(_) => numeric_column(c),
@@ -75,12 +104,9 @@ impl<'s> Parser<'s, '_, '_> {
             Err(error("invalid_formula", format!("式に {c} が必要です。")))
         }
     }
-    fn name(&mut self) -> Result<&'s str> {
+    fn name(&mut self, delimiters: &[char]) -> Result<&'s str> {
         self.input = self.input.trim_start();
-        let end = self
-            .input
-            .find(['+', '-', '*', '/', '(', ')', ',', '"', '='])
-            .unwrap_or(self.input.len());
+        let end = self.input.find(delimiters).unwrap_or(self.input.len());
         let (raw, tail) = self.input.split_at(end);
         let name = raw.trim_end();
         if name.is_empty() {
@@ -111,12 +137,29 @@ impl<'s> Parser<'s, '_, '_> {
             &number.parse().map_err(|_| syntax("数値が不正です。"))?,
         )?))
     }
+    fn literal_text(&mut self) -> Result<Scalar> {
+        let mut text = String::new();
+        loop {
+            let mut stream = serde_json::Deserializer::from_str(self.input).into_iter::<String>();
+            let part = stream
+                .next()
+                .and_then(|s| s.ok())
+                .ok_or_else(|| syntax("文字列を二重引用符で閉じてください。"))?;
+            text.push_str(&part);
+            self.input = &self.input[stream.byte_offset()..];
+            if !self.input.starts_with('"') {
+                return Ok(Scalar::Stored(Value::String(text)));
+            }
+            // Adjacent quoted segments encode a literal double quote in Excel.
+            text.push('"');
+        }
+    }
     fn atom(&mut self, depth: usize) -> Result<Scalar> {
         if self.take('+') {
-            return self.expression(3, depth + 1);
+            return self.expression(4, depth + 1);
         }
         if self.take('-') {
-            return Ok(match self.expression(3, depth + 1)?.numeric()? {
+            return Ok(match self.expression(4, depth + 1)?.numeric()? {
                 Some(n) => Scalar::Number(-n),
                 None => Scalar::Stored(Value::Null),
             });
@@ -127,19 +170,14 @@ impl<'s> Parser<'s, '_, '_> {
             return Ok(v);
         }
         if self.input.starts_with('"') {
-            let mut stream = serde_json::Deserializer::from_str(self.input).into_iter::<String>();
-            let literal = stream
-                .next()
-                .and_then(|s| s.ok())
-                .ok_or_else(|| syntax("文字列を二重引用符で閉じてください。"))?;
-            self.input = &self.input[stream.byte_offset()..];
-            return Ok(Scalar::Stored(Value::String(literal)));
+            return self.literal_text();
         }
         let named = |name: &str| {
             !name.is_empty()
                 && self.input.strip_prefix(name).is_some_and(|tail| {
                     let tail = tail.trim_start();
-                    tail.is_empty() || tail.starts_with(['+', '-', '*', '/', ')', ',', '='])
+                    tail.is_empty()
+                        || tail.starts_with(['+', '-', '*', '/', ')', ',', '=', '&', '>', '<'])
                 })
         };
         if let Scope::Row(t, r) = self.scope
@@ -173,7 +211,7 @@ impl<'s> Parser<'s, '_, '_> {
         {
             return self.literal_number();
         }
-        let name = self.name()?;
+        let name = self.name(&['+', '-', '*', '/', '(', ')', ',', '"', '=', '&', '>', '<'])?;
         if self.take('(') {
             return self.function(name, depth + 1);
         }
@@ -194,8 +232,9 @@ impl<'s> Parser<'s, '_, '_> {
                 break;
             };
             let prec = match op {
-                b'+' | b'-' => 1,
-                b'*' | b'/' => 2,
+                b'&' => 1,
+                b'+' | b'-' => 2,
+                b'*' | b'/' => 3,
                 _ => break,
             };
             if prec < minimum {
@@ -203,6 +242,12 @@ impl<'s> Parser<'s, '_, '_> {
             }
             self.input = &self.input[1..];
             let right = self.expression(prec + 1, depth + 1)?;
+            if op == b'&' {
+                let mut text = left.into_text()?;
+                append_text(&mut text, &right.into_text()?)?;
+                left = Scalar::Stored(Value::String(text));
+                continue;
+            }
             left = match (left.numeric()?, right.numeric()?) {
                 (Some(a), Some(b)) => limit(match op {
                     b'+' => a + b,
@@ -222,8 +267,13 @@ impl<'s> Parser<'s, '_, '_> {
         let left = self.expression(1, depth)?;
         if self.take('=') {
             Ok(Scalar::Stored(Value::Bool(
-                left.equals(&self.expression(1, depth)?),
+                left.formula_equals(&self.expression(1, depth)?),
             )))
+        } else if let Some(rest) = self.input.strip_prefix(">=") {
+            self.input = rest;
+            let a = left.numeric()?.unwrap_or_default();
+            let b = self.expression(1, depth)?.numeric()?.unwrap_or_default();
+            Ok(Scalar::Stored(Value::Bool(a >= b)))
         } else {
             Ok(left)
         }
@@ -279,7 +329,18 @@ impl<'s> Parser<'s, '_, '_> {
                     depth,
                 )?
             }
-            "SUM" | "COUNTIF" | "SUMIF" => self.aggregate(&op, depth)?,
+            "CONCATENATE" => {
+                let mut text = String::new();
+                loop {
+                    append_text(&mut text, &self.comparison(depth)?.into_text()?)?;
+                    if !self.take(',') {
+                        break;
+                    }
+                }
+                Scalar::Stored(Value::String(text))
+            }
+            "LEFT" | "MID" | "RIGHT" => self.substring(&op, depth)?,
+            "SUM" | "COUNTA" | "COUNTIF" | "SUMIF" => self.aggregate(&op, depth)?,
             "ROUND" | "ROUNDDOWN" | "ROUNDUP" => {
                 let n = self.expression(1, depth)?.numeric()?.ok_or_else(mismatch)?;
                 self.expect(',')?;
@@ -304,9 +365,72 @@ impl<'s> Parser<'s, '_, '_> {
         self.expect(')')?;
         Ok(v)
     }
+    fn substring(&mut self, op: &str, depth: usize) -> Result<Scalar> {
+        let text = self.comparison(depth)?.into_text()?;
+        let mut start = 0;
+        let count = if op == "MID" {
+            self.expect(',')?;
+            start = text_index(self.comparison(depth)?)?
+                .checked_sub(1)
+                .ok_or_else(|| error("invalid_argument", "MID の開始位置は1以上です。"))?;
+            self.expect(',')?;
+            text_index(self.comparison(depth)?)?
+        } else if self.take(',') {
+            text_index(self.comparison(depth)?)?
+        } else {
+            1
+        };
+        if op == "RIGHT" {
+            start = text.chars().count().saturating_sub(count);
+        }
+        Ok(Scalar::Stored(Value::String(
+            text.chars().skip(start).take(count).collect(),
+        )))
+    }
     fn aggregate(&mut self, op: &str, depth: usize) -> Result<Scalar> {
-        let first = self.name()?;
+        let first = self.name(RANGE_DELIMITERS)?;
+        let start = first
+            .split_once(':')
+            .map_or(first, |(start, _)| start.trim());
+        if let Scope::Layout(sheet) = self.scope
+            && range::address(start).is_ok()
+        {
+            let range = LayoutRange::new(sheet, first)?;
+            if matches!(op, "SUM" | "COUNTA") {
+                let mut total = range.total(self.evaluator, op)?;
+                while self.take(',') {
+                    total += LayoutRange::new(sheet, self.name(RANGE_DELIMITERS)?)?
+                        .total(self.evaluator, op)?;
+                }
+                return limit(total);
+            }
+            self.expect(',')?;
+            let test = Criterion::new(self.comparison(depth)?, op)?;
+            let explicit_sum;
+            let sum = match op {
+                "COUNTIF" => None,
+                _ if self.take(',') => {
+                    explicit_sum = LayoutRange::new(sheet, self.name(RANGE_DELIMITERS)?)?;
+                    Some(&explicit_sum)
+                }
+                _ => Some(&range),
+            };
+            return limit(range.conditional(self.evaluator, &test, sum)?);
+        }
+        self.table_aggregate(op, first, depth)
+    }
+    fn table_aggregate(&mut self, op: &str, first: &str, depth: usize) -> Result<Scalar> {
         let (t, col) = self.evaluator.range_column(self.scope, first)?;
+        if op == "COUNTA" {
+            let mut count = 0usize;
+            for row in &t.rows {
+                let v = self.evaluator.row_value(t, row, col)?;
+                if col.is_computed() || v != Scalar::Stored(Value::Null) {
+                    count += 1;
+                }
+            }
+            return limit(BigRational::from_integer(count.into()));
+        }
         let mut criterion = None;
         let mut sum = col;
         if op != "SUM" {
@@ -318,7 +442,7 @@ impl<'s> Parser<'s, '_, '_> {
             criterion = Some(test);
             if op == "SUMIF" {
                 self.expect(',')?;
-                let last = self.name()?;
+                let last = self.name(RANGE_DELIMITERS)?;
                 let (other, c) = self.evaluator.range_column(self.scope, last)?;
                 if t.id != other.id {
                     return Err(error(

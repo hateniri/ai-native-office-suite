@@ -293,3 +293,79 @@ fn invoice_formulas_compare_exact_values_and_only_evaluate_the_selected_if_arm()
     set_cell(&mut v, "B13", json!("= IF(true, 1 / 0, 7)"));
     assert_eq!(calculate(&v, "B13").unwrap_err().kind, Some("div_by_zero"));
 }
+
+#[test]
+fn text_formulas_choose_the_live_branch_and_keep_digits_and_spaces() {
+    let mut v = model();
+    set_cell(&mut v, "B2", json!([{"t":"text","text":"　札😀幌 "}]));
+    set_cell(&mut v, "B3", json!("007000"));
+    for (formula, expected) in [
+        (r#"=IF(A40="", "　年　月", UNKNOWN())"#, "　年　月"),
+        (r#"=IF(""=A40, "", 1/0)"#, ""),
+        (r#"=IF(A40>=1,1/0,IF(0>=A40,"空欄","?"))"#, "空欄"),
+        (
+            r#"=IF(B3="",UNKNOWN(),LEFT($B$3)&MID(B3,2,2)&RIGHT(B3))"#,
+            "0070",
+        ),
+        (
+            r#"=CONCATENATE(LEFT(B2,2),MID(B2,3,1),RIGHT(B2,2),A40)"#,
+            "　札😀幌 ",
+        ),
+        (
+            r#"=IF(1.000000000000000001>=1, "a""b)&,"&-2*3+7, UNKNOWN())"#,
+            "a\"b)&,1",
+        ),
+        (
+            r#"=CONCATENATE(9007199254740993,":",0.1+0.2,true)"#,
+            "9007199254740993:0.3TRUE",
+        ),
+        (r#"=LEFT(B2,0)&MID(B2,999,2)&RIGHT("札",99)"#, "札"),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+    for (formula, kind) in [
+        (r#"=MID("文字",0,1)"#, Some("invalid_argument")),
+        (r#"=RIGHT("文字",-1)"#, Some("invalid_argument")),
+        (r#"="1"+2"#, Some("type_mismatch")),
+        (r#"=CONCATENATE("金額",1/3)"#, None),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap_err().kind, kind, "{formula}");
+    }
+    for (value, cache) in [
+        (Value::Null, json!("")),
+        (json!("3"), json!(3)),
+        (json!(" "), json!("")),
+    ] {
+        assert!(!Evaluator::values_equal(&value, &cache).unwrap());
+    }
+}
+
+#[test]
+fn layout_ranges_align_numeric_criteria_and_handle_sparse_grids() {
+    let mut v = model();
+    set_cell(&mut v, "B2", json!("=1/10"));
+    set_cell(&mut v, "B3", json!("10%"));
+    set_cell(&mut v, "B4", json!("=2/10"));
+    for (formula, expected) in [
+        (r#"=COUNTIF($B2:B$4,"10%")"#, json!(2)),
+        (r#"=SUMIF(B2:B4,0.1)"#, json!(0.1)),
+        (r#"=SUM(B2:B3,B4)"#, json!(0.3)),
+    ] {
+        set_cell(&mut v, "B13", json!(formula));
+        assert_eq!(calculate(&v, "B13").unwrap(), expected, "{formula}");
+    }
+    v["sheets"][1]["grid"]["columns"] = json!(16384);
+    v["sheets"][1]["grid"]["rows"] = json!(1048576);
+    set_cell(&mut v, "B13", json!(r#"=COUNTIF(D1:XFD1048576,"")"#));
+    assert_eq!(calculate(&v, "B13").unwrap(), 16_381u64 * 1_048_576);
+
+    // Punctuation in a table column name is not a layout range or operator.
+    v["sheets"][0]["columns"][2]["name"] = json!("単価:税込&表示");
+    set_cell(&mut v, "B13", json!("=COUNTA(明細.単価:税込&表示)"));
+    assert_eq!(
+        calculate(&v, "B13").unwrap(),
+        v["sheets"][0]["rows"].as_array().unwrap().len()
+    );
+}

@@ -263,23 +263,13 @@ fn conv2_archive_migrates_losslessly_and_then_saves_byte_identically() {
 fn six_originals_and_six_cached_forms_match_ir_and_manifest() {
     let manifest: BTreeMap<String, BTreeMap<String, Value>> =
         serde_json::from_slice(&fs::read(fixtures().join("manifest.json")).unwrap()).unwrap();
-    let forms: &[(&str, &[&str], &[&str])] = &[
-        ("daily_report", &[], &[]),
-        ("estimate", &["E7", "E8", "E9"], &["E11", "E12"]),
-        ("grid_form", &["G10"], &[]),
-        ("inspection", &[], &[]),
-        ("invoice", &["F9", "F10", "F11", "F12"], &["F16"]),
-        ("purchase_order", &["F6", "F7", "F8"], &[]),
-    ];
-    assert_eq!(manifest.len(), forms.len());
+    assert_eq!(manifest.len(), 6);
     assert_eq!(manifest.values().map(BTreeMap::len).sum::<usize>(), 22);
-    for &(form, evaluated, review) in forms {
-        let file = format!("sample_{form}.xlsx");
-        let expected = &manifest[&file];
+    for (file, expected) in &manifest {
         for cached in [false, true] {
             let path = fixtures()
                 .join(if cached { "cached" } else { "" })
-                .join(&file);
+                .join(file);
             let (_, report) = check_fixture(&path);
             let n = &report.summary;
             assert_eq!(
@@ -292,33 +282,28 @@ fn six_originals_and_six_cached_forms_match_ir_and_manifest() {
                 ),
                 (
                     expected.len(),
-                    if cached { evaluated.len() } else { 0 },
+                    if cached { expected.len() } else { 0 },
                     0,
-                    expected.len() - evaluated.len(),
-                    review.len()
+                    0,
+                    0
                 ),
                 "{path:?}"
             );
             assert_eq!(report.cells.len(), expected.len());
             for check in &report.cells {
                 let r = check.reference.as_str();
-                assert_eq!(check.evaluated, evaluated.contains(&r), "{form}!{r}");
-                assert_eq!(check.needs_review, review.contains(&r), "{form}!{r}");
+                assert!(check.evaluated && !check.needs_review, "{file}!{r}");
+                assert!(
+                    Evaluator::values_equal(check.calculated_value.as_ref().unwrap(), &expected[r])
+                        .unwrap(),
+                    "{file}!{r}"
+                );
                 if cached {
                     assert!(
                         Evaluator::values_equal(check.cached_value.as_ref().unwrap(), &expected[r])
                             .unwrap()
                     );
-                    if check.evaluated {
-                        assert_eq!(check.comparison, Comparison::Matched);
-                        assert!(
-                            Evaluator::values_equal(
-                                check.calculated_value.as_ref().unwrap(),
-                                &expected[r]
-                            )
-                            .unwrap()
-                        );
-                    }
+                    assert_eq!(check.comparison, Comparison::Matched);
                 } else {
                     assert_eq!(check.comparison, Comparison::NotCompared);
                     assert!(
@@ -633,6 +618,66 @@ fn recheck_distinguishes_precision_missing_caches_and_stale_dependencies() {
 }
 
 #[test]
+fn rectangle_and_text_checks_compare_typed_caches_and_propagate_only_used_values() {
+    let bytes = workbook_with_rows(
+        r#"
+        <row r="1"><c r="A1"><v>9007199254740993.01</v></c><c r="B1" t="str"><v>　</v></c>
+          <c r="C1" t="str"><v>ok</v></c><c r="D1"><v>10.1</v></c>
+          <c r="F1"><f>SUM($B$4:A1)</f><v>9007199254740993.1</v></c>
+          <c r="G1"><f>SUM(D1:D4)</f><v>999</v></c>
+          <c r="H1"><f>SUMIF(C1:C4,"OK",D1:D3)</f><v>0</v></c>
+          <c r="I1" t="e"><v>#VALUE!</v></c></row>
+        <row r="2"><c r="A2" t="b"><v>1</v></c><c r="B2" t="str"><f>""</f><v></v></c>
+          <c r="C2" t="str"><v>OK</v></c><c r="D2"><v>0.2</v></c>
+          <c r="F2"><f>COUNTA(A1:B4)</f><v>6</v></c>
+          <c r="G2"><f>COUNTA(D1:D4)</f><v>4</v></c>
+          <c r="H2"><f>IF(A3="","",A3)</f><v>0</v></c></row>
+        <row r="3"><c r="A3"/><c r="B3"><v>0.09</v></c><c r="C3" t="str"><v>NO</v></c>
+          <c r="D3"><f>UNKNOWN()</f><v>999</v></c>
+          <c r="F3"><f>SUMIF(C1:C4,"OK",D1:D4)</f><v>10.3</v></c>
+          <c r="G3"><f>SUMIF(C1:C4,"",D1:D4)</f><v>2.5</v></c>
+          <c r="H3"><f>COUNTIF(A1:B4,"")</f><v>3</v></c><c r="I3"><f>COUNTA(I1)</f><v>1</v></c></row>
+        <row r="4"><c r="B4" t="str"><v>7</v></c><c r="D4"><v>2.5</v></c>
+          <c r="F4"><f>COUNTIF(C1:C4,"ok")</f><v>3</v></c>
+          <c r="G4"><f>COUNTIF(C1:C4,"O*")</f><v>2</v></c><c r="H4"><f>SUM(I1)</f><v>0</v></c></row>"#,
+    );
+    let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
+    let cells = &converted.report.cells;
+    let check = |r: &str| cells.iter().find(|c| c.reference == r).unwrap();
+    for r in ["B2", "F1", "F2", "F3", "G3", "H3", "I3"] {
+        assert_eq!(check(r).comparison, Comparison::Matched, "{r}");
+    }
+    for (r, calculated) in [("F4", json!(2)), ("H2", json!(""))] {
+        assert_eq!(check(r).comparison, Comparison::Mismatched, "{r}");
+        assert_eq!(check(r).calculated_value.as_ref(), Some(&calculated));
+    }
+    for r in ["G1", "G2"] {
+        assert!(check(r).needs_review && check(r).calculated_value.is_none());
+        assert!(
+            check(r)
+                .reasons
+                .iter()
+                .any(|e| e.code == "unevaluated_reference" && e.location.ends_with("/D3"))
+        );
+    }
+    for (r, reason) in [
+        ("D3", "UNKNOWN"),
+        ("G4", "COUNTIF"),
+        ("H1", "SUMIF"),
+        ("H4", "#VALUE!"),
+    ] {
+        assert!(
+            !check(r).evaluated && check(r).comparison == Comparison::NotCompared,
+            "{r}"
+        );
+        assert!(
+            check(r).reasons.iter().any(|e| e.message.contains(reason)),
+            "{r}"
+        );
+    }
+}
+
+#[test]
 fn cli_emits_deterministic_core_json_and_a_separate_report() {
     let exe = env!("CARGO_BIN_EXE_xlsx2jsheet");
     let path = fixtures().join("cached/sample_invoice.xlsx");
@@ -652,13 +697,13 @@ fn cli_emits_deterministic_core_json_and_a_separate_report() {
                 "1b7d450c9068910ca2ad77e298ac1cf175db7dc2056f20a2611c43268b06fe1f"
             );
             let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
-            assert_eq!(diagnostics["summary"]["needs_review"], 1);
+            assert_eq!(diagnostics["summary"]["needs_review"], 0);
             assert!(diagnostics["warnings"].is_array());
         } else {
             let value: Value = serde_json::from_slice(&out.stdout).unwrap();
             assert_eq!(
                 value["summary"],
-                json!({"total":8,"matched":4,"mismatched":0,"unevaluated":4,"needs_review":1})
+                json!({"total":8,"matched":8,"mismatched":0,"unevaluated":0,"needs_review":0})
             );
             assert!(out.stderr.is_empty());
         }

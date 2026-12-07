@@ -1,6 +1,7 @@
 //! Calculated views of a workbook. Stored formulas, values and row order are untouched.
 mod decimal;
 mod parser;
+mod range;
 use super::{CellText, Problem, Result, cell_address, cell_text, column, find_sheet};
 use crate::{Cell, Column, Id, LayoutSheet, Row, Sheet, SheetFile, TableSheet};
 pub(crate) use decimal::exact;
@@ -47,6 +48,31 @@ impl Scalar {
                 (Some(CellText::Filled(left)), Some(CellText::Filled(right))) if left == right);
         }
         self == other
+    }
+    fn formula_equals(&self, other: &Self) -> bool {
+        // A blank reference compares as empty text in an IF condition. The
+        // cache comparison must still distinguish a null result from "".
+        match (self, other) {
+            (Self::Stored(Value::Null), Self::Stored(text))
+            | (Self::Stored(text), Self::Stored(Value::Null))
+                if !text.is_null() =>
+            {
+                matches!(cell_text(text), Some(CellText::Filled(s)) if s.is_empty())
+            }
+            _ => self.equals(other),
+        }
+    }
+    fn into_text(self) -> Result<String> {
+        match self {
+            Self::Number(n) => Ok(json_number(n)?.to_string()),
+            Self::Stored(Value::String(s)) => Ok(s),
+            Self::Stored(Value::Null) => Ok(String::new()),
+            Self::Stored(Value::Bool(b)) => Ok(if b { "TRUE" } else { "FALSE" }.into()),
+            Self::Stored(v) => match cell_text(&v) {
+                Some(CellText::Filled(s)) => Ok(s),
+                _ => Err(mismatch()),
+            },
+        }
     }
     fn read(v: &Value) -> Result<Self> {
         match v {
@@ -218,14 +244,15 @@ impl<'a> Evaluator<'a> {
         }
     }
     fn address(&mut self, s: &'a LayoutSheet, name: &str) -> Result<Scalar> {
-        let (x, y) = cell_address(name).map_err(|_| reference(name))?;
+        let address = range::a1(name)?;
+        let (x, y) = cell_address(&address).map_err(|_| reference(name))?;
         if x > s.grid.columns || y > s.grid.rows {
             return Err(reference(name));
         }
         let mut cells = s
             .cells
             .iter()
-            .filter(|c| c.reference.eq_ignore_ascii_case(name));
+            .filter(|c| c.reference.eq_ignore_ascii_case(&address));
         let Some(c) = cells.next() else {
             return Ok(Scalar::Stored(Value::Null));
         };
@@ -248,7 +275,7 @@ impl<'a> Evaluator<'a> {
             };
         }
         if let Scope::Layout(s) = scope
-            && cell_address(name).is_ok()
+            && range::address(name).is_ok()
         {
             return self.address(s, name);
         }
