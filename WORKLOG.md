@@ -5114,3 +5114,7 @@ Claude Code による再チェックの判定は OK。語末シグマを含む�
 `cargo fmt --all --check` は出力0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0。JMD・JSHEET・JSLIDE の Web スモーク試験3件と、Python ワークフローの39件（1,452.557秒）もすべて成功した。実行ログは `target/conv10/workspace.log`、`workspace-differential-final.log`、`fmt-final.log`、`clippy-final.log`、`web-smoke.log`、`workflow.log`、集計は `target/conv10/quality.log`。
 
 作業範囲は指定 worktree の `converter/conv-1`、起点は `5aa8010`。共有 Git 管理領域が読み取り専用のため、同じ作業ツリーを指す専用の管理領域 `target/conv10/git` を worktree 内に作成した。コミットと通常の push の宛先は `origin/converter/conv-1`。先端と作業ツリーの照合記録は `target/conv10/push-verification.txt`。
+
+### CONV-10 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。依存の限定（dev-dependencies のみ、通常ビルドに quick-xml なし）、ハーネスの独立性（oracle は関係・共有文字列・スタイル継承・共有数式の展開まで自前実装）、全33入力の再取得と SHA 照合のうえでの差分0件、台帳のバイト一致を実測で確認した。検出力は変異テストで裏付けられた: 修正を戻すと合成入力の4セルがちょうど検出され、ふりがな混入の変異は20冊で、斜線を落とす変異は小樽の18辺で検出された。2件の自前欠陥の裁定も仕様（ST_Xstring の <t> 独立性、ECMA-376 の行書式 customFormat の規定）と一致し妥当。全コーパスの数値も完全一致、テスト262件成功。残件として、LayoutIR が持つのに突き合わせていない要素（結合セル、列幅・行高、非表示の行・列、印刷設定、数値書式）が挙げられたため、CONV-11 で照合範囲を広げる。
