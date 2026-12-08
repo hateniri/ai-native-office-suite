@@ -22,6 +22,7 @@
 |---|---|---|
 | REQUIREMENTS.md | 統合要件定義書。設計思想、機能要件、実装順序 | 176行 |
 | FORMAT_SPEC.md | 別紙1: 共通規約、共通ブロックモデル、.jmd / .jsheet / .jslide 詳細、帳票の表現、JSON Schema骨格、Rust実装方針 | 547行 |
+| [PACK_SPEC.md](PACK_SPEC.md) | 業種別パッケージの形式、[manifest スキーマ](schemas/pack-manifest.json)、委任状の配布例 | − |
 | MCP_SPEC.md | 別紙2: 確認プロトコル、リビジョン、エラー、監査、バッチ、分野別ツール一覧、プラグイン規約 | 254行 |
 | WORKFLOW_SPEC.md | 別紙3: ワークフロー層の配置、共通状態と遷移、interrupt／再開、並列承認、ハッシュ照合、期限・監査・復旧、4グラフ | 259行 |
 | [WORKFLOW_LANGGRAPH_SERVICE.md](WORKFLOW_LANGGRAPH_SERVICE.md) | 第18バッチのローカル承認サービス。実 MCP を使った確定、再起動、再承認、期限・監査の実測と再実行手順 | − |

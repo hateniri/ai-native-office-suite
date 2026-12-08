@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/schemas/pack-manifest.json",
+  "title": "帳場 業種別パッケージ manifest 1.x",
+  "type": "object",
+  "required": [
+    "kind", "pack_version", "pack_id", "name", "version", "publisher",
+    "industry", "schema_version", "license", "files"
+  ],
+  "properties": {
+    "kind": { "const": "choba-pack" },
+    "pack_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
+    "pack_id": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+    "name": { "$ref": "#/$defs/label" },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "publisher": { "$ref": "#/$defs/label" },
+    "industry": { "$ref": "#/$defs/label" },
+    "schema_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "license": { "$ref": "#/$defs/label" },
+    "files": {
+      "type": "array",
+      "minItems": 4,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^(templates/[a-z][a-z0-9-]*\\.(jmd|jsheet)|(fields|checks|workflows)/[a-z][a-z0-9-]*\\.json|ai/[a-z][a-z0-9-]*\\.txt)$"
+          },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "additionalProperties": true
+      },
+      "allOf": [
+        { "contains": { "properties": { "path": { "pattern": "^templates/" } } } },
+        { "contains": { "properties": { "path": { "pattern": "^fields/" } } } },
+        { "contains": { "properties": { "path": { "pattern": "^checks/" } } } },
+        { "contains": { "properties": { "path": { "pattern": "^workflows/" } } } }
+      ]
+    },
+    "format": false,
+    "format_version": false,
+    "main": false,
+    "main_file": false
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "label": { "type": "string", "pattern": "\\S" }
+  }
+}
