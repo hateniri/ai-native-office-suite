@@ -6011,3 +6011,78 @@ fmt は製品・デスクトップ・共同編集の3構成で終了0、差分�
 GitHub から取得した別クローン `target/batch73/public` と作業クローンの全388ファイル（93,431,795バイト）をバイト単位で比較した。同じ公開内容を共有作業ツリーに反映し、追跡対象の全388ファイルの SHA-256 が一致した。共有ツリーに未反映だった監督側の `docs/REVIEW_BATCH72.md` もこの公開版から補った。確認記録は `target/batch73/implementation-push-files.json` と `target/batch73/implementation-push-workspace.json`。
 
 この反映記録だけを追加した最終コミットの完全ハッシュと三者の値、照合時刻、作業ツリー状態は `target/batch73/push-verification.json` に記録する。公開クローンと全ファイルを比較した結果は `target/batch73/push-verification-files.json`、共有作業ツリーの照合は `target/batch73/push-verification-workspace.json` に記録する。D-013 独立判定は監督側の手配待ち。
+
+## 第74バッチ　拡張ブロック名に必要な文字と読み込み診断
+
+第73バッチの独立判定 OK を記録した `16a9740981cfbbb8bf79d216205eaa9466f84b83` を起点とした。共有ツリーの読み取り専用の Git メタデータでは HEAD が `e1b8e19`、追跡参照と GitHub の main が `16a9740` で、既存差分があった。起点の追跡ファイルを実体と照合したところ、388ファイルが一致し、共有ツリーに未反映だったのは監督側の `docs/REVIEW_BATCH73.md` だけだった。
+
+GitHub から TMPDIR 配下の作業クローン `office-batch74-work` に main を取得した。2026-12-08 05:03:43 UTC に `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD が起点に一致し、追跡差分・未追跡とも0件だった。支給原本と `cmp` で一致した `docs/BATCH74_INSTRUCTIONS.md` だけを `1afa42b14484ca17b5aa7b3dbb95733f23a07f74` で push した。05:03:52 UTC にこのコミットの三者一致とクリーンな作業ツリーを確認して着手した。照合票は `target/batch74/start-verification.json`、`instructions-push.json`、`shared-baseline.json`。
+
+### 決定台帳とブロック種別
+
+`docs/DECISIONS.md` に D-040 の日付・決定者・決定内容3項を指示書から転記した。進め方には第73バッチでの実施と独立判定 OK を記録した。`FORMAT_SPEC.md` の D-040 への参照は4か所。今回確定した後続文字の要件を同仕様の1.7と8.3に反映した。
+
+`plugin.` と `x-` の後続に Unicode の一般カテゴリ Letter（L）または Number（N）が1つ以上あれば種別名を受理する。公開スキーマの `$defs.block.properties.type` にこの制約を置いた。JSON の読み込み用スキーマが未知ブロックを許容する場合にも同じ制約が働く。Serde の単独デコードと .jmd の実ディレクティブは、このスキーマ項目から一度だけ構築する検証器を共用する。
+
+公開スキーマは Unicode 17.0 の L/N を文字範囲に展開している。第73判定に用いた Python jsonschema の標準正規表現エンジンでも、そのまま読み込める形を選んだ。範囲は同版の一般カテゴリが L/N の連続した符号位置ごとに先頭と末尾をまとめたもの。ECMAScript の Unicode モードで、両接頭辞それぞれについて全1,112,064スカラー値を `[\p{L}\p{N}]` と突き合わせ、受理147,596、差異0件を確認した。生成手順は `target/batch74/unicode-class.cjs`、照合票は `unicode-exhaustive.json`。
+
+接頭辞の後に名前がない場合、JSON と .jmd はともに `extension block type needs a name after its prefix (at least one letter or number)` と伝える。JSON では該当する種別名制約の検証エラーだけを置き換え、元の JSON Pointer を原文の行・列に解決する既存の処理を通す。コードフェンス・未知ディレクティブの所有する原文・JSON の未知ブロックが所有するペイロードは、内部の文字列までブロックとして検査しない。
+
+### 名前と診断の実測
+
+第73の出荷記録と SHA-256 が一致する office-inspect と、第74ソースから作った release の office-inspect に同じ入力を渡した。公開スキーマは各版のものを Python の Draft 2020-12 検証器に渡した。16の種別名（正しい名前8、接頭辞だけ2、後続が記号・空白・結合記号等だけ6）で次の結果を得た。
+
+| 経路 | 入力 | 第73 受理／拒否 | 第74 受理／拒否 |
+|---|---:|---:|---:|
+| 公開スキーマ | 48（本文・ノート・引用の子） | 42／6 | 24／24 |
+| JSON 読み込み | 同じ48文書 | 42／6 | 24／24 |
+| .jmd 読み込み | 16（引用内のディレクティブ） | 13／3 | 8／8 |
+
+.jmd の `plugin. ` は、第73でも末尾の空白がディレクティブ名の区切りとして扱われ、接頭辞だけの名前として拒否された。第74では指示書の不正4例を3経路とも拒否し、正しい4例と漢字・アラビア数字・ローマ数字・上付き数字を含む4例をすべて受理した。Python の Unicode 16.0 データベースで割り当て済みの292,531スカラー値についても、公開した範囲と L/N の差異は両接頭辞で0件だった（`target/batch74/python-unicode-check.json`）。
+
+引用の子の `plugin.` は前後とも48行27列、`/slides/0/blocks/0/items/0/children/0/type` を指した。第74ではスキーマ断片が消え、接頭辞の後に名前が必要であることを表示した。数値の `type`、配列の `attrs`、不正な `id` の3対照は、行・列・パスを含めて第73の文言と一致した。全件の入力別結果は `target/batch74/names-before.json` と `names-after.json`。
+
+### 追加した常設試験
+
+office-core の `tests/codec.rs` に4件追加した。
+
+- 公開スキーマ・JSON 文書読み込み・Serde のブロック単体デコードで、接頭辞後の各文字種の受理・拒否を照合する。JSON では改行を挟む名前も扱い、拡張ペイロード内の `type` は不透明のまま読む。
+- JSON の本文とノートで引用の子に不正な6種類の名前を置き、元の行・列・JSON Pointer と平文メッセージを検査する。CRLF、日本語と同じ行にある値、JSON の Unicode エスケープによるピリオドを含む。
+- 数値の種別名、段落属性の型、不正な ID の3対照で、それぞれ固有の診断とパスを検査する。
+- .jmd のディレクティブ名を検査する。正しい名前は往復後の種別名と原文、不正な名前は属性に文字があっても引用内の正しい位置で拒否されること、コードフェンスと未知ディレクティブの原文の保持を確かめる。
+
+### 旧形式の開封・往復と要確認
+
+第73の独立判定で使われた入力と期待値を読み、第74の release の office-web と office-inspect で31件を再実行した。原本を別の作業ファイルに複写して、開封、無編集保存の全バイト一致、実編集、再オープンを検査した。実編集の成功例では、保存した JSON 全体と期待値、office-inspect の終了0、再度の無編集保存も確認した。
+
+| 入力 | 結果 |
+|---|---|
+| 第70R・第71の旧 embed 5形と拡張文書（正規・非正規の計14件） | 14件すべて、編集後も期待値どおりに保持 |
+| 第72の空配列、空ノート、欠落検査（10件） | 10件すべて第73の結果と一致。数式列の保存値欠落は422で原本バイトを保持 |
+| 第73の段落属性、名前空間外属性付きアセット、拡張・未知ブロック、引用の欠落検査（7件） | 7件すべて第73の結果と一致。段落の空属性付きは編集200、引用の空属性付きは422 |
+
+3群とも、結果・保存後ハッシュを含む出力は第73判定の対応するログと `cmp` で一致した。実行手順は `target/batch74/legacy-roundtrip.sh`、記録は `log/legacy-{legacy,prev72,web}.log`。この31件は全回帰の件数とは別集計とした。
+
+**要確認（Shota 判断待ち）**　引用など段落以外の既知ブロックに `attrs: {}` があると、実編集時に欠落ガードが422を返す。引用を使った O1 は `/slides/0/blocks/0/items/2/attrs` を指し、原本の全バイトを保持した。段落との挙動差を今後どう扱うかは Shota の判断待ちとし、本バッチではこの保存処理を変更していない。第74の D-013 独立判定は監督側の手配待ち。
+
+### 全回帰
+
+| 対象 | 第73 成功 | 第74 成功 | 増分 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|---:|
+| 製品 release | 270 | 274 | +4 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 | 0 |
+| サービス | 39 | 39 | 0 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 | 0 |
+| Chrome 互換 | 3 | 3 | 0 | 0 | 0 |
+| 合計 | 403 | 407 | +4 | 0 | 0 |
+
+全構成で第73の成功した試験名を重複数込みで照合した。製品の4件は上記の office-core コーデック試験で、製品 release の実行結果は Cargo の `--list` とも一致した。Rust の measured・filtered out、Chrome の cancelled・skipped・todo は各0件。別集計の TCP/HTTP スモークは4原稿とも成功した。
+
+`cargo fmt --all --check` は製品・デスクトップ・共同編集の3構成で終了0、差分出力0バイト。`cargo clippy --all-targets -- -D warnings` は製品・デスクトップ GUI 有効／無効・共同編集の4構成とも終了0、警告0件。実装中の共同編集 fmt は追加試験1か所の整形前に起動し、行折り返しの差分を検出した。整形後に同じ構成を先頭から再実行した。整形前の出力は `target/batch74/log/pre-format/` に残した。
+
+全コマンドは `TMPDIR=/tank/userdata/codex-tmp`。製品・デスクトップ・共同編集の Cargo ターゲットは構成ごとに別置きし、既存の依存キャッシュを複製した。対象のローカルクレートを再ビルドし、`--locked --offline` で測定した。製品回帰は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`、デスクトップは単独 manifest の既定機能と `--no-default-features`、共同編集は `experiments/collab-proto/Cargo.toml`、サービスは `unittest discover -v -s tests`、Chrome は `node --test crates/office-web/tests/legacy-blocks.cjs`。
+
+サービス・Chrome・旧形式比較は、出荷用の `cargo build --release --locked --offline --workspace --bins` から別置きした実行ファイルを使用した。`cargo test --release` の後、release 出力先の office-mcp と office-inspect は出荷用コピーとハッシュが異なり、office-web は一致した。Cargo のビルド単位を照合すると、前者2本にはリンク先の依存フィンガープリントが異なる2種類があり、それぞれの SHA-256 が出荷用とテスト時の出力に対応した（`target/batch74/release-units.json`、`log/post-test-bin.sha256`）。最終ソースで同じ出荷用ビルドコマンドを再実行し、3本すべての SHA-256 が最初の出荷用コピーと一致した（`log/final-release.sha256`、`log/final-release-check.log`）。
+
+実行手順は `target/batch74/regress.sh`、出力・開始終了時刻・終了コードは `target/batch74/log/`、構成別の件数・第73との差分・実行ファイルの SHA-256 は `target/batch74/regression-summary.json` にある。第74の D-013 独立判定は監督側の手配待ち。

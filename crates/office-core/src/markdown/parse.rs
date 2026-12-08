@@ -168,7 +168,7 @@ pub(super) fn body(text: &str) -> Result<Vec<Block>, LoadError> {
             }
             match &mark {
                 Marker::Open(name, attrs) => {
-                    Block::check_type_name(name).map_err(|message| {
+                    crate::json::check_block_type_name(name).map_err(|message| {
                         LoadError::new(i + 1, prefix.chars().count() + 1, "/body", message)
                     })?;
                     directive_depth += 1;

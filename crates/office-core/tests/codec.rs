@@ -239,6 +239,97 @@ fn published_extensions_preserve_block_and_asset_constraints() {
     }
 }
 
+const EXTENSION_TYPE_NAMES: &[(&str, bool)] = &[
+    ("plugin.", false),
+    ("x-", false),
+    ("plugin..", false),
+    ("x--", false),
+    ("plugin. ", false),
+    ("x-:", false),
+    ("plugin.💼", false),
+    ("x-_\u{0345}", false), // A combining mark with the Unicode Alphabetic property.
+    ("plugin.keiri.summary", true),
+    ("x-acme:badge", true),
+    ("plugin.a", true),
+    ("x-a", true),
+    ("plugin..𠮷", true), // Supplementary-plane letter.
+    ("x-:٣", true),       // Decimal number.
+    ("plugin.Ⅷ", true),   // Letter number.
+    ("x-²", true),        // Other number.
+];
+
+#[test]
+fn schema_and_json_decode_require_a_letter_or_number_after_the_extension_prefix() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut deck = json(PROPOSAL);
+    let position = "/slides/0/notes_blocks/0";
+    for (name, accepted) in EXTENSION_TYPE_NAMES
+        .iter()
+        .copied()
+        .chain([("plugin.\n日", true), ("x-:\n", false)])
+    {
+        let block = json!({"id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z8", "type": name,
+                           "children": [{"type": "x--"}]});
+        *deck.pointer_mut(position).unwrap() = block.clone();
+        assert_eq!(validator.is_valid(&deck), accepted, "{name:?}");
+        assert_eq!(load(&bytes(&deck)).is_ok(), accepted, "{name:?}");
+        assert_eq!(
+            serde_json::from_value::<Block>(block).is_ok(),
+            accepted,
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn json_extension_name_errors_locate_the_type_value_in_the_original_source() {
+    let mut deck = json(PROPOSAL);
+    for position in ["/slides/0/blocks/0/items/0", "/slides/0/notes_blocks/0"] {
+        let quote = json!({"type": "quote", "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z9",
+                           "children": [{"id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z8", "type": "TYPE_HERE"}]});
+        let original = deck.pointer(position).unwrap().clone();
+        *deck.pointer_mut(position).unwrap() = quote;
+        let template = format!("\r\n  {deck}\r\n");
+        for wire_name in [
+            r#""plugin.""#,
+            r#""x-""#,
+            r#""plugin.\u002e""#,
+            r#""x--""#,
+            r#""plugin. ""#,
+            r#""x-:""#,
+        ] {
+            let input = template.replace("\"TYPE_HERE\"", wire_name);
+            let err =
+                assert_source_position(&input, wire_name, &format!("{position}/children/0/type"));
+            assert_eq!(
+                err.message,
+                "extension block type needs a name after its prefix (at least one letter or number)"
+            );
+        }
+        *deck.pointer_mut(position).unwrap() = original;
+    }
+}
+
+#[test]
+fn unrelated_json_block_errors_keep_their_diagnostics() {
+    for (field, value, expected) in [
+        ("type", json!(9), r#"9 is not of type "string""#),
+        ("attrs", json!([]), r#"[] is not of type "object""#),
+        (
+            "id",
+            json!("x--"),
+            r#""x--" does not match "^[0-7][0-9A-HJKMNP-TV-Z]{25}$""#,
+        ),
+    ] {
+        let mut deck = json(PROPOSAL);
+        deck["slides"][0]["notes_blocks"][0][field] = value;
+        let err = load(&bytes(&deck)).unwrap_err();
+        assert_eq!(err.location, format!("/slides/0/notes_blocks/0/{field}"));
+        assert_eq!(err.message, expected);
+    }
+}
+
 #[test]
 fn extension_blocks_and_asset_attributes_round_trip_verbatim() {
     use office_core::{FileEdit, TextEdit, TextPart, edit_file};
@@ -1348,6 +1439,33 @@ fn jmd_rejects_bare_extension_directives_only_where_a_block_is_parsed() {
             matches!(&doc_blocks(&doc)[0], Block::Unknown { raw } if raw["markdown"] == source)
         );
     }
+}
+
+#[test]
+fn jmd_extension_directives_require_a_letter_or_number_in_the_name_token() {
+    for &(name, accepted) in EXTENSION_TYPE_NAMES {
+        let source = format!("::: {name}\n原文\n:::");
+        if accepted {
+            let doc = round_trip(jmd(&source).as_bytes());
+            assert!(matches!(&doc_blocks(&doc)[0], Block::Unknown { raw }
+                if raw["type"] == name && raw["markdown"] == source));
+        } else {
+            let input = jmd(&format!("> ::: {name} tag=a\n> 原文\n> :::"));
+            let err = assert_source_position(&input, ":::", "/body");
+            assert!(err.message.contains("name after its prefix"), "{err}");
+        }
+    }
+    let body = "~~~\n::: x--\n~~~\n\n::: plugin.owner\n::: plugin..\n:::\n:::";
+    let doc = round_trip(jmd(body).as_bytes());
+    let blocks = doc_blocks(&doc);
+    assert_eq!(known(&blocks[0]).kind, BlockKind::Code);
+    assert!(
+        String::from_utf8(canonical(&doc))
+            .unwrap()
+            .contains("::: x--\n")
+    );
+    assert!(matches!(&blocks[1], Block::Unknown { raw }
+        if raw["markdown"] == "::: plugin.owner\n::: plugin..\n:::\n:::"));
 }
 
 #[test]

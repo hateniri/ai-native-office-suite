@@ -14,6 +14,26 @@ static FILE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         .expect("bundled schema is JSON")
 });
 
+const MISSING_EXTENSION_NAME: &str =
+    "extension block type needs a name after its prefix (at least one letter or number)";
+
+fn block_type_schema() -> &'static Value {
+    &FILE_SCHEMA["$defs"]["block"]["properties"]["type"]
+}
+
+pub(crate) fn check_block_type_name(name: &str) -> Result<(), &'static str> {
+    static BLOCK_TYPE: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+        jsonschema::draft202012::new(block_type_schema())
+            .expect("bundled block type schema is valid")
+    });
+    if (name.starts_with("plugin.") || name.starts_with("x-"))
+        && !BLOCK_TYPE.is_valid(&Value::from(name))
+    {
+        return Err(MISSING_EXTENSION_NAME);
+    }
+    Ok(())
+}
+
 pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
     static CORE_ASSET_ATTRS: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
         // KnownBlock omits explicit empty content and children on save. Keep the
@@ -28,7 +48,7 @@ pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     // The published schema describes current blocks. On read and write-back,
     // opaque blocks still need a valid ID and type. The shared type constraint
-    // rejects bare namespace prefixes even on this compatibility path.
+    // still requires a letter or number after an extension prefix.
     let mut schema = FILE_SCHEMA.clone();
     let block = &mut schema["$defs"]["block"];
     block["else"] = Value::Bool(true);
@@ -182,9 +202,17 @@ pub(crate) fn typed_at<T: serde::de::DeserializeOwned>(
 }
 
 pub(crate) fn check_structure(value: &Value) -> Result<(), (String, String)> {
-    SCHEMA
-        .validate(value)
-        .map_err(|e| (e.instance_path.to_string(), e.to_string()))
+    SCHEMA.validate(value).map_err(|e| {
+        let message = match &e.kind {
+            jsonschema::error::ValidationErrorKind::Not { schema }
+                if schema == &block_type_schema()["not"] =>
+            {
+                MISSING_EXTENSION_NAME.to_owned()
+            }
+            _ => e.to_string(),
+        };
+        (e.instance_path.to_string(), message)
+    })
 }
 
 pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {

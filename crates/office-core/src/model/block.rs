@@ -71,7 +71,7 @@ impl<'de> Deserialize<'de> for Block {
             .get("type")
             .and_then(Value::as_str)
             .ok_or_else(|| de::Error::custom("block needs a type string"))?;
-        Self::check_type_name(kind).map_err(de::Error::custom)?;
+        crate::json::check_block_type_name(kind).map_err(de::Error::custom)?;
         let opaque_embed = kind == "embed" && crate::json::is_opaque_embed(raw.get("attrs"));
         if !opaque_embed && BlockKind::deserialize(Value::String(kind.into())).is_ok() {
             return crate::json::typed::<KnownBlock>(&Value::Object(raw))
@@ -88,13 +88,6 @@ impl<'de> Deserialize<'de> for Block {
 }
 
 impl Block {
-    pub(crate) fn check_type_name(name: &str) -> Result<(), &'static str> {
-        match name {
-            "plugin." | "x-" => Err("extension block type needs a name after its prefix"),
-            _ => Ok(()),
-        }
-    }
-
     pub fn id(&self) -> Option<Id> {
         match self {
             Self::Known(b) => Some(b.id),
