@@ -6086,3 +6086,11 @@ office-core の `tests/codec.rs` に4件追加した。
 サービス・Chrome・旧形式比較は、出荷用の `cargo build --release --locked --offline --workspace --bins` から別置きした実行ファイルを使用した。`cargo test --release` の後、release 出力先の office-mcp と office-inspect は出荷用コピーとハッシュが異なり、office-web は一致した。Cargo のビルド単位を照合すると、前者2本にはリンク先の依存フィンガープリントが異なる2種類があり、それぞれの SHA-256 が出荷用とテスト時の出力に対応した（`target/batch74/release-units.json`、`log/post-test-bin.sha256`）。最終ソースで同じ出荷用ビルドコマンドを再実行し、3本すべての SHA-256 が最初の出荷用コピーと一致した（`log/final-release.sha256`、`log/final-release-check.log`）。
 
 実行手順は `target/batch74/regress.sh`、出力・開始終了時刻・終了コードは `target/batch74/log/`、構成別の件数・第73との差分・実行ファイルの SHA-256 は `target/batch74/regression-summary.json` にある。第74の D-013 独立判定は監督側の手配待ち。
+
+### 第74バッチの main 反映
+
+指示書単独の `1afa42b14484ca17b5aa7b3dbb95733f23a07f74` に続き、実装・常設試験・全回帰の実測を `210040981c683acbfad28a7a3374d0fd90f1d71f` で main に push した。2026-12-08T06:12:57Z に GitHub の `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローンの HEAD がこのコミットに一致した。作業クローンの追跡差分と未追跡ファイルは各0件。
+
+GitHub から別に取得した `target/batch74/public` の main と作業クローンで追跡パスの一覧と内容を比較し、全390ファイル・93,484,619バイトが一致した。共有ツリーでは各更新先を起点の内容と照合してから公開版を反映し、未反映だった監督側の第73判定記録も補った。公開全390ファイルの SHA-256 は共有ツリーでも一致した。照合票は `target/batch74/implementation-push.json`、ファイル別のハッシュは `implementation-push-files.json`、共有ツリーの記録は `implementation-push-workspace.json`。
+
+この反映記録だけを加えた最終版の照合対象は全390ファイル・93,486,178バイト。最終 push 後の GitHub main・取得参照・作業 HEAD の完全ハッシュと照合時刻は `target/batch74/push-verification.json`、公開別クローンとの全バイト照合は `push-verification-files.json`、共有ツリーの照合は `push-verification-workspace.json` に記録する。第74の D-013 独立判定は監督側の手配待ち。
