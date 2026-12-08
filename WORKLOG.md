@@ -6475,3 +6475,9 @@ Cargo にはすべて `TMPDIR=/tank/userdata/codex-tmp` を指定し、第78の�
 - LOOKUP の改名・検索方式の見直しは監督側判断待ち。4.5 には該当行がない場合とキーが重複する場合の個別の規定がない。今回の実測では前者は既存の `unresolved_reference`、後者は保存順で最初に等値となった行の値だった（`target/batch80/lookup-observations.json`）。この境界を仕様に明記するかは監督側の要確認に残す。
 - 第79の IFERROR の相互循環時の規則、次候補の関数、見出しの `level` 既定値、MCP `doc_insert_block` の属性補完は引き続き判断待ち。
 - 第80バッチの D-013 独立判定は監督側の手配待ち。
+
+### 第80バッチの main 反映
+
+指示書コミット `9a7c73a` に続き、12関数・常設試験・仕様是正・回帰記録を `b2c02673cc05a0dbe5786edb33d3087d20572569` で main に push した。2026-12-08T20:45:19Z に公開 main、fetch 後の `origin/main`、別クローンの HEAD が一致した。push 後に GitHub から新規取得したクローンとも、追跡対象409ファイル（93,750,413バイト）が全件一致し、両クローンともクリーンだった。照合票は `target/batch80/implementation-push.json`。
+
+この反映記録を含む最終コミットの照合票は `target/batch80/push-verification.json`、共有ツリーの本バッチ対象ファイルとのバイト照合は `target/batch80/push-verification-workspace.json` に保存する。第80バッチの D-013 独立判定は監督側の手配待ち。
