@@ -6416,3 +6416,9 @@ Cargo にはすべて `TMPDIR=/tank/userdata/codex-tmp` を指定し、第78の�
 - 見送った次候補は次のとおり。検索の VLOOKUP / XLOOKUP / INDEX / MATCH、集計の SUBTOTAL / SUMPRODUCT、文字列・型変換の VALUE / FIND / SUBSTITUTE / TRIM、日付分解の YEAR / MONTH / DAY、条件分岐の IFS、値の判定の ISBLANK / ISNUMBER / ISERROR。いずれも監督側の Neon 調査で必須層に挙がったが、D-033 の30個枠を今回の採用分で使い切ったため、採用は次回の判断に残す。
 - 見出しの `level` 既定値、MCP `doc_insert_block` の構文固有属性の補完は引き続き監督側・Shota の判断待ち。
 - 第79バッチの D-013 独立判定は監督側の手配待ち。
+
+### 第79バッチの main 反映
+
+実装・仕様・全回帰の記録を `5d7c4b4c89cf47c0996a5e8e842c9b31a5c4b4bd` で main に push した。2026-12-08T18:43:18Z に公開 main、fetch 後の `origin/main`、作業クローンの HEAD が一致した。別途 GitHub から取得したクローンの追跡対象406ファイル（93,694,868バイト）と作業クローンの内容が全件一致し、両方の作業ツリーがクリーンだった。照合票は `target/batch79/implementation-push.json` にある。
+
+この反映記録を含む最終コミットの三者照合は `target/batch79/push-verification.json`、共有ツリーに反映した本バッチの対象ファイルのバイト照合は `target/batch79/push-verification-workspace.json` に保存する。第79バッチの D-013 独立判定は監督側の手配待ち。
