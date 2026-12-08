@@ -6345,3 +6345,9 @@ D-041 と全回帰の記録を `f40d28bf92639438fc394e427d964ca656c68359` で ma
 - 属性を省略した見出しの `level` 既定値は監督側・Shota の判断待ち。
 - MCP の `doc_insert_block` が .jmd を新規生成する際の構文固有属性（見出しの深さ、リストの `ordered`、コードの `language`）の補い方は監督側の判断待ち。
 - 第78バッチの D-013 独立判定は監督側の手配待ち。
+
+### 第78バッチの main 反映
+
+台帳・常設試験・回帰記録を `5366501d898917a1853337538d8456dfe256f4c2` で main に push した。2026-12-08T16:01:09Z に公開 main、fetch 後の `origin/main`、作業クローンの HEAD が一致した。GitHub から別に取得したクローンとも追跡対象400ファイル・93,624,529バイトがすべて一致し、両クローンの作業ツリーはクリーンだった。照合票は `target/batch78/implementation-push.json` にある。
+
+この反映記録を含む最終コミットの三者照合は `target/batch78/push-verification.json` に、共有ツリーの対象5ファイルとのバイト照合は `target/batch78/push-verification-workspace.json` に保存する。
