@@ -1,3 +1,4 @@
+use super::areas;
 use super::formula::{a1, position, shift};
 use super::xml::{self, Element, Ns};
 use super::{Borders, Cell, Result, Sheet};
@@ -130,14 +131,32 @@ fn flag(s: &str) -> Result<bool> {
     }
 }
 
-fn border_index(xf: &Element) -> Result<Option<usize>> {
-    if flag(xf.attr("applyBorder").unwrap_or("1"))? {
-        return Ok(xf.attr("borderId").map(str::parse).transpose()?);
-    }
-    Ok(None)
+struct Style {
+    borders: Rc<Borders>,
+    number_format: Rc<str>,
 }
 
-fn styles(root: &Element) -> Result<Vec<Rc<Borders>>> {
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            borders: Rc::default(),
+            number_format: "General".into(),
+        }
+    }
+}
+
+fn styles(root: &Element) -> Result<Vec<Style>> {
+    // Implied format codes (ISO/IEC 29500-1 §18.8.30, Japanese for locale-dependent IDs).
+    // An explicit numFmt in the workbook takes precedence, including for a built-in ID.
+    let mut codes = BTreeMap::new();
+    for line in include_str!("builtin-formats.tsv").lines() {
+        let (id, code) = line.split_once('\t').ok_or("bad built-in format table")?;
+        codes.insert(id.parse::<u32>()?, Rc::<str>::from(code));
+    }
+    for fmt in root.group("numFmts", "numFmt") {
+        let id = fmt.required("numFmtId")?.trim().parse()?;
+        codes.insert(id, xstring(fmt.required("formatCode")?).into());
+    }
     let mut borders = Vec::new();
     for b in root.group("borders", "border") {
         let edges = b
@@ -155,25 +174,36 @@ fn styles(root: &Element) -> Result<Vec<Rc<Borders>>> {
     if borders.is_empty() {
         borders.push(Rc::default());
     }
-    let bases = root
-        .group("cellStyleXfs", "xf")
-        .map(border_index)
-        .collect::<Result<Vec<_>>>()?;
+    let bases: Vec<_> = root.group("cellStyleXfs", "xf").collect();
     let mut styles = Vec::new();
     for xf in root.group("cellXfs", "xf") {
-        let parent = xf.attr("xfId").map(str::parse::<usize>).transpose()?;
-        let id = border_index(xf)?
-            .or_else(|| parent.and_then(|p| bases.get(p).copied().flatten()))
-            .unwrap_or(0);
-        styles.push(
-            borders
-                .get(id)
-                .ok_or_else(|| format!("unknown border {id}"))?
+        let parent = xf.parsed::<usize>("xfId")?;
+        let base = parent.and_then(|p| bases.get(p).copied());
+        let component = |id: &str, apply: &str| -> Result<u32> {
+            for record in std::iter::once(xf).chain(base) {
+                if let Some(value) = record.attr(id)
+                    && flag(record.attr(apply).unwrap_or("true"))?
+                {
+                    return Ok(value.trim().parse()?);
+                }
+            }
+            Ok(0)
+        };
+        let border = component("borderId", "applyBorder")?;
+        let num = component("numFmtId", "applyNumberFormat")?;
+        styles.push(Style {
+            borders: borders
+                .get(border as usize)
+                .ok_or_else(|| format!("unknown border {border}"))?
                 .clone(),
-        );
+            number_format: codes
+                .get(&num)
+                .ok_or_else(|| format!("unresolved numFmtId {num}"))?
+                .clone(),
+        });
     }
     if styles.is_empty() {
-        styles.push(Rc::default());
+        styles.push(Style::default());
     }
     Ok(styles)
 }
@@ -255,22 +285,69 @@ fn typed_value(cell: &Element, strings: &[Rc<str>], date_1904: bool) -> Result<V
 fn worksheet(
     root: &Element,
     strings: &[Rc<str>],
-    styles: &[Rc<Borders>],
+    styles: &[Style],
     date_1904: bool,
     sheet: &mut Sheet,
 ) -> Result<()> {
+    for m in root.group("mergeCells", "mergeCell") {
+        let raw = m.required("ref")?;
+        sheet
+            .merges
+            .insert(areas::cell_range(raw).ok_or_else(|| format!("invalid merge {raw}"))?);
+    }
+    let breaks = |group| {
+        root.group(group, "brk")
+            .map(|b| Ok(b.required("id")?.trim().parse()?))
+            .collect::<Result<Vec<_>>>()
+    };
+    sheet.row_breaks = breaks("rowBreaks")?;
+    sheet.column_breaks = breaks("colBreaks")?;
+    if let Some(defaults) = root.child("sheetFormatPr") {
+        sheet.base_column_width = defaults.parsed("baseColWidth")?;
+        sheet.default_column_width = defaults.parsed("defaultColWidth")?;
+        sheet.default_row_height = defaults.parsed("defaultRowHeight")?;
+        sheet.default_rows_hidden = flag(defaults.attr("zeroHeight").unwrap_or("0"))?;
+    }
     let mut columns = Vec::new();
     for c in root.group("cols", "col") {
+        let first: u32 = c.required("min")?.trim().parse()?;
+        let last: u32 = c.required("max")?.trim().parse()?;
+        if first == 0 || first > last || last > 16_384 {
+            return Err(format!("bad column interval {first}..={last}").into());
+        }
+        if let Some(width) = c.parsed::<f64>("width")? {
+            sheet.columns.extend((first..=last).map(|col| (col, width)));
+        }
+        if flag(c.attr("hidden").unwrap_or("0"))? {
+            sheet.hidden_columns.extend(first..=last);
+        }
         if let Some(style) = c.attr("style") {
-            let span = c.required("min")?.parse::<i32>()?..=c.required("max")?.parse::<i32>()?;
-            columns.push((span, style));
+            columns.push((first as i32..=last as i32, style));
         }
     }
     let mut masters = BTreeMap::new();
     let mut followers = Vec::new();
     let mut row = 0;
     for r in root.group("sheetData", "row") {
-        row = r.attr("r").map(str::parse).transpose()?.unwrap_or(row + 1);
+        row = r.parsed("r")?.unwrap_or(row + 1);
+        let index = u32::try_from(row)?;
+        if let Some(height) = r.parsed("ht")? {
+            sheet.rows.insert(index, height);
+        }
+        match r
+            .attr("hidden")
+            .map(flag)
+            .transpose()?
+            .unwrap_or(sheet.default_rows_hidden)
+        {
+            true => {
+                sheet.hidden_rows.insert(index);
+            }
+            false if sheet.default_rows_hidden => {
+                sheet.visible_rows.insert(index);
+            }
+            false => {}
+        }
         let apply_row = flag(r.attr("customFormat").unwrap_or("0"))?;
         let row_style = r.attr("s").filter(|_| apply_row);
         let mut col = 0;
@@ -294,17 +371,30 @@ fn worksheet(
                         .map(|(_, s)| *s)
                 })
                 .unwrap_or("0")
+                .trim()
                 .parse::<usize>()?;
-            let borders = styles
+            let style = styles
                 .get(style)
-                .ok_or_else(|| format!("{address}: unknown style {style}"))?
-                .clone();
+                .ok_or_else(|| format!("{address}: unknown style {style}"))?;
+            let number_format =
+                if c.attr("t") == Some("d") && style.number_format.as_ref() == "General" {
+                    // CONV-1 represents ISO date cells by a serial and an explicit display format.
+                    match c.child("v").map(|v| v.text.trim()) {
+                        Some(v) if !v.is_empty() && v.parse::<NaiveDate>().is_err() => {
+                            "yyyy-mm-dd hh:mm:ss".into()
+                        }
+                        _ => "yyyy-mm-dd".into(),
+                    }
+                } else {
+                    style.number_format.clone()
+                };
             let raw = typed_value(c, strings, date_1904).map_err(|e| format!("{address}: {e}"))?;
             let mut cell = Cell {
                 value: raw,
                 formula: None,
                 cache: None,
-                borders,
+                borders: style.borders.clone(),
+                number_format,
             };
             if let Some(f) = c.child("f") {
                 cell.formula = Some(f.text.clone());
@@ -362,7 +452,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Sheet>> {
     }
     let formats = match rels.values().find(|r| r.kind == "styles") {
         Some(r) => styles(&part(&mut zip, &r.part, Ns::Sheet, "styleSheet")?)?,
-        None => vec![Rc::default()],
+        None => vec![Style::default()],
     };
     let mut sheets = Vec::new();
     for entry in root.group("sheets", "sheet") {
@@ -376,7 +466,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Sheet>> {
         let mut sheet = Sheet {
             name: xstring(entry.required("name")?),
             visibility: entry.attr("state").unwrap_or("visible").into(),
-            cells: BTreeMap::new(),
+            ..Sheet::default()
         };
         if r.kind != "worksheet" {
             return Err(format!("unsupported sheet relationship {}", r.kind).into());
@@ -389,5 +479,6 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Sheet>> {
     if sheets.is_empty() {
         return Err("workbook has no sheets".into());
     }
+    areas::read(&root, &mut sheets)?;
     Ok(sheets)
 }

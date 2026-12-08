@@ -105,3 +105,37 @@ CONV10_INPUTS=target/conv10-replay/inputs CONV10_LEDGER=target/conv10-replay/che
 文字列のエスケープの単位は個々の `t` 要素。CONV-1 の制御文字復元を各要素内で完結させてから表示本文を連結する。[SpreadsheetML の t](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.text?view=openxml-3.0.1)・[ST_Xstring の規則](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/d34ae755-c53f-4a44-a363-c6dd3ee018a4)
 
 行の書式 `s` は `customFormat` が真のときに適用する。同じ試験の A5 で有効な行書式を、B5 で明示的なセル書式を優先することも確認する。[SpreadsheetML の row 属性](https://c-rex.net/samples/ooxml/e1/Part4/OOXML_P4_DOCX_row_topic_ID0EIKD5.html)
+
+## CONV-11 の XML 差分テスト
+
+固定33入力に続けて、テスト時に生成する `synthetic/strict.xlsx` と `synthetic/layout.xlsx` の実測を収録した。TSV の各行は1入力で、`*_diffs` は従来項目と追加5要素それぞれの差分件数、`differences` はシート・番地または項目と両側の値を含む JSON 配列。`unsupported_biff` の1行は、両側で旧形式の拒否を確認し、比較対象の欄を `-` とした。[CONV-11 差分台帳](conv11-differences.tsv)
+
+| 要素 | 照合する値 | 件数の読み方 |
+| --- | --- | --- |
+| 結合セル | 正規化した A1 範囲の集合 | 欠落・余分な範囲を1件ずつ数える |
+| 列幅・行高 | 基準列幅、既定列幅・行高、列ごとの幅と行ごとの高さ | 列区間は展開する。明示した寸法は値が0でも数え、既定値は各シートで有無も照合する |
+| 非表示の行・列 | 非表示列・行、行の既定の非表示状態、その場合の表示例外 | `hidden_columns`、`hidden_rows`、`visible_rows` はシート別の位置の件数 |
+| 印刷設定 | シートに属する印刷範囲、行・列それぞれの改ページ ID | 順序を含むリストをシート・項目ごとに照合する。件数欄は各リストの要素数 |
+| 数値書式 | 基底・セルの XF と行・列の適用関係を解決した表示書式文字列 | 空の書式付きセルも含む全物理セルを照合する。`non_general_formats` は `General` 以外のセル数 |
+
+数値書式は XML に明示された `formatCode` を優先し、組み込み ID はテスト用の表から解決する。日本語ロケールの和暦、XML 文字参照と `_xHHHH_` を含むユーザー定義書式、ISO 日付セルに付ける表示書式も比較する。[組み込み書式の定義](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.numberingformat?view=openxml-3.0.1)
+
+```sh
+python3 corpus/prepare.py target/conv11-replay/inputs
+CONV11_INPUTS=target/conv11-replay/inputs CONV11_LEDGER=target/conv11-replay/checked.tsv \
+  cargo test --locked -p office-convert --test differential
+```
+
+準備済みの入力フォルダも指定できる。テストは33入力の SHA-256 を照合し、CONV-10・CONV-11 両台帳を再計算して収録値と比較する。入力フォルダの指定を省略すると、同梱16入力と合成2入力を収録行と照合する。`CONV10_INPUTS` と `CONV10_LEDGER` でも従来の手順を再現できる。
+
+### CONV-11 の裁定記録
+
+固定33入力の差分は修正前後とも0件。合成入力では `layout.xlsx` の `O'Brien,!表` シートの `print_areas` に1件あった。非表示の B・C 列をまたぐ結合 `A3:C3` と、列全体、動的な範囲、行全体を同じシートの印刷範囲に指定した。元 XML の第3項目は次の1式である。
+
+```text
+OFFSET('O''Brien,!表'!$A$3,0,0,2,IF("a,b!"="a,b!",3,1))
+```
+
+旧版は関数引数や文字列内のカンマでも分割し、途中の `!` より前をシート名として捨てた。第3項目が9片になり、印刷範囲全体が12項目になった。CONV-1 の印刷範囲保持の仕様に従い、自前側の欠陥と裁定した。複数の印刷領域は外側のカンマで分け、範囲を返す `OFFSET` は引数を含む式全文で1項目とする。修正後の順序は `A3:C3`、`$F:$G`、上の式、`$9:$10`。この4項目と、別シート「控」の `B2:D4` を固定期待値でも照合する。[回帰試験](../crates/office-convert/tests/differential.rs)・[Excel の複数印刷範囲](https://support.microsoft.com/ja-jp/excel/set-or-clear-a-print-area-on-a-worksheet)・[OFFSET の戻り値](https://support.microsoft.com/ja-jp/excel/functions/offset-function)
+
+自前欠陥1件を修正し、自前仕様を優先した裁定0件、要裁定0件。修正後の全35行で残差は0件。

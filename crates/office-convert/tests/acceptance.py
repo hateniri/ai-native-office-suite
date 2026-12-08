@@ -183,6 +183,37 @@ def strict_workbook(tmp):
     return archive(tmp / "strict.xlsx", files)
 
 
+def layout_workbook(tmp):
+    styles = f'''<styleSheet xmlns="{S}">
+    <numFmts><numFmt numFmtId="14" formatCode="dd.mm.yyyy"/>
+    <numFmt numFmtId="200" formatCode="0&quot; &amp; _x5186_&quot;"/></numFmts>
+    <cellStyleXfs><xf/><xf numFmtId="200"/></cellStyleXfs>
+    <cellXfs><xf/><xf xfId="1" numFmtId="14" applyNumberFormat="0"/>
+    <xf xfId="1" numFmtId="56" applyNumberFormat="1"/><xf numFmtId="14"/><xf numFmtId="58"/>
+    <xf xfId="1"/></cellXfs></styleSheet>'''
+    sheets = '''<sheet name="O'Brien,!表" sheetId="7" p:id="s"/><sheet name="控" sheetId="20" p:id="s2"/>'''
+    names = '''<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="1">控!$1:$1</definedName>
+    <definedName name="_xlnm.Print_Area">控!$B$2:$D$4</definedName>
+    <definedName name="_xlnm.Print_Area" localSheetId="0">'O''Brien,!表'!$A$3:$C$3,'O''Brien,!表'!$F:$G,
+    OFFSET('O''Brien,!表'!$A$3,0,0,2,IF("a,b!"="a,b!",3,1)),$9:$10</definedName></definedNames>'''
+    body = '''<sheetFormatPr baseColWidth="8" defaultColWidth="9.25" defaultRowHeight="15.75" zeroHeight="1"/>
+    <cols><col min="2" max="3" width="3.125" hidden="true" style="2"/>
+    <col min="4" max="4" width="0" hidden="false"/><col min="16384" max="16384" hidden="1"/></cols>
+    <sheetData><row r="3" hidden="false" ht="0"><c s="1"><v>123</v></c><c/>
+    <c r="D3" t="d"><v>2024-03-01T12:15:00Z</v></c><c s="5"><v>10</v></c></row>
+    <row ht="22.25" hidden="true" s="3" customFormat="1"><c/><c s="4"/></row>
+    <row r="8" s="1" customFormat="0"><c r="B8"/></row></sheetData>
+    <mergeCells><mergeCell ref="E7:F8"/><mergeCell ref="A3:C3"/></mergeCells>
+    <rowBreaks><brk id="4" man="1"/><brk id="9" man="0"/></rowBreaks>
+    <colBreaks><brk id="2" man="1"/><brk id="5" man="1"/></colBreaks>'''
+    second = "data/copy.xml"
+    files = parts(body, book=book_xml(sheets, names), more_types={
+        STYLES: MIME + "spreadsheetml.styles+xml", second: MIME + "spreadsheetml.worksheet+xml"},
+        more_rels=[("st", "styles", "/" + STYLES, ""), ("s2", "worksheet", "/" + second, "")])
+    files.update({STYLES: styles, second: worksheet("<sheetData/>")})
+    return archive(tmp / "layout.xlsx", files)
+
+
 def spreadsheet(tmp):
     doc = json.loads(output(strict_workbook(tmp)))
     first, second = doc["sheets"]
@@ -403,6 +434,10 @@ def large(tmp):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "write_differential_fixtures":
+        strict_workbook(Path(sys.argv[2]))
+        layout_workbook(Path(sys.argv[2]))
+        sys.exit(0)
     if sys.argv[1] == "write_strict_fixture":
         strict_workbook(Path(sys.argv[2]))
         sys.exit(0)

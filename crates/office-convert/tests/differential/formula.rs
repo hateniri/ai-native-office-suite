@@ -91,7 +91,7 @@ fn translated(word: &str, range: bool, dc: i32, dr: i32) -> Option<String> {
 
 // Keep quoted strings, sheet names and structured references intact. Work on whole
 // tokens so that e.g. LOG10(), Table1[A1], and a defined name are never split.
-fn tokens(formula: &str) -> Vec<&str> {
+pub(super) fn tokens(formula: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut it = formula.char_indices().peekable();
     while let Some((start, c)) = it.next() {

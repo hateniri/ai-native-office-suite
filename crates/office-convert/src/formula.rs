@@ -120,22 +120,27 @@ enum Token {
     ReferenceCandidate { range_endpoint: bool },
 }
 
-fn tokens<'a>(formula: &'a str, mut token: impl FnMut(&'a str, Token)) {
-    let mut pos = 0;
-    while pos < formula.len() {
-        let rest = &formula[pos..];
-        let first = rest.chars().next().expect("nonempty suffix");
-        let mut word = false;
+/// Keep quoted sheet names, string literals and bracketed references intact.
+pub(crate) fn lexemes(mut text: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        let first = text.chars().next()?;
         let len = match first {
-            '"' | '\'' => quoted(rest, first as u8),
-            '[' => bracketed(rest),
-            c if identifier(c) => {
-                word = true;
-                rest.find(|c| !identifier(c)).unwrap_or(rest.len())
-            }
+            '"' | '\'' => quoted(text, first as u8),
+            '[' => bracketed(text),
+            c if identifier(c) => text.find(|c| !identifier(c)).unwrap_or(text.len()),
             c => c.len_utf8(),
         };
-        let tail = &rest[len..];
+        let (word, tail) = text.split_at(len);
+        text = tail;
+        Some(word)
+    })
+}
+
+fn tokens<'a>(formula: &'a str, mut token: impl FnMut(&'a str, Token)) {
+    let mut pos = 0;
+    for lexeme in lexemes(formula) {
+        let word = lexeme.starts_with(identifier);
+        let tail = &formula[pos + lexeme.len()..];
         let function = word && tail.trim_start().starts_with('(');
         // A sheet name may itself look like a cell, including both ends of a 3D sheet qualifier.
         let sheet_range = tail.strip_prefix(':').is_some_and(|s| {
@@ -155,8 +160,8 @@ fn tokens<'a>(formula: &'a str, mut token: impl FnMut(&'a str, Token)) {
         } else {
             Token::Other
         };
-        token(&rest[..len], kind);
-        pos += len;
+        token(lexeme, kind);
+        pos += lexeme.len();
     }
 }
 

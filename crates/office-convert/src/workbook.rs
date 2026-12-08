@@ -3,7 +3,7 @@ use crate::package::Package;
 use crate::sheet::Worksheet;
 use crate::styles::{CellFormat, Styles};
 use crate::xml::{Event, Ns};
-use crate::{Error, Result, address, drawing, strings, uint};
+use crate::{Error, Result, address, drawing, formula, strings, uint};
 use std::{
     collections::BTreeMap,
     io::{Read, Seek},
@@ -64,22 +64,54 @@ fn book_info<R: Read + Seek>(pkg: &mut Package<R>, part: &str) -> Result<BookInf
     Ok(info)
 }
 
-// Commas and exclamation points inside quoted sheet names belong to the name.
+// Only a top-level union separates print areas. Commas in a function, array,
+// quoted sheet name or string literal belong to the expression.
 fn area_list(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
-    let mut quoted = false;
-    for (i, c) in s.char_indices() {
-        if c == '\'' {
-            quoted = !quoted;
+    let mut pos = 0;
+    let mut depth = 0usize;
+    for word in formula::lexemes(s) {
+        match word {
+            "(" | "{" => depth += 1,
+            ")" | "}" => depth = depth.saturating_sub(1),
+            "," if depth == 0 => {
+                parts.push(s[start..pos].trim());
+                start = pos + 1;
+            }
+            _ => {}
         }
-        if c == ',' && !quoted {
-            parts.push(s[start..i].trim());
-            start = i + 1;
-        }
+        pos += word.len();
     }
     parts.push(s[start..].trim());
     parts
+}
+
+fn print_reference(item: &str) -> (Option<String>, String) {
+    let mut words = formula::lexemes(item);
+    let (name, reference) = match (words.next(), words.next()) {
+        (Some(name), Some("!")) => {
+            let raw = name
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+                .unwrap_or(name);
+            (Some(raw.replace("''", "'")), &item[name.len() + 1..])
+        }
+        _ => (None, item),
+    };
+    let area = address::range(reference).map(|r| r.0).unwrap_or_else(|_| {
+        // Keep sheet-relative names and whole rows/columns in their original spelling.
+        // A compound expression can refer to several sheets and needs all its qualifiers.
+        if reference
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '$' | ':' | '_' | '.' | '\\'))
+        {
+            reference.to_owned()
+        } else {
+            item.to_owned()
+        }
+    });
+    (name, area)
 }
 
 fn print_areas(
@@ -89,18 +121,9 @@ fn print_areas(
 ) -> Result<Vec<Vec<String>>> {
     let mut areas = vec![Vec::new(); info.sheets.len()];
     for (local, text) in &info.print_areas {
-        for item in area_list(text.trim_start_matches('=')) {
-            let (name, area) = item.rsplit_once('!').map_or((None, item), |(n, r)| {
-                (
-                    Some(
-                        n.strip_prefix('\'')
-                            .and_then(|n| n.strip_suffix('\''))
-                            .unwrap_or(n)
-                            .replace("''", "'"),
-                    ),
-                    r,
-                )
-            });
+        let text = text.trim();
+        for item in area_list(text.strip_prefix('=').unwrap_or(text)) {
+            let (name, area) = print_reference(item);
             let index = local.map(|i| i as usize).or_else(|| {
                 name.as_ref()
                     .and_then(|name| info.sheets.iter().position(|s| s.name == *name))
@@ -109,12 +132,7 @@ fn print_areas(
                 let sheet = areas
                     .get_mut(i)
                     .ok_or_else(|| Error::new("print area references missing sheet").at(part))?;
-                // Also preserve whole-column, whole-row and dynamic defined-name expressions.
-                sheet.push(
-                    address::range(area)
-                        .map(|r| r.0)
-                        .unwrap_or_else(|_| area.to_owned()),
-                );
+                sheet.push(area);
             } else {
                 warnings.push(Warning::new(
                     "unresolved_print_area",

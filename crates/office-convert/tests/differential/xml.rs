@@ -47,6 +47,19 @@ impl Element {
         self.attrs.get(name).map(String::as_str)
     }
 
+    pub fn parsed<T: std::str::FromStr>(&self, name: &str) -> Result<Option<T>>
+    where
+        T::Err: std::fmt::Display,
+    {
+        self.attr(name)
+            .map(|raw| {
+                raw.trim()
+                    .parse()
+                    .map_err(|e| format!("{}@{name}={raw:?}: {e}", self.name).into())
+            })
+            .transpose()
+    }
+
     pub fn required(&self, name: &str) -> Result<&str> {
         self.attr(name)
             .ok_or_else(|| format!("missing {}@{name}", self.name).into())
