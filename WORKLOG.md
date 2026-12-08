@@ -5195,3 +5195,11 @@ Claude Code による独立チェックの判定は OK。5要素の照合量は�
 `CONV12_INPUTS=target/conv12/inputs RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast` は doc-test を含む29スイート・266件すべて成功し、失敗・無視・除外0件。office-mcp の標準入出力115件と期限試験 `composite_expires_parent_and_envelope_together` も初回で成功した。ワークスペース実行と単体実行で3世代の台帳がそれぞれバイト一致した。ログは `target/conv12/workspace.log`、受入項目をまとめた検証結果は `target/conv12/quality.log`。
 
 作業は指定 worktree の `converter/conv-1`、起点 `4540468` で実施した。共有 Git 管理領域が読み取り専用のため、CONV-11 と同じ運用で、この作業ツリーを指す専用の管理領域を `target/conv12/git` に置いた。コミットと通常の push の宛先は `origin/converter/conv-1`。専用 HEAD・リモート先端・作業ツリーの照合記録は `target/conv12/push-verification.txt`。
+
+### CONV-12 独立チェック判定と範囲外の指摘（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。5要素の照合量と差分0件、配置の修正の妥当性（独自の数え直しと変異テストで73,847セルの再現を確認）、後退なし、全コーパスの数値の一致、テスト266件成功を実測で確認した。
+
+ただし範囲外の重要な指摘があった。フォント・塗り・配置は .jsheet に一切出力されておらず、CONV-2 以来セルは style なしで書き出されている。警告も手直し候補も拡張フィールドもなく、記録なしに落ちていた。今回追加した垂直位置・インデントだけでなく、CONV-1 の「捨てられない仕様リスト」にある水平位置・折り返し・フォント・塗りも同じである。実装者の WORKLOG がこの点に触れていなかったこともあわせて記録する。
+
+監督側の裁定: 形式そのものの拡張は本体ラインの判断事項として ISSUE-11 に切り分け、コンバーター側では CONV-13 として、書式を x-xlsx 拡張に保存し、警告と手直し候補で見える形にする（斜線の向き等で使ってきた既存のやり方と同じ）。分類と候補数が動く見込みだが、理由がセル単位で説明できる変更として扱う。
