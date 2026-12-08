@@ -28,6 +28,10 @@ fn strict_strings_styles_dates_layout_and_shared_formulas() {
     scenario("spreadsheet");
 }
 #[test]
+fn cell_style_precedence_with_omitted_and_explicit_s() {
+    scenario("cell_style_precedence");
+}
+#[test]
 fn embedded_images_and_structured_warnings() {
     scenario("drawings");
 }

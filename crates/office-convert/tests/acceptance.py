@@ -256,6 +256,40 @@ def spreadsheet(tmp):
         ("array_formula", SHEET + "#I4"), ("unknown_function", SHEET + "#I4")]
 
 
+def cell_style_precedence(tmp):
+    styles = f'''<styleSheet xmlns="{S}"><borders>
+    <border/><border><top style="thin"/></border><border><right style="double"/></border>
+    <border><bottom style="dashed"/></border></borders>
+    <cellXfs><xf/><xf borderId="1" numFmtId="2"/><xf borderId="2" numFmtId="9"/>
+    <xf borderId="3" numFmtId="3"/></cellXfs></styleSheet>'''
+    body = '''<cols><col min="2" max="4" style="2"/></cols><sheetData>
+    <row r="1" s="1" customFormat="1"><c r="A1"/><c r="B1"/><c r="C1" s="0"/><c r="D1" s="3"/></row>
+    <row r="2" s="1"><c r="A2"/><c r="B2"/></row>
+    <row r="3" s="1" customFormat="0"><c r="A3"/><c r="B3"/></row>
+    <row r="4"><c r="A4"/><c r="B4"/></row>
+    <row r="5" customFormat="true"><c r="B5"/></row></sheetData>'''
+    files = parts(body, more_types={STYLES: MIME + "spreadsheetml.styles+xml"},
+                  more_rels=[("st", "styles", "/" + STYLES, "")])
+    files[STYLES] = styles
+    [sheet] = json.loads(output(archive(tmp / "cell-style-precedence.xlsx", files)))["sheets"]
+
+    default = ("General", {})
+    row = ("0.00", {"top": "thin"})
+    column = ("0%", {"right": "double"})
+    explicit = ("#,##0", {"bottom": "dashed"})
+    expected = {
+        "A1": row, "B1": row, "C1": default, "D1": explicit,
+        "A2": default, "B2": column,
+        "A3": default, "B3": column,
+        "A4": default, "B4": column,
+        "B5": default,
+    }
+    actual = {c["ref"]: (c["number_format"], c["style"]["borders"]) for c in sheet["cells"]}
+    assert actual.keys() == expected.keys()
+    for ref, style in expected.items():
+        assert actual[ref] == style, (ref, actual[ref], style)
+
+
 def stamp_parts():
     import struct
     import zlib
@@ -538,5 +572,6 @@ if __name__ == "__main__":
     scratch = FIXTURES.parents[3] / "target" / "conv1-tests"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
-        dict(forms=forms, spreadsheet=spreadsheet, drawings=drawings, field_parts=field_parts,
+        dict(forms=forms, spreadsheet=spreadsheet, cell_style_precedence=cell_style_precedence,
+             drawings=drawings, field_parts=field_parts,
              errors=errors, limit=limit, large=large)[CASE](Path(temp))
