@@ -5153,3 +5153,7 @@ CONV-10 の quick-xml テストを拡張した。oracle は元の ZIP からリ�
 `CONV11_INPUTS=target/conv11/inputs RUST_TEST_THREADS=4 cargo test --release --locked --offline --workspace --no-fail-fast` は doc-test を含む29スイート・263件成功、失敗・無視・除外0件。office-mcp の標準入出力115件と期限試験 `composite_expires_parent_and_envelope_together` も初回で成功した。差分ハーネスの最終版はワークスペースの依存構成でも再実行し、3試験成功・台帳の全バイト一致を確認した。`cargo fmt --all --check` の出力は0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` の警告は0件。Web の3形式のスモーク試験と Python ワークフロー39件（1,858.707秒）もすべて成功した。検証ログは `target/conv11/workspace.log`、`final-differential.log`、`workflow.log`、`web-smoke.log`、`fmt.log`、`clippy.log`、集計は `quality.log`。
 
 作業場所は指定 worktree の `converter/conv-1`、起点は `fb609dd`。共有 Git 管理領域が読み取り専用のため、CONV-10 と同様に同じ作業ツリーを指す専用管理領域を `target/conv11/git` に置いた。コミットと通常の push の宛先は `origin/converter/conv-1`。専用管理領域の HEAD、リモート先端と作業ツリーの照合記録は `target/conv11/push-verification.txt`。
+
+### CONV-11 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。5要素の照合量は元 XML を Python で独自に数え直した値とも一致し（結合2,557範囲、列幅296,136列、行高2,397行、非表示21列・1行、印刷範囲24・改ページ7/0）、台帳はバイト一致、差分0件を実測で確認した。印刷範囲の OFFSET 式の欠陥の裁定も妥当で、変異テスト4件（修正の巻き戻し、非表示列の欠落、書式適用の無視、幅0列の欠落）がすべて検出された。全コーパスの数値も完全一致、テスト263件成功。残る未照合はフォント・塗り・配置、画像のアンカー、warnings で、CONV-12 で扱う。これが済めば LayoutIR の持つ要素の差分照合は一通りそろう。
