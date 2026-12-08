@@ -6228,3 +6228,9 @@ Cargo には `TMPDIR=/tank/userdata/codex-tmp` を設定し、第75の依存・�
 - 公開リポジトリの起点 `083725d` の `docs/DECISIONS.md` は D-040 までだった。D-041 の根拠には監督側の正式指示書を用いた。決定台帳は起点と全バイト一致（SHA-256 `17a7e3eeee11435441314532df62a73dc32adfdcc2379ea18e2a5de91d3a8f71`）。D-041 本文の公開台帳への収録は監督側の確認事項。
 - MCP の `doc_insert_block` で JSON から **新しく .jmd の構文を生成する場合**を別途測定した。見出し、リスト、コードの3例は `attrs: {}` とキー省略の両方で `validation_failed` になり、原本は全バイト一致した。見出しの Markdown 表記には深さが必要で、リストとコードは再解析でそれぞれ `ordered`・`language` が生じる。引用・区切りの2例はどちらの表現でも挿入・再読込に成功した。第75と第76で5例の成否は一致した。属性を持たない JSON から .jmd を新規生成する際、構文固有の属性を補うか、その表現をどう往復させるかは監督側の判断に残す（`target/batch76/mcp-jmd-insert-comparison.json`）。
 - 第76バッチの D-013 独立判定は監督側の手配待ち。
+
+### 第76バッチの main 反映
+
+実装・仕様・常設試験と全回帰の記録を `3cfa3bf8e9c895f1aaff4b6cd3a78f92ce6ae4c8` で main に push した。2026-12-08T12:04:14Z に `ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD がこのコミットで一致した。GitHub から取得した公開クローンとも追跡対象396ファイル・93,564,127バイトが一致し、両クローンの作業ツリーはクリーンだった（`target/batch76/implementation-push.json`）。
+
+共有ツリーは指示書公開時の396パスのうち既存394ファイルが公開版とバイト一致し、残る2パスは第75独立判定記録と第76指示書だった。公開後、反映前のファイルを照合して共有ツリーにも更新を適用した。全396ファイルのハッシュが公開版に一致した（`target/batch76/implementation-push-workspace.json`）。この反映記録を載せた最終コミットの三者照合は `target/batch76/push-verification.json` に、共有ツリーとの最終照合は `push-verification-workspace.json` に保存する。D-013 独立判定は監督側の手配待ち。
