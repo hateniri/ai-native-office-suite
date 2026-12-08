@@ -837,7 +837,7 @@ fn cli_emits_deterministic_core_json_and_a_separate_report() {
             // Pin the 1.1 document with the source formula caches and style ranges.
             assert_eq!(
                 format!("{:x}", Sha256::digest(&out.stdout)),
-                "613e00f3cf77c2a12d6186467f62ab6d3ee14dc0626cecc43e6c46a7a1d7f86e"
+                "e4dff6970177cf689044e1b63133184c9db1f48132db15cb3fc98d6d54b3bae8"
             );
             let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(diagnostics["summary"]["needs_review"], 0);

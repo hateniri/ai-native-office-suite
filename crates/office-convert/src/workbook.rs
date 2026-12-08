@@ -1,7 +1,8 @@
+use crate::ir::CellFormat;
 use crate::ir::{PageSettings, Sheet, Warning, Workbook};
 use crate::package::Package;
 use crate::sheet::Worksheet;
-use crate::styles::{CellFormat, Styles};
+use crate::styles::Styles;
 use crate::xml::{Event, Ns};
 use crate::{Error, Result, address, drawing, formula, strings, uint};
 use std::{
@@ -211,8 +212,7 @@ fn read_parts<R: Read + Seek>(reader: R, warnings: &mut Vec<Warning>) -> Result<
         pkg.check_type(&rel.target, "worksheet")?;
         let mut ws = Worksheet::new(sheet, &rel.target, &shared, &formats, info.date_1904);
         pkg.xml(&rel.target, |p, e| ws.visit(p, e, warnings))?;
-        ws.finish_formulas(warnings)
-            .map_err(|e| e.at(&rel.target))?;
+        ws.finish(warnings).map_err(|e| e.at(&rel.target))?;
         for id in &ws.drawings {
             let drawing = pkg.target(&rel.target, id)?;
             if !drawing.is("drawing") || drawing.external {

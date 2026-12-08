@@ -42,6 +42,10 @@ pub struct Sheet {
     pub default_row_height: Option<f64>,
     pub columns: BTreeMap<u32, f64>,
     pub rows: BTreeMap<u32, f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub column_styles: Vec<StyleRange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub row_styles: Vec<StyleRange>,
     pub hidden_columns: BTreeSet<u32>,
     pub hidden_rows: BTreeSet<u32>,
     pub default_rows_hidden: bool,
@@ -116,6 +120,37 @@ pub struct Style {
     pub alignment: Alignment,
 }
 
+/// An explicitly formatted interval on one axis, including absent cells.
+/// Both bounds are one-based and inclusive.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct StyleRange {
+    pub first: u32,
+    pub last: u32,
+    #[serde(flatten)]
+    pub format: CellFormat,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CellFormat {
+    pub style: Rc<Style>,
+    pub number_format: Rc<str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub additional_alignment: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protection: Option<BTreeMap<String, String>>,
+}
+
+impl Default for CellFormat {
+    fn default() -> Self {
+        Self {
+            style: Rc::default(),
+            number_format: "General".into(),
+            additional_alignment: BTreeMap::new(),
+            protection: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagonalDirection {
@@ -130,6 +165,24 @@ pub struct Font {
     pub size: Option<f64>,
     pub bold: bool,
     pub italic: bool,
+    #[serde(flatten)]
+    pub attributes: FontAttributes,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FontAttributes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underline: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strike: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub charset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheme: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]

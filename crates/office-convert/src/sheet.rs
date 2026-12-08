@@ -1,6 +1,5 @@
 use crate::address::{self, Address, MAX_COL, MAX_ROW};
-use crate::ir::{Cell, Sheet, Value, Warning};
-use crate::styles::CellFormat;
+use crate::ir::{Cell, CellFormat, Sheet, StyleRange, Value, Warning};
 use crate::xml::{Attrs, Event, Ns, Path};
 use crate::{Error, Result, boolean, formula, number, strings, uint};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Timelike};
@@ -108,6 +107,7 @@ pub(crate) struct Worksheet<'a> {
     row: u32,
     col: u32,
     row_style: Option<u32>,
+    row_styles: BTreeMap<u32, u32>,
     column_styles: BTreeMap<u32, u32>,
     raw: RawCell,
     masters: BTreeMap<u32, (Address, usize)>,
@@ -131,6 +131,7 @@ impl<'a> Worksheet<'a> {
             row: 0,
             col: 0,
             row_style: None,
+            row_styles: BTreeMap::new(),
             column_styles: BTreeMap::new(),
             raw: RawCell::default(),
             masters: BTreeMap::new(),
@@ -144,7 +145,10 @@ impl<'a> Worksheet<'a> {
         Address::new(1, self.row)?;
         self.col = 0;
         let custom_format = a.flag("customFormat", false)?;
-        self.row_style = a.get("s").map(uint).transpose()?.filter(|_| custom_format);
+        self.row_style = custom_format.then_some(a.get("s").map(uint).transpose()?.unwrap_or(0));
+        if let Some(style) = self.row_style {
+            self.row_styles.insert(self.row, style);
+        }
         if let Some(h) = a.get("ht") {
             self.sheet.rows.insert(self.row, number(h)?);
         }
@@ -218,19 +222,20 @@ impl<'a> Worksheet<'a> {
         let value = raw
             .typed(self.strings, self.date_1904)
             .map_err(|e| e.at(&raw.reference))?;
-        let mut format = self
+        let format = self
             .formats
             .get(raw.style)
-            .ok_or_else(|| Error::new(format!("{}: unknown style {}", raw.reference, raw.style)))?
-            .clone();
-        if raw.kind == "d" && format.code.as_ref() == "General" {
-            format.code = if raw.value.as_deref().is_some_and(|v| v.contains('T')) {
+            .ok_or_else(|| Error::new(format!("{}: unknown style {}", raw.reference, raw.style)))?;
+        let number_format = if raw.kind == "d" && format.number_format.as_ref() == "General" {
+            if raw.value.as_deref().is_some_and(|v| v.contains('T')) {
                 "yyyy-mm-dd hh:mm:ss"
             } else {
                 "yyyy-mm-dd"
             }
-            .into();
-        }
+            .into()
+        } else {
+            format.number_format.clone()
+        };
         if let Some(id) = raw.shared {
             let index = self.sheet.cells.len();
             if raw.formula.as_deref() == Some("") {
@@ -249,13 +254,38 @@ impl<'a> Worksheet<'a> {
             value,
             formula: raw.formula,
             cached_value,
-            number_format: format.code,
-            style: format.style,
+            number_format,
+            style: format.style.clone(),
         });
         Ok(())
     }
 
-    pub fn finish_formulas(&mut self, warnings: &mut Vec<Warning>) -> Result<()> {
+    fn style_ranges(&self, indices: &BTreeMap<u32, u32>, axis: &str) -> Result<Vec<StyleRange>> {
+        let mut ranges = Vec::<StyleRange>::new();
+        for (&position, &id) in indices {
+            let format = self
+                .formats
+                .get(id as usize)
+                .ok_or_else(|| Error::new(format!("{axis} {position}: unknown style {id}")))?;
+            if let Some(prev) = ranges.last_mut()
+                && prev.last + 1 == position
+                && &prev.format == format
+            {
+                prev.last = position;
+            } else {
+                ranges.push(StyleRange {
+                    first: position,
+                    last: position,
+                    format: format.clone(),
+                });
+            }
+        }
+        Ok(ranges)
+    }
+
+    pub fn finish(&mut self, warnings: &mut Vec<Warning>) -> Result<()> {
+        self.sheet.column_styles = self.style_ranges(&self.column_styles, "column")?;
+        self.sheet.row_styles = self.style_ranges(&self.row_styles, "row")?;
         for &(id, dest, index) in &self.followers {
             let &(source, master) = self
                 .masters

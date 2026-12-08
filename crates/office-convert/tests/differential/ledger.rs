@@ -1,6 +1,7 @@
 //! Per-input measurements, including byte-reproducible CONV-10 and CONV-11 projections.
 use super::{
-    Differences, Result, Workbook, differences, layout, oracle, pinned_inputs, synthetic_workbooks,
+    Differences, Result, Workbook, conv14, differences, layout, oracle, pinned_inputs,
+    synthetic_workbooks,
 };
 use office_convert::ir::{Alignment, Fill, Font};
 use sha2::{Digest, Sha256};
@@ -13,6 +14,8 @@ const GROUPS: &str =
     "legacy_diffs\tmerge_diffs\tdimension_diffs\thidden_diffs\tprint_diffs\tnumber_format_diffs";
 const APPEARANCE: &str = "nonempty_fonts\tnonempty_fills\tnonempty_alignments\tvertical_cells\tindent_cells\timage_anchors\twarnings";
 const NEW_GROUPS: &str = "font_diffs\tfill_diffs\talignment_diffs\tanchor_diffs\twarning_diffs";
+const FORMATTING: &str = "color_cells\tunderline_cells\tstrike_cells\tfamily_cells\tcharset_cells\tscheme_cells\tstyled_columns\tstyled_rows";
+const FORMAT_GROUPS: &str = "font_attribute_diffs\tcolumn_style_diffs\trow_style_diffs";
 const END: &str = "difference_count\tdifferences\n";
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -20,16 +23,18 @@ enum Batch {
     Conv10,
     Conv11,
     Conv12,
+    Conv14,
 }
 
 #[derive(Default)]
 struct Record {
-    coverage: Option<[usize; 21]>,
+    coverage: Option<[usize; 29]>,
+    axis_rows: String,
     diffs: Differences,
     error: Option<String>,
 }
 
-fn coverage(book: &Workbook) -> [usize; 21] {
+fn coverage(book: &Workbook) -> [usize; 29] {
     let sheets = &book.sheets;
     let cells = sheets.iter().flat_map(|s| s.cells.values());
     [
@@ -66,9 +71,37 @@ fn coverage(book: &Workbook) -> [usize; 21] {
             .clone()
             .filter(|c| c.style.alignment.vertical.is_some())
             .count(),
-        cells.filter(|c| c.style.alignment.indent.is_some()).count(),
+        cells
+            .clone()
+            .filter(|c| c.style.alignment.indent.is_some())
+            .count(),
         sheets.iter().map(|s| s.images.len()).sum(),
         book.warnings.len(),
+        cells
+            .clone()
+            .filter(|c| c.style.font.attributes.color.is_some())
+            .count(),
+        cells
+            .clone()
+            .filter(|c| c.style.font.attributes.underline.is_some())
+            .count(),
+        cells
+            .clone()
+            .filter(|c| c.style.font.attributes.strike.is_some())
+            .count(),
+        cells
+            .clone()
+            .filter(|c| c.style.font.attributes.family.is_some())
+            .count(),
+        cells
+            .clone()
+            .filter(|c| c.style.font.attributes.charset.is_some())
+            .count(),
+        cells
+            .filter(|c| c.style.font.attributes.scheme.is_some())
+            .count(),
+        sheets.iter().map(|s| s.column_styles.len()).sum(),
+        sheets.iter().map(|s| s.row_styles.len()).sum(),
     ]
 }
 
@@ -78,7 +111,8 @@ impl Record {
         let (measures, groups_used) = match version {
             Batch::Conv10 => (4, 1),
             Batch::Conv11 => (14, 6),
-            Batch::Conv12 => (21, groups.len()),
+            Batch::Conv12 => (21, 11),
+            Batch::Conv14 => (29, groups.len()),
         };
         let groups = &groups[..groups_used];
         let messages: Vec<_> = groups
@@ -154,6 +188,7 @@ fn compare(input: &str, bytes: &[u8]) -> Result<Record> {
     };
     Ok(Record {
         coverage: Some(coverage(&expected)),
+        axis_rows: conv14::axis_rows(input, &expected)?,
         diffs: differences(&actual, &expected),
         error: None,
     })
@@ -193,7 +228,16 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
             "CONV12_LEDGER",
             include_str!("../../../../corpus/conv12-differences.tsv"),
         ),
+        (
+            Batch::Conv14,
+            format!(
+                "{LEGACY}\t{EXTRA}\t{APPEARANCE}\t{FORMATTING}\t{GROUPS}\t{NEW_GROUPS}\t{FORMAT_GROUPS}\t{END}"
+            ),
+            "CONV14_LEDGER",
+            include_str!("../../../../corpus/conv14-differences.tsv"),
+        ),
     ];
+    let mut defaults = String::from("input\tsheet\taxis\tfirst\tlast\tformat\n");
     let mut failures = Vec::new();
     let mut names = BTreeSet::new();
     let mut record = |name: &str, path: &Path, digest: Option<&str>, since: Batch| -> Result<()> {
@@ -210,6 +254,7 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
                 .chain(&entry.error)
                 .map(|d| format!("{name}: {d}")),
         );
+        defaults.push_str(&entry.axis_rows);
         for (version, table, _, _) in &mut tables {
             if *version >= since {
                 table.push_str(&entry.row(name, *version)?);
@@ -228,6 +273,7 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
         ("appearance.xlsx", Batch::Conv12),
         ("stamps.xlsx", Batch::Conv12),
         ("warnings.xlsx", Batch::Conv12),
+        ("font-defaults.xlsx", Batch::Conv14),
     ] {
         record(
             &format!("synthetic/{file}"),
@@ -236,7 +282,16 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
             since,
         )?;
     }
-    for (_, content, var, _) in &tables {
+    let mut ledgers: Vec<_> = tables
+        .into_iter()
+        .map(|(_, table, var, saved)| (table, var, saved))
+        .collect();
+    ledgers.push((
+        defaults,
+        "CONV14_DEFAULTS_LEDGER",
+        include_str!("../../../../corpus/conv14-defaults.tsv"),
+    ));
+    for (content, var, _) in &ledgers {
         if let Some(path) = std::env::var_os(var) {
             fs::write(root.join(path), content)?;
         }
@@ -247,8 +302,8 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
         failures.len(),
         failures[..failures.len().min(20)].join("\n")
     );
-    assert_eq!(names.len(), pinned.len() + 5);
-    for (_, actual, _, saved) in tables {
+    assert_eq!(names.len(), pinned.len() + 6);
+    for (actual, _, saved) in ledgers {
         let expected: String = saved
             .split_inclusive('\n')
             .filter(|line| {

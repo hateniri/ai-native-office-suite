@@ -1,22 +1,15 @@
-use crate::ir::{Alignment, DiagonalDirection, Fill, Font, Style, Warning};
+use crate::ir::{Alignment, CellFormat, DiagonalDirection, Fill, Font, Style, Warning};
 use crate::xml::{Attrs, Event, Ns, Path};
 use crate::{Error, Result, number, strings, uint};
 use std::{collections::BTreeMap, rc::Rc};
 
-#[derive(Clone)]
-pub(crate) struct CellFormat {
-    pub code: Rc<str>,
-    pub style: Rc<Style>,
+fn attributes(a: &Attrs, keys: &[&str]) -> BTreeMap<String, String> {
+    keys.iter()
+        .filter_map(|&k| Some((k.to_owned(), a.get(k)?.to_owned())))
+        .collect()
 }
 
-impl Default for CellFormat {
-    fn default() -> Self {
-        Self {
-            code: "General".into(),
-            style: Rc::default(),
-        }
-    }
-}
+const COLOR_KEYS: &[&str] = &["rgb", "theme", "indexed", "auto", "tint"];
 
 #[derive(Default)]
 struct Xf {
@@ -27,6 +20,9 @@ struct Xf {
     border: Option<u32>,
     alignment: Option<Alignment>,
     apply_alignment: bool,
+    additional_alignment: BTreeMap<String, String>,
+    protection: Option<BTreeMap<String, String>>,
+    apply_protection: bool,
 }
 
 impl Xf {
@@ -45,8 +41,9 @@ impl Xf {
             font: applied("applyFont", "fontId")?,
             fill: applied("applyFill", "fillId")?,
             border: applied("applyBorder", "borderId")?,
-            alignment: None,
             apply_alignment: a.flag("applyAlignment", true)?,
+            apply_protection: a.flag("applyProtection", true)?,
+            ..Default::default()
         })
     }
 }
@@ -91,6 +88,12 @@ impl Styles {
                 "sz" => font.size = Some(number(a.req("val")?)?),
                 "b" => font.bold = a.flag("val", true)?,
                 "i" => font.italic = a.flag("val", true)?,
+                "color" => font.attributes.color = Some(attributes(&a, COLOR_KEYS)),
+                "u" => font.attributes.underline = Some(a.get("val").unwrap_or("single").into()),
+                "strike" => font.attributes.strike = Some(a.flag("val", true)?),
+                "family" => font.attributes.family = Some(uint(a.req("val")?)?),
+                "charset" => font.attributes.charset = Some(uint(a.req("val")?)?),
+                "scheme" => font.attributes.scheme = Some(a.req("val")?.into()),
                 _ => (),
             }
         } else if p.is(Ns::Sheet, &["styleSheet", "fills", "fill"]) {
@@ -116,11 +119,7 @@ impl Styles {
                 "bgColor" => &mut fill.background,
                 _ => return Ok(()),
             };
-            for key in ["rgb", "theme", "indexed", "auto", "tint"] {
-                if let Some(v) = a.get(key) {
-                    color.insert(key.into(), v.into());
-                }
-            }
+            color.extend(attributes(&a, COLOR_KEYS));
         } else if p.is(Ns::Sheet, &["styleSheet", "borders", "border"]) {
             let diagonal_direction =
                 match (a.flag("diagonalUp", false)?, a.flag("diagonalDown", false)?) {
@@ -155,6 +154,11 @@ impl Styles {
                         vertical: a.get("vertical").map(String::from),
                         indent: a.get("indent").map(uint).transpose()?,
                     });
+                    xf.additional_alignment = attributes(&a, &["textRotation", "shrinkToFit"]);
+                } else if p.is(Ns::Sheet, &["styleSheet", group, "xf", "protection"])
+                    && let Some(xf) = xfs.last_mut().filter(|x| x.apply_protection)
+                {
+                    xf.protection = Some(attributes(&a, &["locked", "hidden"]));
                 }
             }
         }
@@ -201,8 +205,17 @@ impl Styles {
                 xf.border.or_else(|| base.and_then(|b| b.border)),
                 "border",
             )?;
+            let alignment_xf = Some(xf).filter(|x| x.alignment.is_some()).or(base);
             result.push(CellFormat {
-                code: code.into(),
+                number_format: code.into(),
+                additional_alignment: alignment_xf
+                    .map(|x| x.additional_alignment.clone())
+                    .unwrap_or_default(),
+                protection: xf
+                    .protection
+                    .as_ref()
+                    .or_else(|| base.and_then(|x| x.protection.as_ref()))
+                    .cloned(),
                 style: Rc::new(Style {
                     font: component(
                         &self.fonts,
@@ -216,11 +229,8 @@ impl Styles {
                     )?,
                     borders: border.edges,
                     diagonal_direction: border.diagonal_direction,
-                    alignment: xf
-                        .alignment
-                        .as_ref()
-                        .or_else(|| base.and_then(|b| b.alignment.as_ref()))
-                        .cloned()
+                    alignment: alignment_xf
+                        .and_then(|x| x.alignment.clone())
                         .unwrap_or_default(),
                 }),
             });

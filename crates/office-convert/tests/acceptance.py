@@ -324,6 +324,36 @@ def drawings(tmp):
     assert (other["from"]["cell"], other["to"]["cell"]) == ("AA1", "XFD1048576")
 
 
+def font_defaults_workbook(tmp):
+    styles = f'''<styleSheet xmlns="{S}">
+    <numFmts><numFmt numFmtId="177" formatCode="0&quot;円&quot;"/></numFmts>
+    <fonts><font/><font><name val="カ&#x3099;"/><color theme="4" tint="-0.125"/>
+      <u val="doubleAccounting"/><strike/><family val="0"/><charset val="128"/><scheme val="major"/></font>
+    <font><color auto="1"/><u val="none"/><strike val="0"/><family val="2"/><charset val="0"/><scheme val="none"/></font>
+    <font><color indexed="23"/><u/></font><font><color rgb="FF102030"/><u val="double"/></font></fonts>
+    <fills><fill/><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/></patternFill></fill></fills>
+    <borders><border/><border diagonalUp="1"><diagonal style="thin"/></border></borders>
+    <cellStyleXfs><xf/><xf fontId="1" fillId="1" borderId="1" numFmtId="177">
+      <alignment indent="0" textRotation="45" shrinkToFit="1"/><protection locked="0" hidden="1"/></xf></cellStyleXfs>
+    <cellXfs><xf/><xf xfId="1" fontId="2" applyFont="false" applyAlignment="0" applyProtection="0">
+      <alignment textRotation="0"/><protection locked="1"/></xf>
+    <xf fontId="2"/><xf fontId="3"/><xf fontId="4"/><xf xfId="1"/></cellXfs></styleSheet>'''
+    body = '''<cols><col min="2" max="3" style="1"/><col min="4" max="4" style="5"/>
+    <col min="6" max="6" style="2"/></cols><sheetData>
+    <row s="2" customFormat="0"><c/><c/><c/><c s="0"/><c s="3"/><c/></row>
+    <row s="2" customFormat="true"><c/><c s="1"/><c s="3"/><c s="4"/></row>
+    <row s="2"><c r="B3"/></row><row customFormat="1"><c r="B4"/></row>
+    <row s="0" customFormat="1"><c r="B5"/></row><row r="7" s="1" customFormat="1"/></sheetData>'''
+    empty = "data/empty.xml"
+    files = parts(body, sheets='<sheet name="表" sheetId="1" p:id="s"/><sheet name="空" sheetId="2" p:id="s2"/>',
+                  more_types={STYLES: MIME + "spreadsheetml.styles+xml", empty: MIME + "spreadsheetml.worksheet+xml"},
+                  more_rels=[("st", "styles", "/" + STYLES, ""), ("s2", "worksheet", "/" + empty, "")])
+    files[STYLES] = styles
+    files[empty] = worksheet('<cols><col min="16384" max="16384" style="1"/></cols>'
+                             '<sheetData><row r="1048576" s="2" customFormat="1"/></sheetData>')
+    return archive(tmp / "font-defaults.xlsx", files)
+
+
 def appearance_workbook(tmp):
     styles = f'''<styleSheet xmlns="{S}">
     <fonts><font/><font><name val="_x660E_朝 &amp; Co"/><sz val="13.25"/><b/><i val="false"/></font>
@@ -497,6 +527,7 @@ if __name__ == "__main__":
         strict_workbook(Path(sys.argv[2]))
         layout_workbook(Path(sys.argv[2]))
         appearance_workbook(Path(sys.argv[2]))
+        font_defaults_workbook(Path(sys.argv[2]))
         archive(Path(sys.argv[2]) / "stamps.xlsx", stamp_parts())
         warnings_workbook(Path(sys.argv[2]))
         sys.exit(0)

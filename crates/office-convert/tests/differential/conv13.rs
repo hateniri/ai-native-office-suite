@@ -1,5 +1,5 @@
 //! Compare the CLI's saved style ranges with the original OOXML, by cell address.
-use super::{Result, Sheet, formula, oracle, pinned_inputs, synthetic_workbooks};
+use super::{Result, Sheet, conv14, formula, oracle, pinned_inputs, synthetic_workbooks};
 use office_convert::ir::Style;
 use office_core::SaveMode;
 use serde_json::{Value, json};
@@ -19,24 +19,10 @@ fn decode_style_text(value: &mut Value) {
     }
 }
 
-fn check_sheet(source: &Sheet, sheet: &Value) {
-    let name = &source.name;
-    assert_eq!(sheet["name"], *name);
-    let cells: BTreeSet<_> = sheet["cells"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["ref"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        cells,
-        source.cells.keys().map(String::as_str).collect(),
-        "{name}"
-    );
-
+fn saved_ranges<'a>(name: &str, sheet: &'a Value, key: &str) -> BTreeMap<String, &'a Value> {
     let mut by_address = BTreeMap::new();
     let mut unique = HashSet::new();
-    if let Some(entries) = sheet.get("x-xlsx:cell_styles") {
+    if let Some(entries) = sheet.get(key) {
         let groups = entries.as_array().unwrap();
         assert!(!groups.is_empty(), "{name}: redundant extension");
         for group in groups {
@@ -65,9 +51,41 @@ fn check_sheet(source: &Sheet, sheet: &Value) {
         }
     }
 
+    by_address
+}
+
+fn check_sheet(source: &Sheet, sheet: &Value) {
+    let name = &source.name;
+    assert_eq!(sheet["name"], *name);
+    let cells: BTreeSet<_> = sheet["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["ref"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        cells,
+        source.cells.keys().map(String::as_str).collect(),
+        "{name}"
+    );
+    let mut by_address = saved_ranges(name, sheet, "x-xlsx:cell_styles");
+    let mut font_attributes = saved_ranges(name, sheet, "x-xlsx:font_attributes");
     let defaults = json!(Style::default());
     for (addr, cell) in &source.cells {
-        let expected = json!(cell.style);
+        let mut expected = json!(cell.style);
+        let attrs = json!(cell.style.font.attributes);
+        let group = font_attributes.remove(addr);
+        let keys = attrs.as_object().unwrap().keys();
+        if keys.len() == 0 {
+            assert!(group.is_none(), "{name}!{addr}: redundant font attributes");
+        } else {
+            let group = group.unwrap_or_else(|| panic!("{name}!{addr}: missing font attributes"));
+            assert_eq!(group.as_object().unwrap().len(), 2);
+            assert_eq!(group["font"], attrs, "{name}!{addr} font attributes");
+            for key in keys {
+                expected["font"].as_object_mut().unwrap().remove(key);
+            }
+        }
         let saved = by_address.remove(addr);
         let mut styled = false;
         for key in ["font", "fill", "alignment"] {
@@ -82,9 +100,10 @@ fn check_sheet(source: &Sheet, sheet: &Value) {
         assert_eq!(saved.is_some(), styled, "{name}!{addr}: redundant range");
     }
     assert!(
-        by_address.is_empty(),
+        by_address.is_empty() && font_attributes.is_empty(),
         "{name}: extension covers absent cells"
     );
+    conv14::check_saved_defaults(source, sheet);
 }
 
 fn check_workbook(path: &Path) -> Result<()> {
@@ -117,12 +136,19 @@ fn check_workbook(path: &Path) -> Result<()> {
     let sheets = jsheet["sheets"].as_array_mut().unwrap();
     assert_eq!(source.sheets.len(), sheets.len());
     for (original, sheet) in source.sheets.iter().zip(sheets) {
-        if let Some(groups) = sheet.get_mut("x-xlsx:cell_styles") {
-            groups
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .for_each(decode_style_text);
+        for key in [
+            "x-xlsx:cell_styles",
+            "x-xlsx:font_attributes",
+            "x-xlsx:column_styles",
+            "x-xlsx:row_styles",
+        ] {
+            if let Some(groups) = sheet.get_mut(key) {
+                groups
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .for_each(decode_style_text);
+            }
         }
         check_sheet(original, sheet);
     }
@@ -136,6 +162,7 @@ fn saved_and_reloaded_cell_styles_match_quick_xml() -> Result<()> {
     }
     let synthetic = synthetic_workbooks()?;
     for name in [
+        "font-defaults.xlsx",
         "appearance.xlsx",
         "layout.xlsx",
         "stamps.xlsx",

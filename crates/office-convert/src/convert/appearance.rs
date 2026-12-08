@@ -1,12 +1,23 @@
-use crate::{Result, address::Address, ir};
+use crate::{
+    Result,
+    address::{Address, column_name},
+    ir,
+};
 use office_core::Extra;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 fn components(style: &ir::Style) -> Extra {
     let mut fields = Extra::new();
-    if style.font != ir::Font::default() {
-        fields.insert("font".into(), json!(style.font));
+    // Keep CONV-13 range membership and its repair references stable.
+    let font = &style.font;
+    if font.name.is_some() || font.size.is_some() || font.bold || font.italic {
+        fields.insert(
+            "font".into(),
+            json!({
+                "name": font.name, "size": font.size, "bold": font.bold, "italic": font.italic
+            }),
+        );
     }
     if style.fill != ir::Fill::default() {
         fields.insert("fill".into(), json!(style.fill));
@@ -42,17 +53,31 @@ fn row_ranges(cells: &[Address]) -> Vec<String> {
         .collect()
 }
 
-/// Each entry identifies cells that need the same named-style assignment.
-/// A missing component (or a cell outside all ranges) has its IR default.
-pub(super) fn store(
+fn font_attributes(style: &ir::Style) -> Extra {
+    let mut fields = Extra::new();
+    if style.font.attributes != ir::FontAttributes::default() {
+        fields.insert("font".into(), json!(style.font.attributes));
+    }
+    fields
+}
+
+struct CellLayer {
+    extension: &'static str,
+    warning: &'static str,
+    description: &'static str,
+    fields: fn(&ir::Style) -> Extra,
+}
+
+fn store_cells(
     sheet: &ir::Sheet,
     extra: &mut Extra,
     warnings: &mut Vec<ir::Warning>,
+    layer: CellLayer,
 ) -> Result<()> {
     let mut indices = HashMap::new();
     let mut groups = Vec::new();
     for cell in &sheet.cells {
-        let fields = components(&cell.style);
+        let fields = (layer.fields)(&cell.style);
         if !fields.is_empty() {
             let index = *indices.entry(fields).or_insert_with_key(|fields| {
                 let index = groups.len();
@@ -76,17 +101,82 @@ pub(super) fn store(
         let ranges = row_ranges(&cells);
         let index = styles.len();
         warnings.push(ir::Warning::new(
-            "unmapped_cell_style",
+            layer.warning,
             &format!("{}!{}", sheet.name, ranges[0]),
             format!(
-                "同じ書式の{}セル（{}範囲）に帳場の名前付きスタイルを割り当ててください。元の書式と対象範囲は x-xlsx:cell_styles[{index}] に保存しました。",
-                cells.len(), ranges.len()
+                "同じ{}の{}セル（{}範囲）に帳場の名前付きスタイルを割り当ててください。元の書式と対象範囲は {}[{index}] に保存しました。",
+                layer.description, cells.len(), ranges.len(), layer.extension
             ),
         ));
         fields.values_mut().for_each(preserve_text);
         fields.insert("ranges".into(), json!(ranges));
         styles.push(Value::Object(fields));
     }
-    extra.insert("x-xlsx:cell_styles".into(), Value::Array(styles));
+    extra.insert(layer.extension.into(), Value::Array(styles));
+    Ok(())
+}
+
+pub(super) fn store(
+    sheet: &ir::Sheet,
+    extra: &mut Extra,
+    warnings: &mut Vec<ir::Warning>,
+) -> Result<()> {
+    for layer in [
+        CellLayer {
+            extension: "x-xlsx:cell_styles",
+            warning: "unmapped_cell_style",
+            description: "書式",
+            fields: components,
+        },
+        CellLayer {
+            extension: "x-xlsx:font_attributes",
+            warning: "unmapped_font_attributes",
+            description: "追加フォント属性",
+            fields: font_attributes,
+        },
+    ] {
+        store_cells(sheet, extra, warnings, layer)?;
+    }
+    for (ranges, axis, extension, warning) in [
+        (
+            &sheet.column_styles,
+            "列",
+            "x-xlsx:column_styles",
+            "unmapped_column_style",
+        ),
+        (
+            &sheet.row_styles,
+            "行",
+            "x-xlsx:row_styles",
+            "unmapped_row_style",
+        ),
+    ] {
+        if ranges.is_empty() {
+            continue;
+        }
+        let mut entries = Vec::with_capacity(ranges.len());
+        for (index, range) in ranges.iter().enumerate() {
+            let label = |n: u32| {
+                if axis == "列" {
+                    column_name(n)
+                } else {
+                    n.to_string()
+                }
+            };
+            let location = format!(
+                "{}!{}:{}",
+                sheet.name,
+                label(range.first),
+                label(range.last)
+            );
+            warnings.push(ir::Warning::new(warning, &location, format!(
+                "空きセルを含む{axis}の既定書式に帳場の名前付きスタイルを割り当ててください。対象の{axis}と書式は {extension}[{index}] に保存しました。"
+            )));
+            let mut entry = json!(range);
+            preserve_text(&mut entry);
+            entries.push(entry);
+        }
+        extra.insert(extension.into(), Value::Array(entries));
+    }
     Ok(())
 }

@@ -187,4 +187,26 @@ python3 corpus/prepare.py target/conv13-replay/inputs
 CONV13_INPUTS=target/conv13-replay/inputs cargo test --locked -p office-convert --test differential
 ```
 
-上の「再検証」と同じ手順で生成したレポートには、同じシートの同じ書式につき1件の `unmapped_cell_style` が載る。固定コーパスでは書式781件を含む手直し候補1,447件、区分はそのまま使える0冊・手直しすれば使える32冊・変換不可1冊となる。[保存規則と33入力の内訳](../WORKLOG.md#conv-13)
+CONV-13 時点のレポートには、同じシートの同じ書式につき1件の `unmapped_cell_style` が載る。固定コーパスでは書式781件を含む手直し候補1,447件、区分はそのまま使える0冊・手直しすれば使える32冊・変換不可1冊となる。[保存規則と33入力の内訳](../WORKLOG.md#conv-13)
+
+<a id="conv-14-formatting"></a>
+
+## CONV-14 のフォント属性と列・行の既定書式
+
+固定33入力と合成6入力を同じ quick-xml テストで照合する。属性の件数は、基底 XF とセル・行・列の優先順位を解決した物理セル単位。文字色は RGB・テーマ・索引・自動色と明暗補正を保持する。下線は `<u/>` を `single` として扱い、`none`、取り消し線の偽、字体分類・文字セットの0は明示した値として保持する。列と行はシート別に数える。[属性別・入力別の差分台帳](conv14-differences.tsv)
+
+`.jsheet` の `x-xlsx:font_attributes` の各要素は追加属性の `font` と物理セルの `ranges` を持つ。各セルでは CONV-13 の `x-xlsx:cell_styles` と合わせてフォント全体を復元できる。各拡張の範囲から外れる物理セルには、その拡張の属性がない。`x-xlsx:column_styles` と `x-xlsx:row_styles` は両端を含む1始まりの `first` と `last`、解決した `style`・`number_format` を持つ。追加の配置指定と保護指定は、該当する区間に記録する。セルのない位置では明示した行書式、列書式の順に適用する。各候補の警告には対象位置と拡張配列の添字がある。[列・行の全区間と書式](conv14-defaults.tsv)・[入力別の候補数と既存候補の照合値](conv14-candidates.tsv)
+
+次の手順で、CONV-10〜12 の元の台帳、CONV-13 の保存範囲、CONV-14 の両台帳と読み込み・再保存を照合できる。準備済みの原本があれば `CONV14_INPUTS` にそのディレクトリを指定する。入力指定を省略した実行では同梱16入力と合成6入力を使う。
+
+```sh
+python3 corpus/prepare.py target/conv14-replay/inputs
+CONV14_INPUTS=target/conv14-replay/inputs \
+CONV14_LEDGER=target/conv14-replay/differences.tsv \
+CONV14_DEFAULTS_LEDGER=target/conv14-replay/defaults.tsv \
+  cargo test --locked -p office-convert --test differential
+cargo build --locked -p office-convert -p office-inspect
+python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus target/conv14-replay
+```
+
+レポート試験は、固定33入力について旧候補を並び順も含めて照合する。台帳の `conv13_candidates_sha256` は CONV-13 の候補配列をキー名順、区切りの空白なし、日本語をエスケープしない UTF-8 JSON で表した SHA-256。追加の3コードは拡張・警告・候補の位置と件数を検証する。合成入力では各コードが単独で「手直しすれば使える」となる場合も確認する。[候補の照合試験](../crates/office-convert/tests/report.py)・[実測と裁定](../WORKLOG.md#conv-14)

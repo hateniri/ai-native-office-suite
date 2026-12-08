@@ -1,20 +1,19 @@
 //! Resolve cell and base XFs against the component tables in this workbook.
 use super::{Element, Ns, Result, Warning, flag, warning, xstring};
-use office_convert::ir::{Alignment, DiagonalDirection, Fill, Font, Style};
+use office_convert::ir::{
+    Alignment, CellFormat as Format, DiagonalDirection, Fill, Font, FontAttributes, Style,
+};
 use std::{collections::BTreeMap, rc::Rc};
 
-pub(super) struct Format {
-    pub style: Rc<Style>,
-    pub number_format: Rc<str>,
+fn selected(node: &Element, names: &[&str]) -> BTreeMap<String, String> {
+    names
+        .iter()
+        .filter_map(|&k| node.attr(k).map(|v| (k.to_string(), v.to_string())))
+        .collect()
 }
 
-impl Default for Format {
-    fn default() -> Self {
-        Self {
-            style: Rc::default(),
-            number_format: "General".into(),
-        }
-    }
+fn color(node: &Element) -> BTreeMap<String, String> {
+    selected(node, &["auto", "indexed", "rgb", "theme", "tint"])
 }
 
 fn font(node: &Element) -> Result<Font> {
@@ -28,26 +27,28 @@ fn font(node: &Element) -> Result<Font> {
         size: value("sz")?.map(|s| s.trim().parse()).transpose()?,
         bold: on("b")?,
         italic: on("i")?,
+        attributes: FontAttributes {
+            color: node.child("color").map(color),
+            underline: node
+                .child("u")
+                .map(|u| u.attr("val").unwrap_or("single").to_owned()),
+            strike: node
+                .child("strike")
+                .map(|e| flag(e.attr("val").unwrap_or("1")))
+                .transpose()?,
+            family: value("family")?.map(|v| v.trim().parse()).transpose()?,
+            charset: value("charset")?.map(|v| v.trim().parse()).transpose()?,
+            scheme: value("scheme")?.map(str::to_owned),
+        },
     })
 }
 
 fn fill(node: &Element) -> Fill {
     if let Some(p) = node.child("patternFill") {
-        let color = |name| {
-            let mut attrs = BTreeMap::new();
-            if let Some(c) = p.child(name) {
-                for k in ["auto", "indexed", "rgb", "theme", "tint"] {
-                    if let Some(v) = c.attr(k) {
-                        attrs.insert(k.into(), v.into());
-                    }
-                }
-            }
-            attrs
-        };
         Fill {
             pattern: p.attr("patternType").map(str::to_owned),
-            foreground: color("fgColor"),
-            background: color("bgColor"),
+            foreground: p.child("fgColor").map(color).unwrap_or_default(),
+            background: p.child("bgColor").map(color).unwrap_or_default(),
         }
     } else {
         Fill {
@@ -132,15 +133,17 @@ pub(super) fn read(root: &Element, part: &str, warnings: &mut Vec<Warning>) -> R
             }
             Ok(0)
         };
-        let mut placement = Alignment::default();
-        for record in records.clone() {
-            if let Some(a) = record.child("alignment")
-                && flag(record.attr("applyAlignment").unwrap_or("true"))?
-            {
-                placement = alignment(a)?;
-                break;
+        let child = |name, apply| -> Result<Option<&Element>> {
+            for record in records.clone() {
+                if let Some(node) = record.child(name)
+                    && flag(record.attr(apply).unwrap_or("true"))?
+                {
+                    return Ok(Some(node));
+                }
             }
-        }
+            Ok(None)
+        };
+        let placement = child("alignment", "applyAlignment")?;
         let (borders, diagonal_direction) =
             indexed(&borders, component("borderId", "applyBorder")?, "border")?;
         let num = component("numFmtId", "applyNumberFormat")?;
@@ -156,11 +159,16 @@ pub(super) fn read(root: &Element, part: &str, warnings: &mut Vec<Warning>) -> R
             style: Rc::new(Style {
                 borders,
                 diagonal_direction,
-                alignment: placement,
+                alignment: placement.map(alignment).transpose()?.unwrap_or_default(),
                 font: indexed(&fonts, component("fontId", "applyFont")?, "font")?,
                 fill: indexed(&fills, component("fillId", "applyFill")?, "fill")?,
             }),
             number_format,
+            additional_alignment: placement
+                .map(|a| selected(a, &["shrinkToFit", "textRotation"]))
+                .unwrap_or_default(),
+            protection: child("protection", "applyProtection")?
+                .map(|p| selected(p, &["hidden", "locked"])),
         });
     }
     if formats.is_empty() {

@@ -10,12 +10,12 @@ use super::formula::{a1, position, shift};
 use super::xml::{self, Element, Ns};
 use super::{Cell, Result, Sheet, Workbook};
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
+use office_convert::ir::CellFormat as Format;
 use office_convert::ir::{Value, Warning};
 use package::Package;
 use serde_json::Number;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use styles::Format;
 
 pub(super) fn warning(
     code: &'static str,
@@ -190,6 +190,15 @@ fn worksheet(
         sheet.default_rows_hidden = flag(defaults.attr("zeroHeight").unwrap_or("0"))?;
     }
     let mut columns = Vec::new();
+    let axis_format = |style: &str| -> Result<Rc<Format>> {
+        let i = style.trim().parse::<usize>()?;
+        Ok(Rc::new(
+            styles
+                .get(i)
+                .ok_or_else(|| format!("unknown axis style {i}"))?
+                .clone(),
+        ))
+    };
     for c in root.group("cols", "col") {
         let first: u32 = c.required("min")?.trim().parse()?;
         let last: u32 = c.required("max")?.trim().parse()?;
@@ -203,6 +212,10 @@ fn worksheet(
             sheet.hidden_columns.extend(first..=last);
         }
         if let Some(style) = c.attr("style") {
+            let format = axis_format(style)?;
+            sheet
+                .column_styles
+                .extend((first..=last).map(|i| (i, format.clone())));
             columns.push((first as i32..=last as i32, style));
         }
     }
@@ -230,7 +243,10 @@ fn worksheet(
             false => {}
         }
         let apply_row = flag(r.attr("customFormat").unwrap_or("0"))?;
-        let row_style = r.attr("s").filter(|_| apply_row);
+        let row_style = apply_row.then(|| r.attr("s").unwrap_or("0"));
+        if let Some(style) = row_style {
+            sheet.row_styles.insert(index, axis_format(style)?);
+        }
         let mut col = 0;
         for c in r.named("c") {
             let pos = match c.attr("r") {

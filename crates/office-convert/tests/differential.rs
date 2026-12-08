@@ -5,6 +5,8 @@ mod areas;
 mod conv12;
 #[path = "differential/conv13.rs"]
 mod conv13;
+#[path = "differential/conv14.rs"]
+mod conv14;
 #[path = "differential/formula.rs"]
 mod formula;
 #[path = "differential/ledger.rs"]
@@ -14,7 +16,7 @@ mod oracle;
 #[path = "differential/xml.rs"]
 mod xml;
 
-use office_convert::ir::{Image, Style, Value, Warning};
+use office_convert::ir::{CellFormat, Image, Style, Value, Warning};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::fs;
@@ -23,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type AxisFormats = BTreeMap<u32, Rc<CellFormat>>;
 
 struct Workbook {
     sheets: Vec<Sheet>,
@@ -49,6 +52,8 @@ struct Sheet {
     default_row_height: Option<f64>,
     columns: BTreeMap<u32, f64>,
     rows: BTreeMap<u32, f64>,
+    column_styles: AxisFormats,
+    row_styles: AxisFormats,
     hidden_columns: BTreeSet<u32>,
     hidden_rows: BTreeSet<u32>,
     default_rows_hidden: bool,
@@ -86,6 +91,8 @@ fn layout(bytes: &[u8]) -> Result<Workbook> {
             default_row_height: s.default_row_height,
             columns: s.columns,
             rows: s.rows,
+            column_styles: conv14::expand(&s.column_styles, 16_384)?,
+            row_styles: conv14::expand(&s.row_styles, 1_048_576)?,
             hidden_columns: s.hidden_columns,
             hidden_rows: s.hidden_rows,
             default_rows_hidden: s.default_rows_hidden,
@@ -129,10 +136,13 @@ struct Differences {
     alignments: Vec<String>,
     anchors: Vec<String>,
     warnings: Vec<String>,
+    font_attributes: Vec<String>,
+    column_styles: Vec<String>,
+    row_styles: Vec<String>,
 }
 
 impl Differences {
-    fn groups(&self) -> [&[String]; 11] {
+    fn groups(&self) -> [&[String]; 14] {
         [
             &self.legacy,
             &self.merges,
@@ -145,6 +155,9 @@ impl Differences {
             &self.alignments,
             &self.anchors,
             &self.warnings,
+            &self.font_attributes,
+            &self.column_styles,
+            &self.row_styles,
         ]
     }
 }
@@ -167,12 +180,12 @@ fn membership<T: Ord + Display>(
     }
 }
 
-fn sizes(
+fn map_fields<T: Debug + PartialEq>(
     diffs: &mut Vec<String>,
     sheet: &str,
     axis: &str,
-    actual: &BTreeMap<u32, f64>,
-    expected: &BTreeMap<u32, f64>,
+    actual: &BTreeMap<u32, T>,
+    expected: &BTreeMap<u32, T>,
 ) {
     if actual != expected {
         for index in actual
@@ -261,19 +274,33 @@ fn differences(actual: &Workbook, expected: &Workbook) -> Differences {
             &a.default_row_height,
             &e.default_row_height,
         );
-        sizes(
+        map_fields(
             &mut diffs.dimensions,
             &e.name,
             "column_width",
             &a.columns,
             &e.columns,
         );
-        sizes(
+        map_fields(
             &mut diffs.dimensions,
             &e.name,
             "row_height",
             &a.rows,
             &e.rows,
+        );
+        map_fields(
+            &mut diffs.column_styles,
+            &e.name,
+            "column_style",
+            &a.column_styles,
+            &e.column_styles,
+        );
+        map_fields(
+            &mut diffs.row_styles,
+            &e.name,
+            "row_style",
+            &a.row_styles,
+            &e.row_styles,
         );
         field(
             &mut diffs.hidden,
@@ -358,12 +385,21 @@ fn differences(actual: &Workbook, expected: &Workbook) -> Differences {
                     &(&a.style.borders, a.style.diagonal_direction),
                     &(&e.style.borders, e.style.diagonal_direction),
                 );
+                let af = &a.style.font;
+                let ef = &e.style.font;
                 field(
                     &mut diffs.fonts,
                     &place,
                     "font",
-                    &a.style.font,
-                    &e.style.font,
+                    &(&af.name, af.size, af.bold, af.italic),
+                    &(&ef.name, ef.size, ef.bold, ef.italic),
+                );
+                field(
+                    &mut diffs.font_attributes,
+                    &place,
+                    "font_attributes",
+                    &af.attributes,
+                    &ef.attributes,
                 );
                 field(
                     &mut diffs.fills,
@@ -403,6 +439,7 @@ struct PinnedInput {
 fn pinned_inputs() -> Result<Vec<PinnedInput>> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let inputs = [
+        "CONV14_INPUTS",
         "CONV13_INPUTS",
         "CONV12_INPUTS",
         "CONV11_INPUTS",
