@@ -6094,3 +6094,61 @@ office-core の `tests/codec.rs` に4件追加した。
 GitHub から別に取得した `target/batch74/public` の main と作業クローンで追跡パスの一覧と内容を比較し、全390ファイル・93,484,619バイトが一致した。共有ツリーでは各更新先を起点の内容と照合してから公開版を反映し、未反映だった監督側の第73判定記録も補った。公開全390ファイルの SHA-256 は共有ツリーでも一致した。照合票は `target/batch74/implementation-push.json`、ファイル別のハッシュは `implementation-push-files.json`、共有ツリーの記録は `implementation-push-workspace.json`。
 
 この反映記録だけを加えた最終版の照合対象は全390ファイル・93,486,178バイト。最終 push 後の GitHub main・取得参照・作業 HEAD の完全ハッシュと照合時刻は `target/batch74/push-verification.json`、公開別クローンとの全バイト照合は `push-verification-files.json`、共有ツリーの照合は `push-verification-workspace.json` に記録する。第74の D-013 独立判定は監督側の手配待ち。
+
+## 第75バッチ　拡張種別名の実体要件と JSON／.jmd の表現差（2026-12-08）
+
+共有ツリーの HEAD は `e1b8e19` で、追跡差分と未追跡ファイルがあった。GitHub の main から別クローンを作り、`ls-remote`、`origin/main`、HEAD が第74独立判定 OK の `b7bd1d044a0d6373acf4d725f38c38aa4b9b0284` に一致し、作業ツリーがクリーンであることを確認した。監督側の原本と `cmp` で一致する `docs/BATCH75_INSTRUCTIONS.md` だけを `dd8177669cc4e8b59f4417025c4c3378a14b5bd7` で main に push し、再度三者一致とクリーンな状態を確認してから実測した。
+
+### 決定台帳・形式仕様・公開スキーマ
+
+- D-040 の末尾に、第73指示書の「接頭辞＋実体のある名前」に対する監督解釈と、第74で実施した実体要件を補記した。従来の本文は既存3項を含めて起点とバイト一致した。
+- FORMAT_SPEC 1.7 に、文字・数字の基準は Unicode 17.0 の General_Category L/N であること、版の更新時は決定台帳への記録と全スカラー値の再照合を行うことを明記した。種別名パターンの ECMA-262 Unicode モード（JavaScript の `u` フラグ）は同節と公開スキーマ先頭の `$comment` に記した。ルートの注記を除くスキーマの全 JSON 値は第74と一致した（`target/batch75/scope-verification.json`）。
+
+### 空白を含む種別名の実測
+
+同じ名前を持つ .jslide と、同じ綴りを `:::` の後に置いた .jmd を用意し、office-inspect と office-web で開いた。Web の受理例は `GET /api/document` の `type` を読んだ。起点の出荷用バイナリと今回ビルドした出荷用バイナリの結果は6入力すべて一致した。
+
+| 入力の綴り | JSON の結果 | .jmd の結果 |
+|---|---|---|
+| `plugin. a`（U+0020） | inspect 終了0、Web 200。名前は `plugin. a` | 空白の手前の `plugin.` を検査し、両ツールが終了1 |
+| `x-　a`（U+3000） | inspect 終了0、Web 200。名前は `x-　a` | 空白の手前の `x-` を検査し、両ツールが終了1 |
+| `plugin.a tag=one` | inspect 終了0、Web 200。文字列全体が名前 | inspect 終了0、Web 200。名前は `plugin.a` |
+
+拒否した .jmd は両ツールとも14行1列の `/body` を指し、接頭辞の後に文字または数字が必要と報告した。FORMAT_SPEC 1.7 に JSON の文字列値と .jmd の空白区切りの差を記した。入力は `target/batch75/measured/`、両ツールの実測結果は `target/batch75/name-measurements-{before,after}.json` にある。
+
+### 追加した常設試験
+
+第74の `codec.rs` は両接頭辞と代表文字を検査していた。全スカラー値の照合と JavaScript の `u` でのコンパイルは当時の実測スクリプトにあり、常設試験には含まれていなかった。第75では次の3件を追加した。
+
+1. office-core の `decoded_extension_names_match_unicode_17_0_letters_and_numbers` は、両接頭辞それぞれに全1,112,064スカラー値を1文字ずつ続け、実際の `Block` の Serde デコードで得た受理・拒否を Unicode 17.0 の基準値と照合する。
+2. `schema-unicode.test.cjs` は公開スキーマから接頭辞と名前不足の両パターンを取り、JavaScript の `new RegExp(pattern, "u")` でコンパイルする。両接頭辞で同じ全数照合を行う。GitHub Actions の通常のテストにもこの1件を追加した。
+3. office-core の `json_preserves_whitespace_in_extension_names_while_jmd_reads_the_first_token` は半角・全角空白を含む名前について、公開スキーマでの受理、JSON の保存・再読込による種別名の保持、.jmd のエラー位置・文言を検査する。空白の前に有効な名前がある対照では .jmd の種別名と原文の往復保持も検査する。
+
+基準値は Unicode 17.0.0 の公式 `DerivedGeneralCategory.txt` から作成した。サロゲートを除く符号位置順に L/N を1、その他を0とする1バイト列は、1が147,596件、0が964,468件、SHA-256 が `e982c0765252bfe0fb68232fa98b627404df17edf4fc294936d44f63e4133020` だった。2つの常設試験は出典とこの値を記した同じフィクスチャを使う。今回の符号位置別の照合では、公開パターンと、この作業クローンの office-core にリンクした第74判定用の Serde デコードの双方を、同じ公式表と突き合わせた。`plugin.`＋文字、`x-`＋文字、`x-:`＋文字＋`.` の3形すべてで差異は0件だった（`target/batch75/unicode-reference.py`、`unicode-comparison.json`、`rust-unicode-comparison.json`）。[Unicode 17.0.0 の一般カテゴリ表](https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedGeneralCategory.txt)
+
+### 旧形式の開封・往復と要確認
+
+第70R・第71の旧 embed など14件、第72の空配列・空ノート・欠落検査10件、第73の段落属性・未知ブロックなど7件を、今回の出荷用 office-web と office-inspect で開き、無編集保存、隣接箇所の実編集、再オープンまで再実行した。31件の出力は保存後の SHA-256 を含め、第73判定・第74実装の記録と `cmp` で一致した。
+
+第74判定の名前の行列262件（JSON 102、.jmd 160）は期待との差異0件。初回の絶対パス指定では診断に含まれるファイル名の表記が第74のログと異なった。第74と同じ相対パスで再実行すると、診断位置・文言を含めてログの全バイトが一致した。.jmd のコードフェンス32件、不透明なディレクティブ内32件、本文直下の受理例16件も、無編集保存の全バイト保持・隣接段落の編集・再読込がすべて成功した。第74の往復用入力一覧をそのまま使うと、JSON で受理する `plugin. a` も本文直下の候補に含まれ、81件中この1件は第74と同じ開封時エラーになった。この既知の拒否は上記の両ツールの実測で確認し、開ける80件の往復を別に再実行した（`target/batch75/log/legacy-*.log`、`matrix74.log`、`jmdweb74.log`、`jmd-roundtrip.log`）。これらの個別照合は全回帰と別集計。
+
+**要確認（Shota 判断待ち）**　段落の `attrs: {}` は編集して保存できる。引用など段落以外の既知ブロックの空属性を実編集時にどう扱うかは引き続き Shota の判断待ち。対照の引用 O1 は無編集保存200、実編集422で、`/slides/0/blocks/0/items/2/attrs` を指し、原本の全バイトを保持した。第75の D-013 独立判定は監督側の手配待ち。
+
+### 全回帰
+
+| 対象 | 第74 成功 | 第75 成功 | 増分 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|---:|
+| 製品 release | 274 | 276 | +2 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 | 0 |
+| サービス | 39 | 39 | 0 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 | 0 |
+| Chrome 互換 | 3 | 3 | 0 | 0 | 0 |
+| 公開スキーマ（Node.js） | 0 | 1 | +1 | 0 | 0 |
+| 合計 | 407 | 410 | +3 | 0 | 0 |
+
+製品 release の増分2件は上記の office-core 試験、残る1件は Node.js の公開スキーマ試験。第74の試験名を重複回数込みで照合し、すべての既存試験の成功を確認した。製品の実行件数は Cargo の `--list` とも一致し、Rust の measured・filtered out と、Node.js／Chrome の cancelled・skipped・todo は各0件だった。
+
+`TMPDIR=/tank/userdata/codex-tmp` を使用し、構成別のビルドキャッシュに対して `--locked --offline` で実行した。製品は `RUST_TEST_THREADS=2 cargo test --release --workspace --no-fail-fast`、デスクトップは単独 manifest の既定機能と `--no-default-features`、共同編集は `experiments/collab-proto/Cargo.toml`、サービスは `unittest discover -v -s tests`、Chrome とスキーマはそれぞれ `node --test` で測定した。製品・デスクトップ・共同編集の fmt 3構成は差分出力0バイト、製品・デスクトップ GUI 有効／無効・共同編集の clippy 4構成は `--all-targets -- -D warnings` で警告0件。別集計の localhost TCP/HTTP スモークも4原稿すべて成功した。
+
+サービス・Chrome・旧形式の往復に使った office-mcp／office-inspect／office-web は、出荷用 `cargo build --release --workspace --bins` の出力を別置きした。製品 release 試験後に同条件で再ビルドした3本とも最初の出荷用コピーと SHA-256 が一致した。構成別の実測値・試験名の増分・出荷用ハッシュは `target/batch75/regression-summary.json`、各コマンドの出力・終了コードは `target/batch75/log/` にある。

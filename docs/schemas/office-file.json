@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/schemas/office-file.json",
   "title": "Office 1.0 — JMD front matter, JSheet and JSlide",
+  "$comment": "Block type name patterns require ECMA-262 Unicode mode (the u flag in JavaScript).",
   "type": "object",
   "required": [
     "format",

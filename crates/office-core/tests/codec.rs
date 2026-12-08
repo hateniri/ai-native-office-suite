@@ -283,6 +283,52 @@ fn schema_and_json_decode_require_a_letter_or_number_after_the_extension_prefix(
 }
 
 #[test]
+fn decoded_extension_names_match_unicode_17_0_letters_and_numbers() {
+    let reference = json(include_bytes!(
+        "../../../tests/fixtures/unicode-17.0-letter-number.json"
+    ));
+    for prefix in ["plugin.", "x-"] {
+        let mut decisions = Sha256::new();
+        for ch in char::MIN..=char::MAX {
+            let block =
+                json!({"id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z8", "type": format!("{prefix}{ch}")});
+            let accepted = serde_json::from_value::<Block>(block).is_ok();
+            decisions.update([u8::from(accepted)]);
+        }
+        assert_eq!(
+            format!("{:x}", decisions.finalize()),
+            reference["sha256"],
+            "{prefix}"
+        );
+    }
+}
+
+#[test]
+fn json_preserves_whitespace_in_extension_names_while_jmd_reads_the_first_token() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut deck = json(PROPOSAL);
+    for name in ["plugin. a", "x-\u{3000}a"] {
+        deck["slides"][0]["notes_blocks"][0]["type"] = json!(name);
+        assert!(validator.is_valid(&deck), "{name}");
+        let saved = json(&canonical(&round_trip(&bytes(&deck))));
+        assert_eq!(saved["slides"][0]["notes_blocks"][0]["type"], name);
+
+        let input = jmd(&format!("::: {name}\n原文\n:::"));
+        let err = assert_source_position(&input, ":::", "/body");
+        assert_eq!(
+            err.message,
+            "extension block type needs a name after its prefix (at least one letter or number)"
+        );
+    }
+
+    let source = "::: plugin.a tag=one\n原文\n:::";
+    let doc = round_trip(jmd(source).as_bytes());
+    assert!(matches!(&doc_blocks(&doc)[0], Block::Unknown { raw }
+        if raw["type"] == "plugin.a" && raw["markdown"] == source));
+}
+
+#[test]
 fn json_extension_name_errors_locate_the_type_value_in_the_original_source() {
     let mut deck = json(PROPOSAL);
     for position in ["/slides/0/blocks/0/items/0", "/slides/0/notes_blocks/0"] {

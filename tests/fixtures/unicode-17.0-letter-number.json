@@ -1,0 +1,5 @@
+{
+  "source": "https://www.unicode.org/Public/17.0.0/ucd/extracted/DerivedGeneralCategory.txt",
+  "encoding": "One byte per Unicode scalar value in ascending order, 1 for General_Category Letter or Number and 0 otherwise.",
+  "sha256": "e982c0765252bfe0fb68232fa98b627404df17edf4fc294936d44f63e4133020"
+}

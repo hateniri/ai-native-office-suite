@@ -13,6 +13,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      - name: Check the published block type patterns in JavaScript Unicode mode
+        run: node --test crates/office-core/tests/schema-unicode.test.cjs
       - name: Open, edit and save all three document formats over localhost
         run: python3 crates/office-web/tests/smoke.py
       - name: Check deterministic JSON map configuration
