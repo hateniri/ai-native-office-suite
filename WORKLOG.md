@@ -6152,3 +6152,11 @@ GitHub から別に取得した `target/batch74/public` の main と作業クロ
 `TMPDIR=/tank/userdata/codex-tmp` を使用し、構成別のビルドキャッシュに対して `--locked --offline` で実行した。製品は `RUST_TEST_THREADS=2 cargo test --release --workspace --no-fail-fast`、デスクトップは単独 manifest の既定機能と `--no-default-features`、共同編集は `experiments/collab-proto/Cargo.toml`、サービスは `unittest discover -v -s tests`、Chrome とスキーマはそれぞれ `node --test` で測定した。製品・デスクトップ・共同編集の fmt 3構成は差分出力0バイト、製品・デスクトップ GUI 有効／無効・共同編集の clippy 4構成は `--all-targets -- -D warnings` で警告0件。別集計の localhost TCP/HTTP スモークも4原稿すべて成功した。
 
 サービス・Chrome・旧形式の往復に使った office-mcp／office-inspect／office-web は、出荷用 `cargo build --release --workspace --bins` の出力を別置きした。製品 release 試験後に同条件で再ビルドした3本とも最初の出荷用コピーと SHA-256 が一致した。構成別の実測値・試験名の増分・出荷用ハッシュは `target/batch75/regression-summary.json`、各コマンドの出力・終了コードは `target/batch75/log/` にある。
+
+### 第75バッチの main 反映
+
+指示書単独の `dd8177669cc4e8b59f4417025c4c3378a14b5bd7` に続き、実装・常設試験・実測記録を `1c930fcadb3ef5ef10113ca414332b6dbd25b71d` で main に push した。2026-12-08T09:06:43Z に GitHub の `ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD がこのコミットに一致した。別途 GitHub から取得した公開クローンとも追跡パスと全394ファイル・93,523,471バイトが一致し、両クローンとも作業ツリーはクリーンだった。検証票とファイル別 SHA-256 は `target/batch75/implementation-push.json`、`implementation-push-files.json` にある。
+
+共有ツリーには、起点での内容を照合した上で本バッチの公開ファイルと未反映の第74独立判定記録を反映した。全394ファイルの SHA-256 が公開版と一致した（`target/batch75/implementation-push-workspace.json`）。
+
+この反映記録のみを加えた最終コミットの照合対象は全394ファイル・93,524,925バイト。最終 push 後の三者一致と別クローンとの全バイト一致の検証票は `target/batch75/push-verification.json`（完全ハッシュ、確認時刻、件数・バイト数）、各ファイルの SHA-256 は `push-verification-files.json`、共有ツリーの照合票は `push-verification-workspace.json`。第75の D-013 独立判定は監督側の手配待ち。
