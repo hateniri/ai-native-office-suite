@@ -6003,3 +6003,11 @@ fmt は製品・デスクトップ・共同編集の3構成で終了0、差分�
 サービス初回は39件中38件成功。キャンセルを試す `test_cancel_paused_finalization_and_refuse_agents` の子プロセスが `before_core_vote` に到達する通知を180秒以内に受け取れず、`TimeoutError` が1件出た。同じ release バイナリ・待ち時間で単独再実行は37.208秒で成功し、全39件の再実行は1863.997秒で成功した。上表には全件再実行の結果を計上した。初回・単独・全件のログは順に `target/batch73/log/service.log`、`service-targeted.log`、`service-repeat.log`。
 
 全回帰で `TMPDIR=/tank/userdata/codex-tmp` を使用した。再実行には共有リポジトリ直下の `target/batch73/regress.sh` に `bins`、`product`、`desktop`、`service`、`collab`、`browser`、`quality` を個別に渡す。製品は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`。デスクトップは親の Cargo ワークスペースの影響を避けて TMPDIR 配下に試験対象を複製し、単独 manifest の既定機能と `--no-default-features` で実行した。試験対象の追跡388ファイルの内容を作業クローンと照合した。試験名の増分と構成別の開始・終了時刻は `target/batch73/regression-summary.json`、個々の出力と終了コードは `target/batch73/log/`。D-013 独立判定は監督側の手配待ち。
+
+### 第73バッチの main 反映
+
+指示書単独の `3d2d6b201efa7800c5608a075928c6671376b07b` に続き、実装・常設試験・全回帰の実測を `f22f2b04c89c1fc3a4e5bff87889d358b1d144cd` で main に push した。2026-12-08T03:16:40Z に GitHub の `git ls-remote origin refs/heads/main`、fetch 後の `origin/main`、作業クローン `target/batch73/work` の HEAD がこのコミットに一致した。作業クローンの追跡差分・未追跡は各0件。照合票は `target/batch73/implementation-push.json`。
+
+GitHub から取得した別クローン `target/batch73/public` と作業クローンの全388ファイル（93,431,795バイト）をバイト単位で比較した。同じ公開内容を共有作業ツリーに反映し、追跡対象の全388ファイルの SHA-256 が一致した。共有ツリーに未反映だった監督側の `docs/REVIEW_BATCH72.md` もこの公開版から補った。確認記録は `target/batch73/implementation-push-files.json` と `target/batch73/implementation-push-workspace.json`。
+
+この反映記録だけを追加した最終コミットの完全ハッシュと三者の値、照合時刻、作業ツリー状態は `target/batch73/push-verification.json` に記録する。公開クローンと全ファイルを比較した結果は `target/batch73/push-verification-files.json`、共有作業ツリーの照合は `target/batch73/push-verification-workspace.json` に記録する。D-013 独立判定は監督側の手配待ち。
