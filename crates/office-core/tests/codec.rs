@@ -221,6 +221,9 @@ fn published_extensions_preserve_block_and_asset_constraints() {
             true,
         ),
         (json!({"id": id, "type": "chart"}), false, true),
+        (json!({"id": id, "type": "keiri.summary"}), false, true),
+        (json!({"id": id, "type": "plugin."}), false, false),
+        (json!({"id": id, "type": "x-"}), false, false),
         (json!({"id": id, "type": "pluginXchart"}), false, true),
     ] {
         let quote =
@@ -280,6 +283,75 @@ fn asset_reference_with_extension_attrs_survives_an_adjacent_edit() {
     let reopened = json(&canonical(&doc));
     assert_eq!(reopened["slides"][0]["notes_blocks"][0], original);
     assert_eq!(reopened["meta"]["title"], "修正版");
+}
+
+#[test]
+fn asset_with_unnamespaced_style_is_rejected_for_publication_and_round_trips_opaquely() {
+    let validator = jsonschema::draft202012::new(&json(include_bytes!(
+        "../../../docs/schemas/office-file.json"
+    )))
+    .unwrap();
+    let mut deck = json(PROPOSAL);
+    let note = &mut deck["slides"][0]["notes_blocks"][0];
+    note["type"] = json!("embed");
+    note["attrs"] = json!({
+        "source": "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Y6.png",
+        "caption": "図"
+    });
+    note["children"] = json!([]);
+    note["content"] = json!([]);
+    assert!(validator.is_valid(&deck));
+    deck["slides"][0]["notes_blocks"][0]["attrs"]["style"] = json!({"palette": [null, {}, 2]});
+    assert!(!validator.is_valid(&deck));
+
+    let source = bytes(&deck);
+    let doc = round_trip(&source);
+    let Document::Slides(slides) = &doc else {
+        panic!()
+    };
+    assert!(
+        matches!(&slides.slides[0].notes_blocks[0], Block::Unknown { raw }
+        if raw == deck["slides"][0]["notes_blocks"][0].as_object().unwrap())
+    );
+    assert_eq!(json(&canonical(&doc)), deck);
+    let paragraph = &mut deck["slides"][0]["blocks"][0]["items"][0];
+    let edit = serde_json::from_value(json!({
+        "block_id": paragraph["id"], "inline_path": [0], "text": "編集した段落"
+    }))
+    .unwrap();
+    paragraph["content"][0]["text"] = json!("編集した段落");
+    let edited = office_core::edit_file(&source, &[edit]).unwrap().unwrap();
+    assert_eq!(json(&edited), deck);
+    assert_eq!(canonical(&load(&edited).unwrap()), edited);
+}
+
+#[test]
+fn empty_paragraph_attrs_have_the_same_model_and_canonical_bytes_as_omitted_attrs() {
+    let mut deck = json(PROPOSAL);
+    deck["slides"][0]["blocks"][0]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("attrs");
+    let absent = load(&bytes(&deck)).unwrap();
+    let validator = jsonschema::draft202012::new(&json(include_bytes!(
+        "../../../docs/schemas/office-file.json"
+    )))
+    .unwrap();
+    deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = json!({});
+    assert!(validator.is_valid(&deck));
+    let doc = load(&bytes(&deck)).unwrap();
+    assert_eq!(doc, absent);
+    assert!(validate(&doc).is_empty());
+    assert_eq!(canonical(&doc), canonical(&absent));
+    assert_eq!(load(&canonical(&doc)).unwrap(), doc);
+    for attrs in [Value::Null, json!([]), json!("")] {
+        deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = attrs;
+        assert!(!validator.is_valid(&deck));
+        assert_eq!(
+            load(&bytes(&deck)).unwrap_err().location,
+            "/slides/0/blocks/0/items/0/attrs"
+        );
+    }
 }
 
 #[test]
@@ -1240,6 +1312,42 @@ fn directive_boundaries_respect_literal_markdown_contexts() {
     let doc = round_trip(jmd(&format!("{opaque}\n\n# 次\n")).as_bytes());
     assert!(matches!(&doc_blocks(&doc)[0], Block::Unknown {raw} if raw["markdown"] == opaque));
     assert_eq!(known(&doc_blocks(&doc)[1]).kind, BlockKind::Heading);
+}
+
+#[test]
+fn jmd_rejects_bare_extension_directives_only_where_a_block_is_parsed() {
+    for name in ["plugin.", "x-"] {
+        let directive = format!("> ::: {name}\n> 本文\n> :::");
+        let source = jmd(&directive);
+        let error = load(source.as_bytes()).unwrap_err();
+        assert_eq!(error.location, "/body");
+        assert_eq!(
+            source.lines().nth(error.line - 1),
+            Some(format!("> ::: {name}").as_str())
+        );
+        assert_eq!(error.column, 3);
+        let literal = format!("~~~\n::: {name}\n~~~\n\n::: plugin.owner\n::: {name}\n:::\n:::");
+        let saved = canonical(&round_trip(jmd(&literal).as_bytes()));
+        assert_eq!(
+            String::from_utf8(saved)
+                .unwrap()
+                .matches(&format!("::: {name}\n"))
+                .count(),
+            2
+        );
+    }
+    for name in [
+        "plugin.keiri.summary",
+        "x-acme:badge",
+        "chart",
+        "keiri.summary",
+    ] {
+        let source = format!("::: {name}\n原文\n:::");
+        let doc = round_trip(jmd(&source).as_bytes());
+        assert!(
+            matches!(&doc_blocks(&doc)[0], Block::Unknown { raw } if raw["markdown"] == source)
+        );
+    }
 }
 
 #[test]

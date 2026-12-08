@@ -1,7 +1,7 @@
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
 use crate::{
-    Block, CURRENT_VERSION, Document, Id, Inline, InlineKind, InlineValue, SaveError, Sheet,
-    SheetFile, SlidesFile, load, load_text, package, save_text,
+    Block, BlockKind, CURRENT_VERSION, Document, Id, Inline, InlineKind, InlineValue, SaveError,
+    Sheet, SheetFile, SlidesFile, load, load_text, package, save_text,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -235,7 +235,7 @@ pub(crate) fn checked_json_save(
             |raw: &[u8]| serde_json::from_slice::<Value>(raw).map_err(|e| SaveError(e.to_string()));
         let mut original = read_json(&package::source_main(source, expected.format())?)?;
         crate::normalize_value(&mut original, "", &mut false).map_err(|e| SaveError(e.message))?;
-        omit_default_arrays(&mut original, &actual);
+        omit_source_defaults(&mut original, &actual);
         check_members(&original, &read_json(&bytes)?, "")?;
     }
     match contents {
@@ -244,9 +244,9 @@ pub(crate) fn checked_json_save(
     }
 }
 
-// For the source-key comparison only, apply the writer's empty-list defaults.
+// For the source-key comparison only, apply the writer's canonical defaults.
 // Follow typed owners so identically named keys in opaque payloads stay protected.
-fn omit_default_arrays(source: &mut Value, doc: &Document) {
+fn omit_source_defaults(source: &mut Value, doc: &Document) {
     omit_empty(&mut source["meta"], "tags");
     match doc {
         Document::Sheet(book) => {
@@ -278,6 +278,16 @@ fn omit_default_arrays(source: &mut Value, doc: &Document) {
 
 fn omit_block_defaults(raw: &mut Value, block: &Block) {
     if let Block::Known(block) = block {
+        if block.kind == BlockKind::Paragraph
+            && let Some(fields) = raw.as_object_mut()
+            && fields.get("type").and_then(Value::as_str) == Some("paragraph")
+            && fields
+                .get("attrs")
+                .and_then(Value::as_object)
+                .is_some_and(serde_json::Map::is_empty)
+        {
+            fields.remove("attrs");
+        }
         omit_empty(raw, "content");
         omit_empty(raw, "children");
         for (item, inline) in items(raw, "content").zip(&block.content) {
@@ -357,6 +367,8 @@ mod tests {
         ))
         .unwrap();
         deck["slides"][0]["x-original"] = json!({"notes_blocks": [], "value": null});
+        deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = json!({"style": "body"});
+        deck["slides"][0]["notes_blocks"][0]["attrs"] = json!({});
         let source = serde_json::to_vec(&deck).unwrap();
         let note_path = "/slides/0/notes_blocks";
         for (parent, key) in [
@@ -364,6 +376,8 @@ mod tests {
             ("/slides/0/notes_blocks/1", "content"),
             ("/slides/0/x-original", "notes_blocks"),
             ("/slides/0/x-original", "value"),
+            ("/slides/0/blocks/0/items/0", "attrs"),
+            ("/slides/0/notes_blocks/0", "attrs"),
         ] {
             let mut damaged = deck.clone();
             damaged

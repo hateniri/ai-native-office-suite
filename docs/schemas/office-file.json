@@ -703,7 +703,10 @@
           "$ref": "#/$defs/id"
         },
         "type": {
-          "type": "string"
+          "type": "string",
+          "not": {
+            "enum": ["plugin.", "x-"]
+          }
         }
       },
       "additionalProperties": true,

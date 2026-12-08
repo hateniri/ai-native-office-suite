@@ -66,7 +66,10 @@ pub(crate) fn decode(text: &str, changed: &mut bool) -> Result<Document, LoadErr
     let wire: FrontMatter =
         crate::json::typed_at(&value).map_err(|(path, msg)| position(&path, msg))?;
     let body: String = tail[body_start..].nfc().collect();
-    let mut blocks = parse::body(&body);
+    let mut blocks = parse::body(&body).map_err(|mut error| {
+        error.line += 1 + tail[..body_start].lines().count();
+        error
+    })?;
     assign_ids(&mut blocks, wire.header.id, &wire.block_ids);
     Ok(Document::Doc(DocFile {
         header: wire.header,

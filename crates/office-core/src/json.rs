@@ -27,7 +27,8 @@ pub(crate) fn is_opaque_embed(attrs: Option<&Value>) -> bool {
 
 static SCHEMA: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     // The published schema describes current blocks. On read and write-back,
-    // opaque blocks still need a valid ID and type, but own their whole payload.
+    // opaque blocks still need a valid ID and type. The shared type constraint
+    // rejects bare namespace prefixes even on this compatibility path.
     let mut schema = FILE_SCHEMA.clone();
     let block = &mut schema["$defs"]["block"];
     block["else"] = Value::Bool(true);

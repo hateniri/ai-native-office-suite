@@ -1,5 +1,5 @@
 use super::attrs;
-use crate::{Block, BlockKind, Extra, Id, Inline, InlineKind, InlineValue, KnownBlock};
+use crate::{Block, BlockKind, Extra, Id, Inline, InlineKind, InlineValue, KnownBlock, LoadError};
 use comrak::{
     Arena, Node, Options,
     nodes::{ListType, NodeValue, TableAlignment},
@@ -95,7 +95,7 @@ fn content_start(mut line: &str) -> usize {
     }
 }
 
-pub(super) fn body(text: &str) -> Vec<Block> {
+pub(super) fn body(text: &str) -> Result<Vec<Block>, LoadError> {
     let lines: Vec<_> = text.lines().collect();
     let mut options = Options::default();
     options.extension.table = true;
@@ -168,6 +168,9 @@ pub(super) fn body(text: &str) -> Vec<Block> {
             }
             match &mark {
                 Marker::Open(name, attrs) => {
+                    Block::check_type_name(name).map_err(|message| {
+                        LoadError::new(i + 1, prefix.chars().count() + 1, "/body", message)
+                    })?;
                     directive_depth += 1;
                     if attrs.is_none() || !matches!(name.as_str(), "callout" | "columns" | "quote")
                     {
@@ -199,7 +202,7 @@ pub(super) fn body(text: &str) -> Vec<Block> {
             }
         }
     }
-    children(root, &lines, &markers)
+    Ok(children(root, &lines, &markers))
 }
 
 fn children(parent: Node<'_>, lines: &[&str], markers: &BTreeMap<usize, Marker>) -> Vec<Block> {

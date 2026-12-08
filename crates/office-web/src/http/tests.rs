@@ -389,10 +389,62 @@ fn slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_change
 }
 
 #[test]
+fn empty_paragraph_attrs_allow_a_web_edit_and_preserve_opaque_empty_objects() {
+    let mut deck: Value = serde_json::from_slice(PROPOSAL).unwrap();
+    let paragraph = &mut deck["slides"][0]["blocks"][0]["items"][0];
+    paragraph["attrs"] = json!({});
+    paragraph["x-acme:data"] = json!({"attrs": {}});
+    let note = deck["slides"][0]["notes_blocks"][0].clone();
+    deck["slides"][0]["notes_blocks"][0] = json!({
+        "type": "quote", "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z9", "children": [note]
+    });
+    deck["slides"][0]["notes_blocks"][0]["children"][0]["attrs"] = json!({});
+    let bytes = serde_json::to_vec(&deck).unwrap();
+    let sample = Sample::named("empty-attrs.jslide", &bytes);
+    let view = sample.model();
+    for edits in [
+        json!([]),
+        json!([slide_body(&view, "初週は二つの現場で試します。")]),
+    ] {
+        assert_eq!(sample.save(&view, edits).status, 200);
+        assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    }
+
+    let op = slide_body(&view, "改訂した段落");
+    let reply = sample.save(&view, json!([op]));
+    assert_eq!(
+        reply.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&reply.body)
+    );
+    let paragraph = &mut deck["slides"][0]["blocks"][0]["items"][0];
+    paragraph.as_object_mut().unwrap().remove("attrs");
+    paragraph["content"][0]["text"] = op["text"].clone();
+    deck["slides"][0]["notes_blocks"][0]["children"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("attrs");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
+        deck
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&reply.body).unwrap(),
+        sample.model()
+    );
+}
+
+#[test]
 fn empty_arrays_do_not_mask_loss_of_other_source_data() {
     let mut deck: Value = serde_json::from_slice(PROPOSAL).unwrap();
     deck["slides"][0]["notes_blocks"] = json!([]);
-    deck["slides"][0]["blocks"][0]["items"][0]["attrs"] = json!({});
+    deck["slides"][0]["blocks"][0]["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "id": "01J9Z3K7Q8M2N4P6R8T0V2X4Z9", "type": "quote", "attrs": {}
+        }));
     let mut sheet: Value = serde_json::from_slice(INVOICE).unwrap();
     sheet["sheets"][1]["borders"] = json!([]);
     let computed = sheet["sheets"][0]["columns"][4]["id"]
@@ -401,7 +453,7 @@ fn empty_arrays_do_not_mask_loss_of_other_source_data() {
         .to_owned();
     sheet["sheets"][0]["rows"][0]["cells"][computed] = json!(999);
     for (name, original, message) in [
-        ("test.jslide", deck, "/slides/0/blocks/0/items/0/attrs"),
+        ("test.jslide", deck, "/slides/0/blocks/0/items/1/attrs"),
         ("test.jsheet", sheet, "数式列の保存値"),
     ] {
         let bytes = serde_json::to_vec(&original).unwrap();
