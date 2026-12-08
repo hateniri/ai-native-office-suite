@@ -6287,3 +6287,9 @@ D-041 は2026-12-08の Shota 決定で、空の属性 `{}` の扱いをすべて
 製品・デスクトップ・共同編集の `fmt` は全3構成で差分0（終了0、出力0バイト）。`clippy --all-targets -- -D warnings` はデスクトップの両構成を含む全4構成で警告0。表とは別に、localhost での HTTP スモークは4文書すべて成功した。サービス・Chrome に使用した release バイナリ3本の SHA-256 は第76と一致。全回帰の集計は `target/batch77/regression-summary.json`、実行ログと終了コードは同ディレクトリの `log/` にある。
 
 指示書コミット以降の差分は `docs/DECISIONS.md` と `WORKLOG.md` の追記のみ。製品コード・スキーマ・FORMAT_SPEC の差分は0件。第77の D-013 独立判定は監督側の手配待ち。
+
+### 第77バッチの main 反映
+
+D-041 と全回帰の記録を `f40d28bf92639438fc394e427d964ca656c68359` で main に push した。2026-12-08T14:36:00Z に `git ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD が一致した。GitHub から別に取得したクローンとも追跡対象398ファイル・93,596,562バイトがすべて一致し、両クローンの作業ツリーはクリーンだった。照合票は `target/batch77/implementation-push.json`。
+
+この反映記録を含む最終コミットの三者照合は `target/batch77/push-verification.json` に、共有ツリーの対象3文書とのバイト照合は `target/batch77/push-verification-workspace.json` に保存する。
