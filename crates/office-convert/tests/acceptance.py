@@ -256,30 +256,33 @@ def spreadsheet(tmp):
         ("array_formula", SHEET + "#I4"), ("unknown_function", SHEET + "#I4")]
 
 
-def drawings(tmp):
+def stamp_parts():
     import struct
     import zlib
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    # A one-pixel red RGBA stamp, including valid chunk CRCs.
-    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00\xff")) + chunk(b"IEND", b""))
+    def pixel(rgba):
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\x00" + rgba)) + chunk(b"IEND", b""))
+
     art, image = "sketch/stamps.xml", "assets/seal.png"
+    mark = "assets/mark.png"
     files = parts('''<sheetData/><drawing link:id="d"/><conditionalFormatting sqref="A2:A5"/>
               <dataValidations><dataValidation sqref="C3"/></dataValidations>''',
                   more_rels=[("macro", "http://schemas.microsoft.com/office/2006/relationships/vbaProject",
                               "../macro/vbaProject.bin", "")],
                   more_types={BOOK: "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-                              art: MIME + "drawing+xml", image: "image/png",
+                              art: MIME + "drawing+xml", image: "image/png", mark: "image/png",
                               "macro/vbaProject.bin": "application/vnd.ms-office.vbaProject",
                               "data/p.xml": MIME + "spreadsheetml.pivotTable+xml",
                               "ext/book.xml": MIME + "spreadsheetml.externalLink+xml",
                               "stale.xml": MIME + "spreadsheetml.calcChain+xml"})
     files["data/_rels/grid.xml.rels"] = rels([("d", "drawing", "../" + art, ""),
                                                ("outside", "hyperlink", "https://example.invalid/", 'TargetMode="External"')])
-    files["sketch/_rels/stamps.xml.rels"] = rels([("stamp", "image", "/" + image, "")])
+    files["sketch/_rels/stamps.xml.rels"] = rels([("stamp", "image", "/" + image, ""),
+                                                  ("mark", "image", "../" + mark, "")])
     picture = '<pic><blipFill><a:blip l:embed="stamp"/></blipFill></pic>'
     start = '<from><col>1</col><colOff>2</colOff><row>3</row><rowOff>4</rowOff></from>'
     end = '<to><row>9</row><col>4</col><rowOff>11</rowOff><colOff>12</colOff></to>'
@@ -288,10 +291,19 @@ def drawings(tmp):
        <twoCellAnchor>{start}{end}{picture}</twoCellAnchor>
        <oneCellAnchor>{start}<ext cx="24000" cy="48000"/>{picture}</oneCellAnchor>
        <absoluteAnchor><pos x="1" y="2"/><ext cx="3" cy="4"/>{picture}</absoluteAnchor>
-       <twoCellAnchor>{start}{end}<sp/></twoCellAnchor></wsDr>'''
+       <twoCellAnchor>{start}{end}<sp/></twoCellAnchor>
+       <twoCellAnchor><from><col>26</col><colOff>0</colOff><row>0</row><rowOff>0</rowOff></from>
+       <to><col>16383</col><colOff>42</colOff><row>1048575</row><rowOff>17</rowOff></to>
+       {picture.replace('l:embed="stamp"', 'l:embed="mark"')}</twoCellAnchor></wsDr>'''
     files["stale.xml"] = f'<calcChain xmlns="{S}"><c r="XFD1000000" i="99"/></calcChain>'
-    files.update({image: png, "macro/vbaProject.bin": b"dummy", "data/p.xml": "<pivotTableDefinition/>",
+    files.update({image: pixel(b"\xff\x00\x00\xff"), mark: pixel(b"\x00\x00\xff\xff"),
+                  "macro/vbaProject.bin": b"dummy", "data/p.xml": "<pivotTableDefinition/>",
                   "ext/book.xml": "<externalLink/>", "notes/extra.xml": "<extra/>"})
+    return files
+
+
+def drawings(tmp):
+    files = stamp_parts()
     path = archive(tmp / "stamps.xlsx", files)
     data = output(path)
     assert data == output(path)
@@ -302,13 +314,60 @@ def drawings(tmp):
         "vba_project", "drawing", "pivot_table", "conditional_formatting", "data_validation", "external_link", "unknown_part"}
     assert all(w["location"] and w["severity"] == "warning" for w in doc["warnings"])
     images = doc["sheets"][0]["images"]
-    assert len(images) == 3
-    assert all(im["sha256"] == hashlib.sha256(png).hexdigest() and im["part"] == image for im in images)
-    two, one, absolute = [im["anchor"] for im in images]
+    assert [im["part"] for im in images] == ["assets/seal.png"] * 3 + ["assets/mark.png"]
+    assert all(im["sha256"] == hashlib.sha256(files[im["part"]]).hexdigest() for im in images)
+    two, one, absolute, other = [im["anchor"] for im in images]
     assert two["kind"] == "twoCellAnchor" and two["from"] == dict(cell="B4", column_offset=2, row_offset=4)
     assert two["to"] == dict(cell="E10", column_offset=12, row_offset=11)
     assert one["from"] == two["from"] and one["extent"] == [24000, 48000]
     assert absolute["position"] == [1, 2] and absolute["extent"] == [3, 4]
+    assert (other["from"]["cell"], other["to"]["cell"]) == ("AA1", "XFD1048576")
+
+
+def appearance_workbook(tmp):
+    styles = f'''<styleSheet xmlns="{S}">
+    <fonts><font/><font><name val="_x660E_朝 &amp; Co"/><sz val="13.25"/><b/><i val="false"/></font>
+    <font><name val="Sans"/><sz val="9"/><b val="0"/><i val="1"/></font></fonts>
+    <fills><fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="darkGrid"><fgColor theme="4" tint="-0.25"/><bgColor rgb="FF123456"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor indexed="13"/><bgColor auto="1"/></patternFill></fill>
+    <fill><gradientFill/></fill><fill><gradientFill type="path"/></fill></fills>
+    <cellStyleXfs><xf/><xf fontId="1" fillId="1"><alignment horizontal="left" vertical="distributed" indent="2" wrapText="1"/></xf></cellStyleXfs>
+    <cellXfs><xf/><xf xfId="1" fontId="2" fillId="2" applyFont="0" applyFill="false" applyAlignment="0">
+    <alignment horizontal="center" vertical="bottom" indent="8"/></xf>
+    <xf xfId="1" fontId="2" fillId="2" applyFont="1" applyFill="true" applyAlignment="1">
+    <alignment horizontal="right" vertical="top" indent="0" wrapText="false"/></xf>
+    <xf xfId="1" fillId="3"><alignment vertical="center"/></xf>
+    <xf fillId="4"><alignment horizontal="centerContinuous" wrapText="1"/></xf></cellXfs>
+    <dxfs><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/></patternFill></fill></dxf></dxfs>
+    </styleSheet>'''
+    body = '''<cols><col min="2" max="2" style="2"/></cols><sheetData>
+    <row s="1" customFormat="1"><c/><c s="2"><v>5</v></c><c s="3"/><c s="4"/><c s="0"/></row>
+    <row s="1" customFormat="0"><c/><c/></row></sheetData>
+    <conditionalFormatting sqref="B1"><cfRule type="cellIs" priority="1" dxfId="0" operator="greaterThan">
+    <formula>0</formula></cfRule></conditionalFormatting>'''
+    files = parts(body, more_types={STYLES: MIME + "spreadsheetml.styles+xml"},
+                  more_rels=[("style", "styles", "../" + STYLES, "")])
+    files[STYLES] = styles
+    return archive(tmp / "appearance.xlsx", files)
+
+
+def warnings_workbook(tmp):
+    names = '<definedNames><definedName name="_xlnm.Print_Area">Missing!$B$2</definedName></definedNames>'
+    sheets = '<sheet name="表" sheetId="1" p:id="s"/><sheet name="図" sheetId="2" p:id="chart"/>'
+    chart = "data/chart.xml"
+    body = '''<sheetData><row><c t="vendorText" s="1"><v>A_x0026_B</v></c>
+    <c><f t="shared" si="1" ref="B1:B2">_xlfn.FOO(A1)+_xlfn.FOO(A1)&amp;"_xlfn.QUOTED()"</f></c></row>
+    <row><c r="B2"><f t="shared" si="1"/></c></row></sheetData>
+    <dataValidations><dataValidation sqref="A1"/><dataValidation sqref="A1"/></dataValidations>'''
+    files = parts(body, book=book_xml(sheets, names),
+                  more_types={STYLES: MIME + "spreadsheetml.styles+xml", "unused.xml": MIME + "drawing+xml",
+                              chart: MIME + "spreadsheetml.chartsheet+xml"},
+                  more_rels=[("st", "styles", "/" + STYLES, ""), ("chart", "chartsheet", "/" + chart, "")])
+    files[STYLES] = f'<styleSheet xmlns="{S}"><cellXfs><xf/><xf numFmtId="777"/></cellXfs></styleSheet>'
+    files["unused.xml"] = '<wsDr xmlns="http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing"/>'
+    files[chart] = f'<chartsheet xmlns="{S}"/>'
+    return archive(tmp / "warnings.xlsx", files)
 
 
 def field_parts(tmp):
@@ -437,6 +496,9 @@ if __name__ == "__main__":
     if sys.argv[1] == "write_differential_fixtures":
         strict_workbook(Path(sys.argv[2]))
         layout_workbook(Path(sys.argv[2]))
+        appearance_workbook(Path(sys.argv[2]))
+        archive(Path(sys.argv[2]) / "stamps.xlsx", stamp_parts())
+        warnings_workbook(Path(sys.argv[2]))
         sys.exit(0)
     if sys.argv[1] == "write_strict_fixture":
         strict_workbook(Path(sys.argv[2]))

@@ -1,88 +1,33 @@
+#[path = "drawings.rs"]
+mod drawings;
+#[path = "package.rs"]
+mod package;
+#[path = "styles.rs"]
+mod styles;
+
 use super::areas;
 use super::formula::{a1, position, shift};
 use super::xml::{self, Element, Ns};
-use super::{Borders, Cell, Result, Sheet};
+use super::{Cell, Result, Sheet, Workbook};
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
-use office_convert::ir::Value;
+use office_convert::ir::{Value, Warning};
+use package::Package;
 use serde_json::Number;
-use std::collections::BTreeMap;
-use std::io::{BufReader, Cursor};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
-use zip::ZipArchive;
+use styles::Format;
 
-type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
-
-fn part(zip: &mut Archive<'_>, path: &str, ns: Ns, name: &str) -> Result<Element> {
-    let member = zip.by_name(path).map_err(|e| format!("{path}: {e}"))?;
-    let root = xml::parse(BufReader::new(member)).map_err(|e| format!("{path}: {e}"))?;
-    if (root.ns, root.name.as_str()) != (ns, name) {
-        return Err(format!(
-            "{path}: expected {ns:?} {name}, got {:?} {}",
-            root.ns, root.name
-        )
-        .into());
+pub(super) fn warning(
+    code: &'static str,
+    location: impl Into<String>,
+    message: impl Into<String>,
+) -> Warning {
+    Warning {
+        code,
+        location: location.into(),
+        severity: "warning",
+        message: message.into(),
     }
-    Ok(root)
-}
-
-struct Relationship {
-    kind: String,
-    part: String,
-}
-
-fn relationships(zip: &mut Archive<'_>, source: &str) -> Result<BTreeMap<String, Relationship>> {
-    let (dir, file) = source
-        .rsplit_once('/')
-        .map_or(("", source), |(d, f)| (&source[..d.len() + 1], f));
-    let root = part(
-        zip,
-        &format!("{dir}_rels/{file}.rels"),
-        Ns::Package,
-        "Relationships",
-    )?;
-    let mut rels = BTreeMap::new();
-    for rel in root.named("Relationship") {
-        if rel.attr("TargetMode") == Some("External") {
-            continue;
-        }
-        let kind = rel.required("Type")?;
-        let Some(kind) = kind
-            .strip_prefix("http://schemas.openxmlformats.org/officeDocument/2006/relationships/")
-            .or_else(|| {
-                kind.strip_prefix("http://purl.oclc.org/ooxml/officeDocument/relationships/")
-            })
-        else {
-            continue;
-        };
-        let target = rel.required("Target")?;
-        let mut segments: Vec<_> = dir.split('/').filter(|s| !s.is_empty()).collect();
-        if target.starts_with('/') {
-            segments.clear();
-        }
-        for segment in target.split('/') {
-            match segment {
-                "" | "." => {}
-                ".." => {
-                    segments.pop().ok_or("relationship escapes package")?;
-                }
-                s => segments.push(s),
-            }
-        }
-        let id = rel.required("Id")?;
-        if rels
-            .insert(
-                id.to_owned(),
-                Relationship {
-                    kind: kind.into(),
-                    part: segments.join("/"),
-                },
-            )
-            .is_some()
-        {
-            return Err(format!("duplicate relationship {source}#{id}").into());
-        }
-    }
-    Ok(rels)
 }
 
 // ST_Xstring contains escaped UTF-16 code units. Decode once, per text run.
@@ -129,83 +74,6 @@ fn flag(s: &str) -> Result<bool> {
         "false" | "0" => Ok(false),
         _ => Err(format!("invalid boolean {s:?}").into()),
     }
-}
-
-struct Style {
-    borders: Rc<Borders>,
-    number_format: Rc<str>,
-}
-
-impl Default for Style {
-    fn default() -> Self {
-        Self {
-            borders: Rc::default(),
-            number_format: "General".into(),
-        }
-    }
-}
-
-fn styles(root: &Element) -> Result<Vec<Style>> {
-    // Implied format codes (ISO/IEC 29500-1 §18.8.30, Japanese for locale-dependent IDs).
-    // An explicit numFmt in the workbook takes precedence, including for a built-in ID.
-    let mut codes = BTreeMap::new();
-    for line in include_str!("builtin-formats.tsv").lines() {
-        let (id, code) = line.split_once('\t').ok_or("bad built-in format table")?;
-        codes.insert(id.parse::<u32>()?, Rc::<str>::from(code));
-    }
-    for fmt in root.group("numFmts", "numFmt") {
-        let id = fmt.required("numFmtId")?.trim().parse()?;
-        codes.insert(id, xstring(fmt.required("formatCode")?).into());
-    }
-    let mut borders = Vec::new();
-    for b in root.group("borders", "border") {
-        let edges = b
-            .children
-            .iter()
-            .filter(|e| e.ns == Ns::Sheet)
-            .filter_map(|e| Some((e.name.clone(), e.attr("style")?.to_owned())))
-            .collect();
-        borders.push(Rc::new(Borders {
-            edges,
-            up: flag(b.attr("diagonalUp").unwrap_or("0"))?,
-            down: flag(b.attr("diagonalDown").unwrap_or("0"))?,
-        }));
-    }
-    if borders.is_empty() {
-        borders.push(Rc::default());
-    }
-    let bases: Vec<_> = root.group("cellStyleXfs", "xf").collect();
-    let mut styles = Vec::new();
-    for xf in root.group("cellXfs", "xf") {
-        let parent = xf.parsed::<usize>("xfId")?;
-        let base = parent.and_then(|p| bases.get(p).copied());
-        let component = |id: &str, apply: &str| -> Result<u32> {
-            for record in std::iter::once(xf).chain(base) {
-                if let Some(value) = record.attr(id)
-                    && flag(record.attr(apply).unwrap_or("true"))?
-                {
-                    return Ok(value.trim().parse()?);
-                }
-            }
-            Ok(0)
-        };
-        let border = component("borderId", "applyBorder")?;
-        let num = component("numFmtId", "applyNumberFormat")?;
-        styles.push(Style {
-            borders: borders
-                .get(border as usize)
-                .ok_or_else(|| format!("unknown border {border}"))?
-                .clone(),
-            number_format: codes
-                .get(&num)
-                .ok_or_else(|| format!("unresolved numFmtId {num}"))?
-                .clone(),
-        });
-    }
-    if styles.is_empty() {
-        styles.push(Style::default());
-    }
-    Ok(styles)
 }
 
 fn decimal(raw: &str) -> Result<Number> {
@@ -275,20 +143,33 @@ fn typed_value(cell: &Element, strings: &[Rc<str>], date_1904: bool) -> Result<V
         ),
         "str" => Value::String(xstring(v).into()),
         "e" => Value::Error(v.into()),
-        "n" => Value::Number(decimal(v)?),
+        "n" | "" => Value::Number(decimal(v)?),
         "b" => Value::Boolean(flag(v)?),
         "d" => Value::Number(serial(v, date_1904)?),
-        other => return Err(format!("unsupported oracle cell type {other:?}").into()),
+        _ => Value::String(xstring(v).into()),
     })
 }
 
 fn worksheet(
     root: &Element,
     strings: &[Rc<str>],
-    styles: &[Style],
+    styles: &[Format],
     date_1904: bool,
     sheet: &mut Sheet,
+    part: &str,
+    warnings: &mut Vec<Warning>,
 ) -> Result<()> {
+    for (node, code, message) in root
+        .named("conditionalFormatting")
+        .map(|n| (n, "conditional_formatting", "conditional formatting"))
+        .chain(
+            root.group("dataValidations", "dataValidation")
+                .map(|n| (n, "data_validation", "data validation")),
+        )
+    {
+        let range = node.attr("sqref").unwrap_or(&node.name);
+        warnings.push(warning(code, format!("{part}#{range}"), message));
+    }
     for m in root.group("mergeCells", "mergeCell") {
         let raw = m.required("ref")?;
         sheet
@@ -360,6 +241,11 @@ fn worksheet(
             };
             col = pos.0;
             let address = a1(col, pos.1);
+            if let Some(t) = c.attr("t")
+                && !matches!(t, "b" | "d" | "e" | "inlineStr" | "n" | "s" | "str")
+            {
+                warnings.push(warning("unknown_cell_type", format!("{part}#{address}"), t));
+            }
             let style = c
                 .attr("s")
                 .or(row_style)
@@ -393,10 +279,17 @@ fn worksheet(
                 value: raw,
                 formula: None,
                 cache: None,
-                borders: style.borders.clone(),
+                style: style.style.clone(),
                 number_format,
             };
             if let Some(f) = c.child("f") {
+                if f.attr("t") == Some("array") {
+                    warnings.push(warning(
+                        "array_formula",
+                        format!("{part}#{address}"),
+                        "array formula",
+                    ));
+                }
                 cell.formula = Some(f.text.clone());
                 if cell.value != Value::Empty {
                     cell.cache = Some(std::mem::replace(&mut cell.value, Value::Empty));
@@ -425,60 +318,99 @@ fn worksheet(
             .expect("inserted follower")
             .formula = Some(shift(text, *source, dest));
     }
+    for (address, cell) in &sheet.cells {
+        if let Some(formula) = &cell.formula {
+            let words: Vec<_> = super::formula::tokens(formula)
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect();
+            let functions: BTreeSet<_> = words
+                .windows(2)
+                .filter(|w| {
+                    w[1] == "("
+                        && w[0]
+                            .get(..6)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("_xlfn."))
+                })
+                .map(|w| w[0])
+                .collect();
+            for name in functions {
+                warnings.push(warning(
+                    "unknown_function",
+                    format!("{part}#{address}"),
+                    name,
+                ));
+            }
+        }
+    }
     Ok(())
 }
 
-pub fn read(bytes: &[u8]) -> Result<Vec<Sheet>> {
-    let mut zip = ZipArchive::new(Cursor::new(bytes))?;
-    let package = relationships(&mut zip, "")?;
-    let book = &package
-        .values()
-        .find(|r| r.kind == "officeDocument")
-        .ok_or("missing workbook")?
-        .part;
-    let root = part(&mut zip, book, Ns::Sheet, "workbook")?;
+pub fn read(bytes: &[u8]) -> Result<Workbook> {
+    let mut warnings = Vec::new();
+    let mut pkg = Package::open(bytes, &mut warnings)?;
+    let book = pkg
+        .related("", "officeDocument")
+        .ok_or("missing workbook")?;
+    let root = pkg.xml(&book, Ns::Sheet, "workbook")?;
     let epoch = flag(
         root.child("workbookPr")
             .and_then(|e| e.attr("date1904"))
             .unwrap_or("0"),
     )?;
-    let rels = relationships(&mut zip, book)?;
     let mut strings = Vec::new();
-    if let Some(r) = rels.values().find(|r| r.kind == "sharedStrings") {
-        strings = part(&mut zip, &r.part, Ns::Sheet, "sst")?
+    if let Some(part) = pkg.related(&book, "sharedStrings") {
+        strings = pkg
+            .xml(&part, Ns::Sheet, "sst")?
             .named("si")
             .map(|s| Rc::from(rich_text(s)))
             .collect();
     }
-    let formats = match rels.values().find(|r| r.kind == "styles") {
-        Some(r) => styles(&part(&mut zip, &r.part, Ns::Sheet, "styleSheet")?)?,
-        None => vec![Style::default()],
+    let formats = match pkg.related(&book, "styles") {
+        Some(part) => styles::read(
+            &pkg.xml(&part, Ns::Sheet, "styleSheet")?,
+            &part,
+            &mut warnings,
+        )?,
+        None => vec![Format::default()],
     };
     let mut sheets = Vec::new();
     for entry in root.group("sheets", "sheet") {
         let id = entry
             .rel_id
-            .as_ref()
+            .as_deref()
             .ok_or("missing sheet relationship id")?;
-        let r = rels
-            .get(id)
-            .ok_or_else(|| format!("missing sheet relationship {id}"))?;
+        let rel = pkg.relation(&book, id)?;
         let mut sheet = Sheet {
             name: xstring(entry.required("name")?),
             visibility: entry.attr("state").unwrap_or("visible").into(),
             ..Sheet::default()
         };
-        if r.kind != "worksheet" {
-            return Err(format!("unsupported sheet relationship {}", r.kind).into());
+        if rel.external {
+            return Err(format!("external sheet {id}").into());
         }
-        let ws = part(&mut zip, &r.part, Ns::Sheet, "worksheet")?;
-        worksheet(&ws, &strings, &formats, epoch, &mut sheet)
-            .map_err(|e| format!("{}: {e}", r.part))?;
+        if rel.role() == Some("worksheet") {
+            let ws = pkg.xml(&rel.target, Ns::Sheet, "worksheet")?;
+            worksheet(
+                &ws,
+                &strings,
+                &formats,
+                epoch,
+                &mut sheet,
+                &rel.target,
+                &mut warnings,
+            )
+            .map_err(|e| format!("{}: {e}", rel.target))?;
+            drawings::read(&mut pkg, &ws, &rel.target, &mut sheet, &mut warnings)?;
+        } else {
+            warnings.push(warning("unsupported_sheet", rel.target, rel.uri));
+        }
         sheets.push(sheet);
     }
     if sheets.is_empty() {
         return Err("workbook has no sheets".into());
     }
-    areas::read(&root, &mut sheets)?;
-    Ok(sheets)
+    areas::read(&root, &book, &mut sheets, &mut warnings)?;
+    pkg.remaining_warnings(&mut warnings);
+    Ok(Workbook { sheets, warnings })
 }

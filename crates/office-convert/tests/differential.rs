@@ -1,6 +1,8 @@
 //! Differential test of read_xlsx against an independent interpretation of the same OOXML parts.
 #[path = "differential/areas.rs"]
 mod areas;
+#[path = "differential/conv12.rs"]
+mod conv12;
 #[path = "differential/formula.rs"]
 mod formula;
 #[path = "differential/ledger.rs"]
@@ -10,7 +12,7 @@ mod oracle;
 #[path = "differential/xml.rs"]
 mod xml;
 
-use office_convert::ir::{DiagonalDirection, Value};
+use office_convert::ir::{Image, Style, Value, Warning};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::fs;
@@ -19,11 +21,9 @@ use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-#[derive(Debug, Default, PartialEq)]
-struct Borders {
-    edges: BTreeMap<String, String>,
-    up: bool,
-    down: bool,
+struct Workbook {
+    sheets: Vec<Sheet>,
+    warnings: Vec<Warning>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -31,7 +31,7 @@ struct Cell {
     value: Value,
     formula: Option<String>,
     cache: Option<Value>,
-    borders: Rc<Borders>,
+    style: Rc<Style>,
     number_format: Rc<str>,
 }
 
@@ -53,24 +53,20 @@ struct Sheet {
     print_areas: Vec<String>,
     row_breaks: Vec<u32>,
     column_breaks: Vec<u32>,
+    images: Vec<Image>,
 }
 
-fn layout(bytes: &[u8]) -> Result<Vec<Sheet>> {
+fn layout(bytes: &[u8]) -> Result<Workbook> {
+    let book = office_convert::read_xlsx(Cursor::new(bytes))?;
     let mut sheets = Vec::new();
-    for s in office_convert::read_xlsx(Cursor::new(bytes))?.sheets {
+    for s in book.sheets {
         let mut cells = BTreeMap::new();
         for c in s.cells {
-            let d = c.style.diagonal_direction;
-            let borders = Borders {
-                edges: c.style.borders.clone(),
-                up: matches!(d, Some(DiagonalDirection::Both | DiagonalDirection::Up)),
-                down: matches!(d, Some(DiagonalDirection::Both | DiagonalDirection::Down)),
-            };
             let cell = Cell {
                 value: c.value,
                 formula: c.formula,
                 cache: c.cached_value,
-                borders: Rc::new(borders),
+                style: c.style,
                 number_format: c.number_format,
             };
             if cells.insert(c.reference.clone(), cell).is_some() {
@@ -94,9 +90,13 @@ fn layout(bytes: &[u8]) -> Result<Vec<Sheet>> {
             print_areas: s.page.print_areas,
             row_breaks: s.page.row_breaks,
             column_breaks: s.page.column_breaks,
+            images: s.images,
         });
     }
-    Ok(sheets)
+    Ok(Workbook {
+        sheets,
+        warnings: book.warnings,
+    })
 }
 
 fn field<T: PartialEq + Debug>(
@@ -121,10 +121,15 @@ struct Differences {
     hidden: Vec<String>,
     print: Vec<String>,
     number_formats: Vec<String>,
+    fonts: Vec<String>,
+    fills: Vec<String>,
+    alignments: Vec<String>,
+    anchors: Vec<String>,
+    warnings: Vec<String>,
 }
 
 impl Differences {
-    fn groups(&self) -> [&[String]; 6] {
+    fn groups(&self) -> [&[String]; 11] {
         [
             &self.legacy,
             &self.merges,
@@ -132,6 +137,11 @@ impl Differences {
             &self.hidden,
             &self.print,
             &self.number_formats,
+            &self.fonts,
+            &self.fills,
+            &self.alignments,
+            &self.anchors,
+            &self.warnings,
         ]
     }
 }
@@ -180,8 +190,37 @@ fn sizes(
     }
 }
 
-fn differences(actual: &[Sheet], expected: &[Sheet]) -> Differences {
+type WarningsBySource<'a> = BTreeMap<(&'a str, &'a str), Vec<(&'a str, &'a str)>>;
+
+// Keep repeated diagnostics at the same source location. Traversal order is immaterial.
+fn notices(warnings: &[Warning]) -> WarningsBySource<'_> {
+    let mut by_source = BTreeMap::<_, Vec<_>>::new();
+    for w in warnings {
+        by_source
+            .entry((w.location.as_str(), w.code))
+            .or_default()
+            .push((w.severity, w.message.as_str()));
+    }
+    for items in by_source.values_mut() {
+        items.sort_unstable();
+    }
+    by_source
+}
+
+fn differences(actual: &Workbook, expected: &Workbook) -> Differences {
     let mut diffs = Differences::default();
+    let left = notices(&actual.warnings);
+    let right = notices(&expected.warnings);
+    for key in left.keys().chain(right.keys()).collect::<BTreeSet<_>>() {
+        field(
+            &mut diffs.warnings,
+            key.0,
+            &format!("warning[{}]", key.1),
+            &left.get(key),
+            &right.get(key),
+        );
+    }
+    let (actual, expected) = (&actual.sheets, &expected.sheets);
     let a_names: Vec<_> = actual.iter().map(|s| s.name.as_str()).collect();
     let e_names: Vec<_> = expected.iter().map(|s| s.name.as_str()).collect();
     field(&mut diffs.legacy, "workbook", "sheets", &a_names, &e_names);
@@ -282,6 +321,15 @@ fn differences(actual: &[Sheet], expected: &[Sheet]) -> Differences {
             &a.column_breaks,
             &e.column_breaks,
         );
+        for i in 0..a.images.len().max(e.images.len()) {
+            field(
+                &mut diffs.anchors,
+                &e.name,
+                &format!("image[{}]", i + 1),
+                &a.images.get(i),
+                &e.images.get(i),
+            );
+        }
         let addresses: BTreeSet<_> = a.cells.keys().chain(e.cells.keys()).collect();
         for address in addresses {
             let left = a.cells.get(address);
@@ -300,7 +348,34 @@ fn differences(actual: &[Sheet], expected: &[Sheet]) -> Differences {
                     &a.cache,
                     &e.cache,
                 );
-                field(&mut diffs.legacy, &place, "borders", &a.borders, &e.borders);
+                field(
+                    &mut diffs.legacy,
+                    &place,
+                    "borders",
+                    &(&a.style.borders, a.style.diagonal_direction),
+                    &(&e.style.borders, e.style.diagonal_direction),
+                );
+                field(
+                    &mut diffs.fonts,
+                    &place,
+                    "font",
+                    &a.style.font,
+                    &e.style.font,
+                );
+                field(
+                    &mut diffs.fills,
+                    &place,
+                    "fill",
+                    &a.style.fill,
+                    &e.style.fill,
+                );
+                field(
+                    &mut diffs.alignments,
+                    &place,
+                    "alignment",
+                    &a.style.alignment,
+                    &e.style.alignment,
+                );
                 field(
                     &mut diffs.number_formats,
                     &place,
@@ -330,6 +405,13 @@ fn synthetic_workbooks() -> Result<tempfile::TempDir> {
     Ok(temp)
 }
 
+fn locations(items: &[String]) -> Vec<&str> {
+    items
+        .iter()
+        .map(|d| d.split_once(": LayoutIR=").unwrap().0)
+        .collect()
+}
+
 #[test]
 fn strict_workbook_and_cell_level_diagnostics() -> Result<()> {
     let temp = synthetic_workbooks()?;
@@ -337,11 +419,11 @@ fn strict_workbook_and_cell_level_diagnostics() -> Result<()> {
     let expected = oracle::read(&bytes)?;
     let mut actual = layout(&bytes)?;
     assert_eq!(
-        expected[0].cells["A1"].value,
+        expected.sheets[0].cells["A1"].value,
         Value::String(" A&日\r_x000D_😀 ".into())
     );
     assert_eq!(
-        expected[0].cells["B6"].formula.as_deref(),
+        expected.sheets[0].cells["B6"].formula.as_deref(),
         Some("LOG10(B2)+\"A1\"+'A1'!B2")
     );
     assert!(
@@ -351,12 +433,14 @@ fn strict_workbook_and_cell_level_diagnostics() -> Result<()> {
             .all(<[_]>::is_empty)
     );
 
-    actual.swap(0, 1);
-    let cells = &mut actual[1].cells;
+    actual.sheets.swap(0, 1);
+    let cells = &mut actual.sheets[1].cells;
     cells.get_mut("A1").unwrap().value = Value::Empty;
     let moved = cells.remove("B1").unwrap();
     cells.insert("X99".into(), moved);
-    cells.get_mut("B2").unwrap().borders = Rc::default();
+    Rc::make_mut(&mut cells.get_mut("B2").unwrap().style)
+        .borders
+        .clear();
     cells.get_mut("G2").unwrap().cache = None;
     cells.get_mut("I1").unwrap().formula = None;
     let diffs = differences(&actual, &expected);
@@ -386,7 +470,7 @@ fn layout_features_and_location_diagnostics() -> Result<()> {
     let bytes = fs::read(temp.path().join("layout.xlsx"))?;
     let expected = oracle::read(&bytes)?;
     let mut actual = layout(&bytes)?;
-    let s = &expected[0];
+    let s = &expected.sheets[0];
     assert_eq!(s.merges, BTreeSet::from(["A3:C3".into(), "E7:F8".into()]));
     assert_eq!(
         (
@@ -411,7 +495,7 @@ fn layout_features_and_location_diagnostics() -> Result<()> {
             "$9:$10"
         ]
     );
-    assert_eq!(expected[1].print_areas, ["B2:D4"]);
+    assert_eq!(expected.sheets[1].print_areas, ["B2:D4"]);
     assert_eq!(s.row_breaks, [4, 9]);
     assert_eq!(s.column_breaks, [2, 5]);
     for (address, code) in [
@@ -429,7 +513,7 @@ fn layout_features_and_location_diagnostics() -> Result<()> {
     assert!(clean.groups().into_iter().all(<[_]>::is_empty), "{clean:?}");
 
     // Keep counts constant for several edits: the join must check actual locations and values.
-    let changed = &mut actual[0];
+    let changed = &mut actual.sheets[0];
     changed.merges.remove("A3:C3");
     changed.merges.insert("A3:B3".into());
     changed.base_column_width = None;
@@ -447,12 +531,6 @@ fn layout_features_and_location_diagnostics() -> Result<()> {
     changed.cells.get_mut("B3").unwrap().number_format = "General".into();
 
     let diffs = differences(&actual, &expected);
-    let locations = |items: &[String]| -> Vec<String> {
-        items
-            .iter()
-            .map(|d| d.split_once(": LayoutIR=").unwrap().0.to_owned())
-            .collect()
-    };
     assert!(diffs.legacy.is_empty());
     assert_eq!(
         locations(&diffs.merges),

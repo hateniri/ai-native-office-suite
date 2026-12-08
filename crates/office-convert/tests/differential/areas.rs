@@ -1,6 +1,6 @@
 //! Read worksheet-scoped print names from the workbook using the oracle's formula tokens.
 use super::formula::{a1, position, tokens};
-use super::{Result, Sheet, xml::Element};
+use super::{Result, Sheet, Warning, oracle::warning, xml::Element};
 
 pub(super) fn cell_range(s: &str) -> Option<String> {
     let (first, last) = s.split_once(':').map_or((s, None), |(a, b)| (a, Some(b)));
@@ -15,7 +15,12 @@ pub(super) fn cell_range(s: &str) -> Option<String> {
     }
 }
 
-pub(super) fn read(workbook: &Element, sheets: &mut [Sheet]) -> Result<()> {
+pub(super) fn read(
+    workbook: &Element,
+    part: &str,
+    sheets: &mut [Sheet],
+    warnings: &mut Vec<Warning>,
+) -> Result<()> {
     for def in workbook
         .group("definedNames", "definedName")
         .filter(|n| n.attr("name") == Some("_xlnm.Print_Area"))
@@ -67,6 +72,12 @@ pub(super) fn read(workbook: &Element, sheets: &mut [Sheet]) -> Result<()> {
                     _ => expr.to_owned(), // Preserve a dynamic print formula verbatim.
                 });
                 sheet.print_areas.push(value);
+            } else {
+                warnings.push(warning(
+                    "unresolved_print_area",
+                    format!("{part}#_xlnm.Print_Area"),
+                    expr,
+                ));
             }
         }
     }

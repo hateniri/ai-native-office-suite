@@ -152,6 +152,8 @@ impl Styles {
                     xf.alignment = Some(Alignment {
                         horizontal: a.get("horizontal").map(String::from),
                         wrap_text: a.flag("wrapText", false)?,
+                        vertical: a.get("vertical").map(String::from),
+                        indent: a.get("indent").map(uint).transpose()?,
                     });
                 }
             }

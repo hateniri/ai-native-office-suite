@@ -105,7 +105,7 @@ pub enum Value {
     Error(String),
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Style {
     pub font: Font,
     pub fill: Fill,
@@ -124,7 +124,7 @@ pub enum DiagonalDirection {
     Both,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Font {
     pub name: Option<String>,
     pub size: Option<f64>,
@@ -132,20 +132,24 @@ pub struct Font {
     pub italic: bool,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Fill {
     pub pattern: Option<String>,
     pub foreground: BTreeMap<String, String>,
     pub background: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Alignment {
     pub horizontal: Option<String>,
     pub wrap_text: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent: Option<u32>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 pub struct Image {
     pub part: String,
     pub sha256: String,
@@ -153,7 +157,7 @@ pub struct Image {
 }
 
 /// Markers are one-based A1 cells. Native offsets, sizes and absolute positions are in EMUs.
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Anchor {
     pub kind: String,
     pub from: Option<Marker>,
@@ -162,7 +166,7 @@ pub struct Anchor {
     pub extent: Option<[i64; 2]>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Marker {
     pub cell: String,
     pub column_offset: i64,

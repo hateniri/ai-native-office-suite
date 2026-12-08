@@ -10,7 +10,10 @@ use std::io::BufRead;
 pub enum Ns {
     Sheet,
     Package,
+    Types,
     OfficeRel,
+    Drawing,
+    Art,
     Other,
 }
 
@@ -26,9 +29,21 @@ fn namespace(resolved: ResolveResult<'_>) -> Result<Ns> {
             | b"http://purl.oclc.org/ooxml/package/relationships",
         ) => Ns::Package,
         Some(
+            b"http://schemas.openxmlformats.org/package/2006/content-types"
+            | b"http://purl.oclc.org/ooxml/package/content-types",
+        ) => Ns::Types,
+        Some(
             b"http://schemas.openxmlformats.org/officeDocument/2006/relationships"
             | b"http://purl.oclc.org/ooxml/officeDocument/relationships",
         ) => Ns::OfficeRel,
+        Some(
+            b"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
+            | b"http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing",
+        ) => Ns::Drawing,
+        Some(
+            b"http://schemas.openxmlformats.org/drawingml/2006/main"
+            | b"http://purl.oclc.org/ooxml/drawingml/main",
+        ) => Ns::Art,
         _ => Ns::Other,
     })
 }
@@ -38,6 +53,7 @@ pub struct Element {
     pub name: String,
     attrs: BTreeMap<String, String>,
     pub rel_id: Option<String>,
+    pub embed: Option<String>,
     pub children: Vec<Element>,
     pub text: String,
 }
@@ -95,6 +111,7 @@ pub fn parse(input: impl BufRead) -> Result<Element> {
                     name: std::str::from_utf8(local.as_ref())?.into(),
                     attrs: BTreeMap::new(),
                     rel_id: None,
+                    embed: None,
                     children: Vec::new(),
                     text: String::new(),
                 };
@@ -106,9 +123,13 @@ pub fn parse(input: impl BufRead) -> Result<Element> {
                             std::str::from_utf8(key.as_ref())?.into(),
                             a.normalized_value(XmlVersion::Implicit1_0)?.into_owned(),
                         );
-                    } else if namespace(ns)? == Ns::OfficeRel && key.as_ref() == b"id" {
-                        node.rel_id =
-                            Some(a.normalized_value(XmlVersion::Implicit1_0)?.into_owned());
+                    } else if namespace(ns)? == Ns::OfficeRel {
+                        let attr = match key.as_ref() {
+                            b"id" => &mut node.rel_id,
+                            b"embed" => &mut node.embed,
+                            _ => continue,
+                        };
+                        *attr = Some(a.normalized_value(XmlVersion::Implicit1_0)?.into_owned());
                     }
                 }
                 stack.push(node);
