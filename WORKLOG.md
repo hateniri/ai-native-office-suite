@@ -5286,3 +5286,9 @@ Claude Code による独立チェックの判定は OK。5要素の照合量と�
 指定の `converter/conv-1` worktree、起点 `2a72259` で実施した。入力、生成物、テストの一時ファイル、ログをこの worktree に置いた。検証結果は `target/conv13/` の `corpus.log`、`report-comparison.log`、`by-input.tsv`、`conv10.tsv`〜`conv12.tsv`、`workspace.log`、`quality.log` から追える。33入力の実レポートは `report/report.html` と `report/report.json` にある。
 
 共有 Git 管理領域が読み取り専用のため、CONV-12 と同じく、この worktree を指す専用の Git 管理領域 `target/conv13/git` を使った。コミットと通常の push の宛先は `origin/converter/conv-1`。専用 HEAD・作業ツリー・リモート先端の照合記録は `target/conv13/push-verification.txt`。
+
+### CONV-13 独立チェック判定（監督側の記録）
+
+Claude Code による独立チェックの判定は OK。書式の保存は Python の独立した読み取りでも781種類・9,477範囲が一致し保存漏れ0件、変異テスト5件もすべて検出された。往復の保持、増えた候補781件がすべて書式分であること、既存666件が不変であること、分類の変化が書式を持つ5冊に限られることも実測で確認した。テスト268件成功。
+
+範囲外の指摘が2件ある。(1) 列・行の既定書式（小樽の2冊で列と行に付いた黄色の塗り）が、セルの実体がない位置のため保存も警告もされていない。(2) フォントは名前・大きさ・太字・斜体だけで、文字色や下線は LayoutIR に無く保存されていない。どちらも LayoutIR 側の保持範囲の問題で、変換器ラインの中で扱える。CONV-14 で、まず実測してから LayoutIR の拡張と保存・照合まで進める。形式側の論点 ISSUE-11 にも列・行書式の件を追記する。
