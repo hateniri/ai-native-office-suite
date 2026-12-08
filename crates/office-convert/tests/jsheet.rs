@@ -492,6 +492,34 @@ fn workbook_with_rows(rows: &str) -> Vec<u8> {
 }
 
 #[test]
+fn sparse_style_ranges_and_original_font_spelling_survive_resave() {
+    let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <sheetData><row r="1"><c r="A1" s="1"/><c r="B1" s="2"/><c r="C1"/><c r="D1" s="1"/><c r="F1" s="2"/></row>
+      <row r="2"><c r="A2" s="3"/></row><row r="3"><c r="A3" s="4"/></row></sheetData>
+      <mergeCells><mergeCell ref="A1:B1"/></mergeCells></worksheet>"#;
+    let styles = r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+      <fonts><font/><font><name val="カ&#x3099;"/></font><font><name val="A_x000D_B"/></font></fonts>
+      <borders><border/><border><right style="thin"/></border></borders>
+      <cellXfs><xf/><xf fontId="1"/><xf fontId="1" borderId="1" numFmtId="14"/>
+      <xf><alignment indent="0"/></xf><xf fontId="2"/></cellXfs></styleSheet>"#;
+    let bytes = workbook_with_parts(&[
+        ("xl/worksheets/sheet1.xml", sheet),
+        ("xl/styles.xml", styles),
+    ]);
+    let converted = convert_xlsx(Cursor::new(bytes)).unwrap();
+    let book = roundtrip(converted.sheet_file);
+    let font = |s: &str| json!({"name":{"utf8_bytes":s.as_bytes()}, "size":null, "bold":false, "italic":false});
+    assert_eq!(
+        layout(&book, 0).extra["x-xlsx:cell_styles"],
+        json!([
+            {"ranges":["A1:B1","D1","F1"], "font":font("カ\u{3099}")},
+            {"ranges":["A2"], "alignment":{"horizontal":null, "wrap_text":false, "indent":0}},
+            {"ranges":["A3"], "font":font("A\rB")},
+        ])
+    );
+}
+
+#[test]
 fn new_border_lines_roundtrip_on_single_mixed_and_merged_cells() {
     let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
       <sheetData><row r="1"><c r="A1" s="1"/><c r="B1" s="2"/></row>
@@ -806,10 +834,10 @@ fn cli_emits_deterministic_core_json_and_a_separate_report() {
         if flags.is_empty() {
             let doc = load(&out.stdout).unwrap();
             assert_eq!(save(&doc, SaveMode::SingleText).unwrap(), out.stdout);
-            // Pin the 1.1 representation, including the source cache of an evaluable formula.
+            // Pin the 1.1 document with the source formula caches and style ranges.
             assert_eq!(
                 format!("{:x}", Sha256::digest(&out.stdout)),
-                "1b7d450c9068910ca2ad77e298ac1cf175db7dc2056f20a2611c43268b06fe1f"
+                "613e00f3cf77c2a12d6186467f62ab6d3ee14dc0626cecc43e6c46a7a1d7f86e"
             );
             let diagnostics: Value = serde_json::from_slice(&out.stderr).unwrap();
             assert_eq!(diagnostics["summary"]["needs_review"], 0);

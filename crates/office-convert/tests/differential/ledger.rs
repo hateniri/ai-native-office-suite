@@ -1,5 +1,7 @@
 //! Per-input measurements, including byte-reproducible CONV-10 and CONV-11 projections.
-use super::{Differences, Result, Workbook, differences, layout, oracle, synthetic_workbooks};
+use super::{
+    Differences, Result, Workbook, differences, layout, oracle, pinned_inputs, synthetic_workbooks,
+};
 use office_convert::ir::{Alignment, Fill, Font};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -171,11 +173,7 @@ fn check_input(name: &str, path: &Path, digest: Option<&str>) -> Result<Record> 
 #[test]
 fn pinned_workbooks_match_quick_xml() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    let inputs = std::env::var_os("CONV12_INPUTS")
-        .or_else(|| std::env::var_os("CONV11_INPUTS"))
-        .or_else(|| std::env::var_os("CONV10_INPUTS"))
-        .map(|p| root.join(p));
+    let pinned = pinned_inputs()?;
     let mut tables = [
         (
             Batch::Conv10,
@@ -220,20 +218,8 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
         names.insert(name.to_owned());
         Ok(())
     };
-    for line in include_str!("../../../../corpus/inputs.tsv")
-        .lines()
-        .skip(1)
-    {
-        let columns: Vec<_> = line.split('\t').collect();
-        let &[name, fixture, _, digest] = columns.as_slice() else {
-            return Err(format!("bad manifest row: {line}").into());
-        };
-        let path = match &inputs {
-            Some(dir) => dir.join(name),
-            None if !fixture.is_empty() => fixtures.join(fixture),
-            None => continue,
-        };
-        record(name, &path, Some(digest), Batch::Conv10)?;
+    for input in &pinned {
+        record(input.name, &input.path, Some(input.digest), Batch::Conv10)?;
     }
     let temp = synthetic_workbooks()?;
     for (file, since) in [
@@ -261,12 +247,12 @@ fn pinned_workbooks_match_quick_xml() -> Result<()> {
         failures.len(),
         failures[..failures.len().min(20)].join("\n")
     );
-    assert_eq!(names.len(), (if inputs.is_some() { 33 } else { 16 }) + 5);
+    assert_eq!(names.len(), pinned.len() + 5);
     for (_, actual, _, saved) in tables {
         let expected: String = saved
             .split_inclusive('\n')
             .filter(|line| {
-                inputs.is_some()
+                pinned.len() == 33
                     || line
                         .split_once('\t')
                         .is_some_and(|(name, _)| name == "input" || names.contains(name))

@@ -3,6 +3,8 @@
 mod areas;
 #[path = "differential/conv12.rs"]
 mod conv12;
+#[path = "differential/conv13.rs"]
+mod conv13;
 #[path = "differential/formula.rs"]
 mod formula;
 #[path = "differential/ledger.rs"]
@@ -17,6 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Debug, Display};
 use std::fs;
 use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -389,6 +392,40 @@ fn differences(actual: &Workbook, expected: &Workbook) -> Differences {
         }
     }
     diffs
+}
+
+struct PinnedInput {
+    name: &'static str,
+    path: PathBuf,
+    digest: &'static str,
+}
+
+fn pinned_inputs() -> Result<Vec<PinnedInput>> {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let inputs = [
+        "CONV13_INPUTS",
+        "CONV12_INPUTS",
+        "CONV11_INPUTS",
+        "CONV10_INPUTS",
+    ]
+    .into_iter()
+    .find_map(std::env::var_os)
+    .map(|p| manifest.join("../..").join(p));
+    let mut pinned = Vec::new();
+    for line in include_str!("../../../corpus/inputs.tsv").lines().skip(1) {
+        let columns: Vec<_> = line.split('\t').collect();
+        let &[name, fixture, _, digest] = columns.as_slice() else {
+            return Err(format!("bad manifest row: {line}").into());
+        };
+        let path = match &inputs {
+            Some(dir) => dir.join(name),
+            None if !fixture.is_empty() => manifest.join("tests/fixtures").join(fixture),
+            None => continue,
+        };
+        pinned.push(PinnedInput { name, path, digest });
+    }
+    assert_eq!(pinned.len(), if inputs.is_some() { 33 } else { 16 });
+    Ok(pinned)
 }
 
 fn synthetic_workbooks() -> Result<tempfile::TempDir> {

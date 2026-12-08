@@ -230,6 +230,7 @@ fn repair_label(code: &str) -> &str {
         "uncompared_formula" => "評価済み・未照合",
         "cache_mismatch" => "検算不一致",
         "unsupported_border" => "対応外の罫線",
+        "unmapped_cell_style" => "名前付きスタイルへの未割当",
         "unknown_part" => "未対応の部品",
         "missing_candidate" => "検索項目の候補なし",
         "unknown_form" => "帳票種別不明",

@@ -8,6 +8,7 @@ license.workspace = true
 office-core = { path = "../office-core" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
+unicode-normalization = "0.1"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 tempfile = "3"

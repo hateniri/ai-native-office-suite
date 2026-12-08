@@ -5203,3 +5203,86 @@ Claude Code による独立チェックの判定は OK。5要素の照合量と�
 ただし範囲外の重要な指摘があった。フォント・塗り・配置は .jsheet に一切出力されておらず、CONV-2 以来セルは style なしで書き出されている。警告も手直し候補も拡張フィールドもなく、記録なしに落ちていた。今回追加した垂直位置・インデントだけでなく、CONV-1 の「捨てられない仕様リスト」にある水平位置・折り返し・フォント・塗りも同じである。実装者の WORKLOG がこの点に触れていなかったこともあわせて記録する。
 
 監督側の裁定: 形式そのものの拡張は本体ラインの判断事項として ISSUE-11 に切り分け、コンバーター側では CONV-13 として、書式を x-xlsx 拡張に保存し、警告と手直し候補で見える形にする（斜線の向き等で使ってきた既存のやり方と同じ）。分類と候補数が動く見込みだが、理由がセル単位で説明できる変更として扱う。
+
+<a id="conv-13"></a>
+
+## 2026-12-08 CONV-13　セル書式の拡張保存と名前付きスタイルの手直し候補
+
+固定33入力の SHA-256 を入力台帳と照合した。32冊・40シートの全76,451セルについて、元のフォント・塗り・配置を `.jsheet` から復元できた。所沢市の旧形式1冊は従来どおり変換不可。書式の保存と報告は office-convert の変換処理に実装した。出力形式は1.1で、名前付きスタイルの正式な扱いは ISSUE-11 に引き継ぐ。[指示書](CONV13_INSTRUCTIONS.md)・[変換処理](crates/office-convert/src/convert/appearance.rs)
+
+### 保存と候補の粒度
+
+- 変換前の LayoutIR を測定すると、セルのフォント・塗り・配置の組み合わせは各シート3〜48種類、合計781種類だった。同じ行の連続した同一書式セルは9,477範囲にまとまる。そこで、シートの `x-xlsx:cell_styles` 配列に書式を1種類1回保存し、`ranges` に単一番地または同じ行の両端を含む A1 範囲を列挙する。範囲と書式の順序は先頭セルの行番号・列番号で決める。書式付きの空セル、結合の従属セル、非表示シートも物理セルの番地で扱う。
+- 既定は LayoutIR の初期値とする。フォントの名前・サイズは未指定、太字・斜体は偽。塗りのパターンは未指定、前景・背景の色属性は空。配置の水平・垂直位置とインデントは未指定、折り返しは偽。各成分は初期値との差があれば全フィールドを保存し、成分の省略はその初期値を表す。3成分とも既定のセルには範囲を付けず、全セルが既定のシートでは拡張と書式警告を省く。`pattern="none"` や明示の `indent=0` は元の指定として区別する。
+- 32冊では全セルにフォント、76,113セルに塗り、75,321セルに配置の指定があった。781定義の内訳はフォント781、塗り760、配置754。32個の `.jsheet` の合計は20,469,176バイトから21,063,133バイトに増えた（+593,957バイト）。元の文字列が NFC 正規化や制御文字の処理で変わる場合は、そのフィールドを `{"utf8_bytes":[...]}` で保存する。固定コーパスの該当は0件。分解形の濁点と OOXML の `_x000D_` を含むフォント名は別の回帰試験で元バイトを確認した。
+- 名前付きスタイルを割り当てる作業を、シート内の同じフォント・塗り・配置につき1件とした。数値書式や罫線だけが違うセルも同じ割り当てに含む。警告 `unmapped_cell_style` の位置に最初の範囲、本文に対象セル数・範囲数・定義の配列添字を記載する。たとえば再計算版の作業日報では `作業日報!A1:E1` の5セルが1候補となる。JSON と HTML に同じ候補が載り、移行担当者は定義の `ranges` から全対象を特定できる。
+
+### 入力別の分類と手直し候補
+
+分類は既存の規則を適用した。変換成功かつ候補0件なら「そのまま使える」、候補があれば「手直しすれば使える」となる。「そのまま」5冊はいずれも再計算版で、今回の書式候補だけが区分変更の理由。残る27冊は手直し、旧形式1冊は変換不可のまま。表の増分の理由は全行で `unmapped_cell_style`。以前の666件は入力ごとにコード、位置、理由本文、並び順がすべて一致した。
+
+| 入力 | 照合セル | 書式範囲 | 旧候補 | 書式の増分 | 新候補 | 旧分類 → 新分類 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `cached/sample_daily_report.xlsx` | 40 | 19 | 0 | 5 | 5 | そのまま → 手直し |
+| `cached/sample_estimate.xlsx` | 38 | 23 | 0 | 7 | 7 | そのまま → 手直し |
+| `cached/sample_grid_form.xlsx` | 192 | 15 | 0 | 3 | 3 | そのまま → 手直し |
+| `cached/sample_inspection.xlsx` | 38 | 24 | 0 | 4 | 4 | そのまま → 手直し |
+| `cached/sample_invoice.xlsx` | 69 | 32 | 0 | 9 | 9 | そのまま → 手直し |
+| `cached/sample_purchase_order.xlsx` | 36 | 18 | 1 | 6 | 7 | 手直し → 手直し |
+| `field/mlit_bond_notice.xlsx` | 1,147 | 125 | 1 | 9 | 10 | 手直し → 手直し |
+| `field/mlit_civil_amendment.xlsx` | 1,357 | 453 | 21 | 94 | 115 | 手直し → 手直し |
+| `field/mlit_civil_reissue.xlsx` | 1,314 | 423 | 20 | 83 | 103 | 手直し → 手直し |
+| `field/mlit_closure.xlsx` | 4,184 | 716 | 14 | 60 | 74 | 手直し → 手直し |
+| `field/mlit_deposit.xlsx` | 8,447 | 1,624 | 22 | 80 | 102 | 手直し → 手直し |
+| `field/mlit_freight_safety.xlsx` | 2,987 | 298 | 32 | 36 | 68 | 手直し → 手直し |
+| `field/mlit_taxi_check.xlsx` | 493 | 373 | 2 | 79 | 81 | 手直し → 手直し |
+| `field/mlit_wheel_survey.xlsx` | 13,181 | 2,189 | 445 | 44 | 489 | 手直し → 手直し |
+| `field/nta_asphalt_refund.xlsx` | 3,884 | 520 | 9 | 26 | 35 | 手直し → 手直し |
+| `field/nta_clients.xlsx` | 342 | 172 | 8 | 9 | 17 | 手直し → 手直し |
+| `field/nta_importer.xlsx` | 3,720 | 195 | 8 | 21 | 29 | 手直し → 手直し |
+| `field/nta_tobacco_approval.xlsx` | 4,324 | 290 | 8 | 19 | 27 | 手直し → 手直し |
+| `field/nta_tobacco_business.xlsx` | 3,463 | 244 | 8 | 18 | 26 | 手直し → 手直し |
+| `field/nta_tobacco_goods.xlsx` | 3,938 | 228 | 7 | 20 | 27 | 手直し → 手直し |
+| `field/tokorozawa_advance.xls` | — | — | 0 | 0 | 0 | 変換不可 → 変換不可 |
+| `field/tokorozawa_goods.xlsx` | 1,187 | 181 | 6 | 34 | 40 | 手直し → 手直し |
+| `field/yawatahama_advance.xlsx` | 3,360 | 153 | 5 | 16 | 21 | 手直し → 手直し |
+| `field/yawatahama_construction.xlsx` | 3,419 | 161 | 5 | 18 | 23 | 手直し → 手直し |
+| `original/sample_daily_report.xlsx` | 29 | 9 | 1 | 4 | 5 | 手直し → 手直し |
+| `original/sample_estimate.xlsx` | 32 | 12 | 6 | 5 | 11 | 手直し → 手直し |
+| `original/sample_grid_form.xlsx` | 192 | 36 | 1 | 3 | 4 | 手直し → 手直し |
+| `original/sample_inspection.xlsx` | 34 | 9 | 2 | 3 | 5 | 手直し → 手直し |
+| `original/sample_invoice.xlsx` | 47 | 17 | 8 | 7 | 15 | 手直し → 手直し |
+| `original/sample_purchase_order.xlsx` | 31 | 9 | 5 | 4 | 9 | 手直し → 手直し |
+| `public/otaru_invoice_construction_invoice.xlsx` | 2,106 | 276 | 1 | 25 | 26 | 手直し → 手直し |
+| `public/otaru_invoice_goods_invoice.xlsx` | 5,590 | 332 | 19 | 15 | 34 | 手直し → 手直し |
+| `public/otaru_invoice_services_invoice.xlsx` | 7,230 | 301 | 1 | 15 | 16 | 手直し → 手直し |
+| **計** | **76,451** | **9,477** | **666** | **781** | **1,447** | **5／27／1 → 0／32／1** |
+
+以前の候補の内訳は `form_control` 459、`data_validation` 62、`custom_xml` 36、`printer_settings` 28、`uncompared_formula` 22、`unsupported_border` 18、`drawing` 17、`vml_drawing` 8、`visibility_extension` 7、`cell_comments` 3、`unknown_form` 3、`missing_candidate` 2、`feature_property_bag` 1。32冊の `schema.json` は保存版とバイト一致し、`checks.json` の数式・比較理由も全件一致した。
+
+### 受入基準の照合
+
+| 項目 | 実測結果 |
+| --- | --- |
+| 書式の保存と往復 | `xlsx2jsheet` の標準出力を office-core で読み込み・再保存し、32冊とも全バイト一致。その JSON の範囲を展開して元 ZIP から quick-xml で独立に解決した各セルの書式と比べ、保存漏れ・値の差・重複範囲・物理セル外の適用は各0件。各レポートに同梱された `workbook.jsheet` も CLI 出力とバイト一致。合成入力で継承、色属性、明示の0、書式付き空セル、結合の従属セル、離れた範囲、既定値だけのシートを確認した。[独立照合](crates/office-convert/tests/differential/conv13.rs)・[往復の回帰試験](crates/office-convert/tests/jsheet.rs) |
+| 警告・候補・分類 | 警告と候補は781件で一対一。全件について警告の位置、対象セル数・範囲数、配列添字と実データを突き合わせた。上表の5冊は書式の割り当てのみで手直し区分となり、合成の既定値だけの帳票は候補0件で「そのまま使える」と判定した。 |
+| 数式 | CONV-9 と同じく評価316・一致294・不一致0・未照合22・未評価0。未照合22件は全件キャッシュ欠落（`missing_cache`）。 |
+| CONV-10〜12 の差分照合 | 各台帳を再生成し、CONV-10 の33行、CONV-11 の35行、CONV-12 の38行が保存版とバイト一致。SHA-256 は順に `3655e10a624e8c79f6391d47871117dc483d87584dbb09f4fa9a447b1f57298f`、`568e7eabcfeb9cdcfa3da40a5b98dcfebb006bf279943994f67337a34506c862`、`35a016563e306a2e192d7d65701d7418503398269ab84dacf955cba925e60ebb`。 |
+| 決定性 | 全33入力を別プロセスで2回変換し、レポート・中間成果物98ファイルが全バイト一致。`report.json` の SHA-256 は `315484c203709888ac81131ba1199d41661ad5dbf7eebf512c857d1285431e6a`。 |
+| fmt・Clippy | `cargo fmt --all --check` の出力0バイト。`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0件。serde_json の `preserve_order` は無効。 |
+| 製品ワークスペース全テスト | `CONV13_INPUTS=target/conv13/inputs RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast` が終了0。doc-test を含む29スイート・268件成功、失敗・無視・除外0件。office-mcp の標準入出力115件も全件成功し、期限テストの単独再実行は不要だった。 |
+| Web・ワークフロー | JMD・JSHEET・JSLIDE の3形式で localhost から開く・編集・再保存するスモーク試験が成功。Python ワークフローは39件すべて成功（1,585.235秒）。 |
+
+同梱入力だけの通常実行でも差分試験7件が成功した。レポートの試験では「そのまま使える」が0冊でも集計に0を出すことを確認した。再計算版請求書の固定 SHA-256 は、9種類の書式を加えた実物の `613e00f3cf77c2a12d6186467f62ab6d3ee14dc0626cecc43e6c46a7a1d7f86e` に更新した。この書式拡張を取り除いた JSON は旧出力と全項目一致した。[コーパスの再現手順](corpus/README.md#conv-13-のセル書式の往復照合)
+
+### 製品ワークスペース外の共同編集試作
+
+追加で `experiments/collab-proto` の独立ワークスペースを調べた。起点 `2a72259` と CONV-13 の両方で、試作用のロックには office-core の ICU 依存が不足し、`--locked` は試験の起動前に終了した。worktree の `target/conv13/` 内にそれぞれの検証用コピーを用意し、そのロックで依存を解決して実行した結果は、両方とも79件中75件成功、同じ4件が失敗だった。
+
+2件は JMD のヘッダーまたは文書モデルを比較する試験で、保存前の形式1.0と再保存後の1.1だけが異なる。残る2件は再接続時の JMD の固定ハッシュを調べる試験。再保存した429バイトの形式行を1.0に戻すと、試験の期待する SHA-256 `d8c9e5a85ebb5786206bb9d7b5b2222bc051c26f23c10984c7d2e6c93293554e` を再現した。起点・今回・ハッシュの根拠は `target/conv13/prototype-baseline.log`、`collab-proto-replay.log`、`prototype-hashes.txt` に記録した。
+
+### 実行場所と検証記録
+
+指定の `converter/conv-1` worktree、起点 `2a72259` で実施した。入力、生成物、テストの一時ファイル、ログをこの worktree に置いた。検証結果は `target/conv13/` の `corpus.log`、`report-comparison.log`、`by-input.tsv`、`conv10.tsv`〜`conv12.tsv`、`workspace.log`、`quality.log` から追える。33入力の実レポートは `report/report.html` と `report/report.json` にある。
+
+共有 Git 管理領域が読み取り専用のため、CONV-12 と同じく、この worktree を指す専用の Git 管理領域 `target/conv13/git` を使った。コミットと通常の push の宛先は `origin/converter/conv-1`。専用 HEAD・作業ツリー・リモート先端の照合記録は `target/conv13/push-verification.txt`。

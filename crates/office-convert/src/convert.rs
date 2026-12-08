@@ -1,4 +1,5 @@
 //! Project the sparse LayoutIR onto office-core's layout model.
+mod appearance;
 mod check;
 pub use check::{CellCheck, Comparison, Reason, Summary};
 
@@ -187,6 +188,7 @@ fn layout(source: &ir::Sheet, id: Id, warnings: &mut Vec<ir::Warning>) -> Result
             "Stored the original visibility in x-xlsx:visibility because layout has no native visibility setting."));
     }
     let (page, print) = print_settings(&source.page, &source.name, warnings);
+    appearance::store(source, &mut extra, warnings)?;
     let cells = source
         .cells
         .iter()

@@ -177,3 +177,14 @@ CONV12_INPUTS=target/conv12-replay/inputs CONV12_LEDGER=target/conv12-replay/che
 ```
 
 準備済みの33入力を `CONV12_INPUTS` に指定してもよい。ハッシュを検証し、CONV-10・11・12 の各台帳を再生成して収録行と比較する。`CONV12_INPUTS` を含む入力指定がない通常実行は同梱16入力＋合成5入力を照合する。旧版の `CONV10_INPUTS`、`CONV11_INPUTS` と各 `*_LEDGER` の出力形式も再現できる。
+
+## CONV-13 のセル書式の往復照合
+
+差分試験は `xlsx2jsheet` の出力を office-core で読み込み・再保存し、全バイトの一致を確認する。その JSON の `x-xlsx:cell_styles` の範囲を番地に展開し、元 XML を quick-xml で読み直したフォント・塗り・配置と比較する。CONV-10〜12 の台帳も同じコマンドで検証する。準備済みの33入力があれば2行目の `CONV13_INPUTS` にそのディレクトリを指定できる。
+
+```sh
+python3 corpus/prepare.py target/conv13-replay/inputs
+CONV13_INPUTS=target/conv13-replay/inputs cargo test --locked -p office-convert --test differential
+```
+
+上の「再検証」と同じ手順で生成したレポートには、同じシートの同じ書式につき1件の `unmapped_cell_style` が載る。固定コーパスでは書式781件を含む手直し候補1,447件、区分はそのまま使える0冊・手直しすれば使える32冊・変換不可1冊となる。[保存規則と33入力の内訳](../WORKLOG.md#conv-13)

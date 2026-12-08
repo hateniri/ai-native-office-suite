@@ -90,6 +90,13 @@ def check_file(item, inputs, output):
     assert check["summary"] == {k: item["checks"][k] for k in check["summary"]}
     assert item["review_cells"] == review and all(c["reasons"] for c in review)
     warnings = check["warnings"]
+    style_warnings = [w for w in warnings if w["code"] == "unmapped_cell_style"]
+    groups = [(f"{s['name']}!{group['ranges'][0]}", i) for s in sheets
+              for i, group in enumerate(s.get("x-xlsx:cell_styles", []))]
+    assert [w["location"] for w in style_warnings] == [location for location, _ in groups]
+    for w, (_, i) in zip(style_warnings, groups):
+        assert w["severity"] == "warning" and "名前付きスタイル" in w["message"]
+        assert f"x-xlsx:cell_styles[{i}]" in w["message"]
     diag = item["diagnostics"]
     assert diag["errors"] == [w for w in warnings if w["severity"] == "error"]
     assert diag["other"] == [w for w in warnings if w["severity"] != "error"]
@@ -143,13 +150,14 @@ def fixtures(dest):
         assert (output / name).read_bytes() == (repeat / name).read_bytes(), name
     summary = report["summary"]
     assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (15, 15, 0)
-    assert summary["classifications"] == dict(ready=5, needs_repair=10, unconvertible=0)
+    assert summary["classifications"] == dict(ready=0, needs_repair=15, unconvertible=0)
     assert summary["checks"] == dict(total=44, evaluated=44, unevaluated=0, matched=22,
                                      mismatched=0, not_compared=22, needs_review=0)
-    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 45
+    assert sum(f["repair_counts"]["unmapped_cell_style"] for f in report["files"]) == 115
+    assert summary["repair_candidates"] == sum(len(f["repair_candidates"]) for f in report["files"]) == 160
     html = OfflineHTML(output / "report.html")
     assert set(names) <= set(html.text)
-    for text in ["候補なし", "対応あり", "対象外", "unsupported_border", "uncompared_formula"]:
+    for text in ["候補なし", "対応あり", "対象外", "unsupported_border", "uncompared_formula", "unmapped_cell_style"]:
         assert text in html.text, text
 
 
@@ -254,7 +262,7 @@ def corpus(dest):
     inspect = Path(shutil.which(EXE)).with_name("office-inspect" + Path(EXE).suffix)
     assert [f["input"] for f in report["files"]] == sorted(sources)
     totals = Counter()
-    classes = Counter()
+    classes = Counter(ready=0, needs_repair=0, unconvertible=0)
     repairs = Counter()
     promoted = Counter()
     structure = Counter()
@@ -296,13 +304,14 @@ def corpus(dest):
                           not_compared=22, unevaluated=0, needs_review=0)
     assert (sheet_count, field_count) == (40, 162)
     assert bindings == dict(mapped=34, missing_candidate=2, not_applicable=84)
-    assert classes == dict(ready=5, needs_repair=27, unconvertible=1)
-    assert {f["input"] for f in report["files"] if f["classification"] == "ready"} == {
+    assert classes == dict(ready=0, needs_repair=32, unconvertible=1)
+    assert {f["input"] for f in report["files"] if set(f.get("repair_counts", {})) == {"unmapped_cell_style"}} == {
         f"cached/sample_{form}.xlsx" for form in ("daily_report", "estimate", "grid_form", "inspection", "invoice")
     }
     assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
     assert repairs["unsupported_border"] == 18
-    assert sum(repairs.values()) == summary["repair_candidates"] == 666
+    assert repairs["unmapped_cell_style"] == 781
+    assert sum(repairs.values()) == summary["repair_candidates"] == 666 + 781
     check_public_fields(report["files"])
     html = OfflineHTML(output / "report.html")
     assert sources.keys() <= set(html.text)
@@ -317,15 +326,23 @@ def corpus(dest):
                       "identical_files": len(paths)}, indent=2))
 
 
-def modified_workbook(target, replacer):
+def modified_workbook(target, replacer, member="xl/worksheets/sheet1.xml"):
     with ZipFile(FIXTURES / "cached/sample_grid_form.xlsx") as source, ZipFile(target, "w") as dest:
         for part in source.infolist():
             raw = source.read(part)
-            if part.filename == "xl/worksheets/sheet1.xml":
+            if part.filename == member:
                 changed = replacer(raw)
                 assert changed != raw
                 raw = changed
             dest.writestr(part, raw)
+
+
+def default_appearance(raw):
+    styles = ET.fromstring(raw)
+    for tag in ("font", "fill", "alignment"):
+        for element in styles.findall(f".//{{*}}{tag}"):
+            element.clear()
+    return ET.tostring(styles, encoding="utf-8")
 
 
 def mixed(dest):
@@ -338,7 +355,7 @@ def mixed(dest):
     modified_workbook(inputs / "e-mismatch.xlsx", lambda raw: raw.replace(b"<v>2000000</v>", b"<v>2000001</v>"))
     modified_workbook(inputs / "f-review.xlsx", lambda raw: raw.replace(b"<v>500000</v>", b"<f>UNKNOWN()</f><v>500000</v>"))
     good = inputs / "z & sample.XLSX"
-    shutil.copyfile(FIXTURES / "cached/sample_grid_form.xlsx", good)
+    modified_workbook(good, default_appearance, "xl/styles.xml")
 
     output = dest / "mixed-report"
     output.mkdir()  # Pre-created empty directory is also a valid destination.
@@ -347,7 +364,7 @@ def mixed(dest):
     assert [f["input"] for f in files] == sorted(p.name for p in inputs.iterdir())
     assert batch["summary"]["classifications"] == dict(ready=1, needs_repair=2, unconvertible=4)
     assert (batch["summary"]["succeeded"], batch["summary"]["failed"]) == (3, 4)
-    assert batch["summary"]["repair_candidates"] == 3
+    assert batch["summary"]["repair_candidates"] == 9
     for f, code in zip(files[:4], ["conversion_failed", "unsupported_format", "conversion_failed", "unsupported_encoding"]):
         assert f["status"] == "failed" and f["classification"] == "unconvertible" and f["reason"]
         assert "artifacts" not in f and "checks" not in f
@@ -358,10 +375,11 @@ def mixed(dest):
     assert len(list((output / "files").iterdir())) == 3
     for f in files[4:]:
         check_file(f, inputs, output)
-    assert files[4]["repair_counts"] == {"cache_mismatch": 1}
-    assert files[5]["repair_counts"] == {"unevaluated_formula": 2}
+    assert files[4]["repair_counts"] == {"cache_mismatch": 1, "unmapped_cell_style": 3}
+    assert files[5]["repair_counts"] == {"unevaluated_formula": 2, "unmapped_cell_style": 3}
     assert [c["reference"] for c in files[5]["review_cells"]] == ["G10"]
     assert files[6]["classification"] == "ready"
+    assert "x-xlsx:cell_styles" not in read_json(output / files[6]["artifacts"]["jsheet"])["sheets"][0]
     html = OfflineHTML(output / "report.html")
     assert good.name in html.text and "エラー（error）" in html.text and "unsupported_encoding" in html.text
     assert "要確認セル" in html.text and "G10" in html.text
