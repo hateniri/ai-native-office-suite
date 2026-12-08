@@ -6351,3 +6351,68 @@ D-041 と全回帰の記録を `f40d28bf92639438fc394e427d964ca656c68359` で ma
 台帳・常設試験・回帰記録を `5366501d898917a1853337538d8456dfe256f4c2` で main に push した。2026-12-08T16:01:09Z に公開 main、fetch 後の `origin/main`、作業クローンの HEAD が一致した。GitHub から別に取得したクローンとも追跡対象400ファイル・93,624,529バイトがすべて一致し、両クローンの作業ツリーはクリーンだった。照合票は `target/batch78/implementation-push.json` にある。
 
 この反映記録を含む最終コミットの三者照合は `target/batch78/push-verification.json` に、共有ツリーの対象5ファイルとのバイト照合は `target/batch78/push-verification-workspace.json` に保存する。
+
+## 第79バッチ　表計算のコア30関数と追加10関数（2026-12-08）
+
+共有ツリーの開始時の HEAD は `e1b8e19`、取得済みの `origin/main` は `24ece7d` で、追跡差分・未追跡ファイルがあった。GitHub の main から別クローンを作り、17:45:57 UTC に公開 main（`git ls-remote`）、fetch 後の `origin/main`、作業クローンの HEAD が第78独立判定 OK の `46aaa11fa5b35e8bb6117324d8bed717fe1dd563` で一致した。監督側原本と `cmp` で照合した `docs/BATCH79_INSTRUCTIONS.md` 1件だけを先に push し、17:46:07 UTC に `3f0df0359954eb9dd69d1666583c1c2811e3eadc` で再度三者一致を確認した。作業クローンは両時点ともクリーン。照合票は `target/batch79/{start-verification,instructions-push}.json`。
+
+### D-033 の確定リストと選定理由
+
+`docs/FORMAT_SPEC.md` 4.5 に下記30関数の引数・結果・端数・エラーを収録し、第11章の該当残件を閉じた。
+
+| 採用理由 | 関数 | 個数 |
+|---|---|---:|
+| 別紙1に掲載済みの初期セットと帳票向け条件集計 | SUM / AVERAGE / COUNT / COUNTA / MIN / MAX / ROUND / ROUNDUP / ROUNDDOWN / IF / AND / OR / NOT / CONCAT / TEXT / DATE / TODAY / LOOKUP / SUMIF / COUNTIF | 20 |
+| D-033 本文に明記されたエラー処理と複数条件集計 | IFERROR / SUMIFS / COUNTIFS | 3 |
+| 正確な数値の絶対値と、負数で差が出る整数への切り下げ | ABS / INT | 2 |
+| 商品コード・郵便番号・インボイス番号の分解、OCR文字列の整形 | LEFT / RIGHT / MID / LEN | 4 |
+| 月末締め・翌月末払いの期日計算 | EOMONTH | 1 |
+
+監督側の Neon 調査では実務コーパスから必須層47個が挙がった。今回は D-033 の目安を優先した監督側の線引きに従い、掲載済み20個に上記10個を加えて30個に固定した。
+
+### 実装前の実測と実装範囲
+
+指示書の push 後、製品ソースの変更前に、第78の release `office-mcp` を起動した。`9abc0d0` から起点 `46aaa11` までの製品コード差分は0件、実行ファイルの SHA-256 は第78の記録どおり `78bd84dfc39f1359ca15cbe55e5f9dd8488451f21834b5aa7a12531c2b1d29a6`。請求書フィクスチャの別々のセルに33式を置き、各式の保存値と `sheet_get_range(values="computed")` の結果を取得した。全式の保存値と読取り後のファイルバイトが一致した。式・値・構造化エラーの全件は `target/batch79/before-functions.json`。
+
+| 対象 | 実測 |
+|---|---|
+| 掲載済み20個のうち値が得られた7個 | SUM、ROUND、ROUNDUP、ROUNDDOWN、IF、SUMIF、COUNTIF。金額の SUM は413、税率10%の SUMIF は218、単価109の COUNTIF は2。 |
+| 掲載済みで未評価だった13個 | AVERAGE、COUNT、COUNTA、MIN、MAX、AND、OR、NOT、CONCAT、TEXT、DATE、TODAY、LOOKUP はすべて `unsupported`。 |
+| 追加指定10個 | 実装済み0、新規10。全10呼出しが `unsupported` で、評価器の関数分岐にも該当名は0件だった。 |
+| 比較条件と未知関数 | 数値列の条件 `">=100"` は SUMIF と COUNTIF の両方で `formula_error / type_mismatch`。第7指示書にある等値比較のみが実装されていた。リスト外の `PLUGIN_FUTURE` は `unsupported`。 |
+
+4つの条件集計で列解決、比較と集計を共用した。数値は十進有理数のまま比較し、一致行の合計列だけを読む。IFERROR は IF の遅延評価機構を共用し、`formula_error` の場合だけ代替式を評価する。ABS / INT は既存の正確な数値表現、文字列4関数は Unicode スカラー値、EOMONTH は既存のグレゴリオ暦日型を使う。
+
+常設試験の境界値には、2の53乗を超える金額と小数、`ROUND(-2.5,0)=-3`、`INT(-1.5)=-2` と `ROUNDDOWN(-1.5,0)=-1`、補助平面の「𠮷」と結合用のゼロ幅接合子を含む文字列、1900年と2000年の2月末、月数が負の小数のケースを含めた。各新関数について空セルとエラーを通し、複数条件の一致・不一致、異なる table の混在、計算列のエラー、未知関数の読み書き往復も照合する。
+
+変更後の release バイナリで同じ33式を再実行した。追加10個はすべて期待値を返し、条件 `">=100"` に対して COUNTIF は3、SUMIF は318になった。掲載済み20個の通常式とリスト外関数の応答は起点と一致した。33式すべての保存文字列とファイルの全バイトを再照合した（`target/batch79/after-functions.json`）。
+
+IFERROR の導入時に、循環から回復した値をキャッシュすると読取り範囲で答えが変わる例を実測した。C1 を `= IFERROR(C2,10)`、C2 を `= IFERROR(C1,20)` とすると、修正前の C2 は単独で10、C1:C2 をまとめて読むと20だった。循環を検出した評価の値を次のセルに再利用しないようにし、最終 release で単独・範囲とも C1=20、C2=10 を確認した。単純な自己参照は `circular_reference`、それを別セルの IFERROR で受けると指定した42になった。修正前後の照合値は `target/batch79/precheck/cycle-before.json` と `target/batch79/cycle-probe.json`。常設試験は正順・逆順のどちらでも各セルを単独で読んだ結果と一致することを検証する。
+
+### 全回帰
+
+最終ソースの実行は 2026-12-08T18:06:57Z から 2026-12-08T18:42:46Z まで。第78のテスト名と実行回数を照合し、既存418件をすべて再実行した。追加15件のうち10件は各新関数の通常・境界例、5件は条件集計の共通比較、範囲の型とエラー伝播、未知関数の保存往復、table の行内評価、循環参照回復時の読取り順を検証する。製品 release の成功名と Cargo の `--list` も一致した。
+
+| 対象 | 第78 成功 | 第79 成功 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|
+| 製品 release | 283 | 298 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| Chrome 互換 | 3 | 3 | 0 | 0 |
+| 公開スキーマ・台帳（Node.js） | 2 | 2 | 0 | 0 |
+| 合計 | 418 | 433 | 0 | 0 |
+
+Cargo にはすべて `TMPDIR=/tank/userdata/codex-tmp` を指定し、第78の依存・ビルドキャッシュを使った。製品は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`。デスクトップは GUI 有効・無効の両構成を実行した。共有ツリーの下に置いた別クローンでは Cargo が親 workspace まで探索するため、デスクトップだけは 共有 workspace の外にある tmpfs に別クローンのソースを複写し、crates 配下139ファイルのバイト一致を照合した（`target/batch79/desktop-source.json`）。共同編集は専用 manifest、サービスは最終 release バイナリを使う Python の unittest、Chrome と公開スキーマ・台帳は Node.js の test runner で実行した。
+
+製品・デスクトップ・共同編集の fmt は3構成とも差分0・出力0バイト。デスクトップ両構成を含む clippy は4構成とも `--all-targets -- -D warnings` で警告0。上表のほか、localhost の HTTP スモークは4文書すべてで成功し、serde_json の `preserve_order` は無効だった。製品のテスト名照合後に `cargo build --release --locked --offline --workspace --bins` を再実行し、office-mcp・office-inspect・office-web の SHA-256 が、サービス・Chrome・関数の実測に渡した3本とすべて一致した。集計は `target/batch79/regression-summary.json`、結果・終了コード・時刻は同ディレクトリの `log/` に保存した。
+
+### 要確認と独立判定
+
+- 実測で判明した掲載済み13個（上表）の実装時期は監督側判断。4.5 に仕様と実装待ちを併記した。TEXT の書式対応範囲の決定、TODAY の評価日を複数端末で固定する方法も、実装に先立って確認する。
+- LOOKUP は別紙1にある VLOOKUP 相当の名前と意味を引き継いだ。Excel の旧 LOOKUP と名前が重なるため、改名・検索方式の見直しは監督側の判断待ち。
+- 相互参照する複数の IFERROR に異なる代替値がある場合、循環全体で1つの代替値を選ぶ規則が必要かは監督側判断。現行の各セルからの評価結果と読取り順の照合値を上に記録した。
+- 見送った次候補は次のとおり。検索の VLOOKUP / XLOOKUP / INDEX / MATCH、集計の SUBTOTAL / SUMPRODUCT、文字列・型変換の VALUE / FIND / SUBSTITUTE / TRIM、日付分解の YEAR / MONTH / DAY、条件分岐の IFS、値の判定の ISBLANK / ISNUMBER / ISERROR。いずれも監督側の Neon 調査で必須層に挙がったが、D-033 の30個枠を今回の採用分で使い切ったため、採用は次回の判断に残す。
+- 見出しの `level` 既定値、MCP `doc_insert_block` の構文固有属性の補完は引き続き監督側・Shota の判断待ち。
+- 第79バッチの D-013 独立判定は監督側の手配待ち。

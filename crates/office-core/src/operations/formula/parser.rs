@@ -1,3 +1,6 @@
+mod aggregate;
+mod scalar;
+
 use super::*;
 use num_traits::ToPrimitive;
 
@@ -38,21 +41,6 @@ fn limit(q: BigRational) -> Result<Scalar> {
     }
     Ok(Scalar::Number(q))
 }
-fn numeric_column(c: &Column) -> bool {
-    matches!(c.column_type.as_str(), "number" | "currency" | "formula")
-}
-fn criterion_type(c: &Column, test: &Scalar) -> bool {
-    match test {
-        Scalar::Number(_) => numeric_column(c),
-        Scalar::Stored(Value::Bool(_)) => c.column_type == "bool",
-        Scalar::Stored(Value::String(_)) => matches!(
-            c.column_type.as_str(),
-            "text" | "enum" | "date" | "datetime" | "link" | "attachment"
-        ),
-        _ => false,
-    }
-}
-
 struct Parser<'s, 'e, 'b> {
     input: &'s str,
     evaluator: &'e mut Evaluator<'b>,
@@ -228,8 +216,8 @@ impl<'s> Parser<'s, '_, '_> {
             Ok(left)
         }
     }
-    /// Locate an IF arm without evaluating the unselected expression.
-    fn arm(&mut self) -> Result<&'s str> {
+    /// Slice one argument of a lazy function without evaluating it.
+    fn argument_source(&mut self) -> Result<&'s str> {
         let mut nesting = 0;
         let mut quoted = false;
         let mut escaped = false;
@@ -248,7 +236,7 @@ impl<'s> Parser<'s, '_, '_> {
                     ',' | ')' if nesting == 0 => {
                         let (arm, rest) = self.input.split_at(i);
                         if arm.trim().is_empty() {
-                            return Err(syntax("IF の返す値を指定してください。"));
+                            return Err(syntax("引数に式を指定してください。"));
                         }
                         self.input = rest;
                         return Ok(arm);
@@ -259,7 +247,7 @@ impl<'s> Parser<'s, '_, '_> {
                 }
             }
         }
-        Err(syntax("IF の引数または閉じ括弧が不足しています。"))
+        Err(syntax("引数または閉じ括弧が不足しています。"))
     }
     fn function(&mut self, name: &str, depth: usize) -> Result<Scalar> {
         let op = name.to_ascii_uppercase();
@@ -269,9 +257,9 @@ impl<'s> Parser<'s, '_, '_> {
                     return Err(mismatch());
                 };
                 self.expect(',')?;
-                let yes = self.arm()?;
+                let yes = self.argument_source()?;
                 self.expect(',')?;
-                let no = self.arm()?;
+                let no = self.argument_source()?;
                 evaluate_input(
                     if test { yes } else { no },
                     self.evaluator,
@@ -279,7 +267,24 @@ impl<'s> Parser<'s, '_, '_> {
                     depth,
                 )?
             }
-            "SUM" | "COUNTIF" | "SUMIF" => self.aggregate(&op, depth)?,
+            "IFERROR" => {
+                let first = self.argument_source()?;
+                self.expect(',')?;
+                let fallback = self.argument_source()?;
+                match evaluate_input(first, self.evaluator, self.scope, depth) {
+                    Err(e) if e.code == "formula_error" => {
+                        evaluate_input(fallback, self.evaluator, self.scope, depth)?
+                    }
+                    result => result?,
+                }
+            }
+            "SUM" | "COUNTIF" | "SUMIF" | "COUNTIFS" | "SUMIFS" => self.aggregate(&op, depth)?,
+            "ABS" | "INT" => match self.comparison(depth)?.numeric()? {
+                Some(n) => limit(if op == "ABS" { n.abs() } else { n.floor() })?,
+                None => Scalar::Stored(Value::Null),
+            },
+            "LEFT" | "RIGHT" | "MID" | "LEN" => self.text_function(&op, depth)?,
+            "EOMONTH" => self.end_of_month(depth)?,
             "ROUND" | "ROUNDDOWN" | "ROUNDUP" => {
                 let n = self.expression(1, depth)?.numeric()?.ok_or_else(mismatch)?;
                 self.expect(',')?;
@@ -303,55 +308,5 @@ impl<'s> Parser<'s, '_, '_> {
         };
         self.expect(')')?;
         Ok(v)
-    }
-    fn aggregate(&mut self, op: &str, depth: usize) -> Result<Scalar> {
-        let first = self.name()?;
-        let (t, col) = self.evaluator.range_column(self.scope, first)?;
-        let mut criterion = None;
-        let mut sum = col;
-        if op != "SUM" {
-            self.expect(',')?;
-            let test = self.expression(1, depth)?;
-            if !criterion_type(col, &test) {
-                return Err(mismatch());
-            }
-            criterion = Some(test);
-            if op == "SUMIF" {
-                self.expect(',')?;
-                let last = self.name()?;
-                let (other, c) = self.evaluator.range_column(self.scope, last)?;
-                if t.id != other.id {
-                    return Err(error(
-                        "range_mismatch",
-                        "条件列と集計列は同じ明細表で指定してください。",
-                    ));
-                }
-                sum = c;
-            }
-        }
-        if op != "COUNTIF" && !numeric_column(sum) {
-            return Err(mismatch());
-        }
-        let mut total = BigRational::zero();
-        for r in &t.rows {
-            if let Some(test) = &criterion {
-                let v = self.evaluator.row_value(t, r, col)?;
-                if v == Scalar::Stored(Value::Null) {
-                    continue;
-                }
-                if !criterion_type(col, &v) {
-                    return Err(mismatch());
-                }
-                if v != *test {
-                    continue;
-                }
-            }
-            if op == "COUNTIF" {
-                total += BigInt::from(1);
-            } else if let Some(v) = self.evaluator.row_value(t, r, sum)?.numeric()? {
-                total += v;
-            }
-        }
-        limit(total)
     }
 }

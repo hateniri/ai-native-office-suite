@@ -293,3 +293,6 @@ fn invoice_formulas_compare_exact_values_and_only_evaluate_the_selected_if_arm()
     set_cell(&mut v, "B13", json!("= IF(true, 1 / 0, 7)"));
     assert_eq!(calculate(&v, "B13").unwrap_err().kind, Some("div_by_zero"));
 }
+
+#[path = "forms/formula_functions.rs"]
+mod formula_functions;

@@ -109,6 +109,7 @@ pub struct Evaluator<'a> {
     book: Option<&'a SheetFile>,
     cache: HashMap<Key, Scalar>,
     active: HashSet<Key>,
+    saw_cycle: bool,
 }
 impl<'a> Evaluator<'a> {
     pub fn new(book: &'a SheetFile) -> Self {
@@ -119,6 +120,7 @@ impl<'a> Evaluator<'a> {
             book,
             cache: HashMap::new(),
             active: HashSet::new(),
+            saw_cycle: false,
         }
     }
 
@@ -126,17 +128,25 @@ impl<'a> Evaluator<'a> {
         if let Some(cached) = self.cache.get(key) {
             return Ok(cached.clone());
         }
+        if self.active.is_empty() {
+            self.saw_cycle = false;
+        }
         if self.active.len() >= MAX_DEPTH {
             return Err(Problem::unsupported("参照の深さが上限を超えています。"));
         }
         if !self.active.insert(key.clone()) {
+            self.saw_cycle = true;
             return Err(error("circular_reference", "式が循環参照しています。"));
         }
         let result = parser::evaluate(formula, self, scope);
         self.active.remove(key);
         match result {
             Ok(value) => {
-                self.cache.insert(key.clone(), value.clone());
+                // An IFERROR fallback reached through a cycle can depend on which
+                // cell was already active. Recompute it for the next root cell.
+                if !self.saw_cycle {
+                    self.cache.insert(key.clone(), value.clone());
+                }
                 Ok(value)
             }
             Err(mut e) => {
