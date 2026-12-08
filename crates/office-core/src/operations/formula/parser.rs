@@ -77,6 +77,15 @@ impl<'s> Parser<'s, '_, '_> {
         self.input = tail;
         Ok(name)
     }
+    fn string_literal(&mut self) -> Result<String> {
+        let mut stream = serde_json::Deserializer::from_str(self.input).into_iter::<String>();
+        let literal = stream
+            .next()
+            .and_then(|s| s.ok())
+            .ok_or_else(|| syntax("文字列を二重引用符で閉じてください。"))?;
+        self.input = &self.input[stream.byte_offset()..];
+        Ok(literal)
+    }
     fn literal_number(&mut self) -> Result<Scalar> {
         let mut n = self
             .input
@@ -115,13 +124,7 @@ impl<'s> Parser<'s, '_, '_> {
             return Ok(v);
         }
         if self.input.starts_with('"') {
-            let mut stream = serde_json::Deserializer::from_str(self.input).into_iter::<String>();
-            let literal = stream
-                .next()
-                .and_then(|s| s.ok())
-                .ok_or_else(|| syntax("文字列を二重引用符で閉じてください。"))?;
-            self.input = &self.input[stream.byte_offset()..];
-            return Ok(Scalar::Stored(Value::String(literal)));
+            return Ok(Scalar::Stored(Value::String(self.string_literal()?)));
         }
         let named = |name: &str| {
             !name.is_empty()
@@ -278,12 +281,17 @@ impl<'s> Parser<'s, '_, '_> {
                     result => result?,
                 }
             }
+            "AVERAGE" | "COUNT" | "COUNTA" | "MIN" | "MAX" => self.column_aggregate(&op)?,
             "SUM" | "COUNTIF" | "SUMIF" | "COUNTIFS" | "SUMIFS" => self.aggregate(&op, depth)?,
+            "AND" | "OR" | "NOT" => self.logical(&op, depth)?,
+            "LOOKUP" => self.lookup(depth)?,
             "ABS" | "INT" => match self.comparison(depth)?.numeric()? {
                 Some(n) => limit(if op == "ABS" { n.abs() } else { n.floor() })?,
                 None => Scalar::Stored(Value::Null),
             },
-            "LEFT" | "RIGHT" | "MID" | "LEN" => self.text_function(&op, depth)?,
+            "LEFT" | "RIGHT" | "MID" | "LEN" | "CONCAT" => self.text_function(&op, depth)?,
+            "DATE" => self.date(depth)?,
+            "TODAY" => self.evaluator.today(),
             "EOMONTH" => self.end_of_month(depth)?,
             "ROUND" | "ROUNDDOWN" | "ROUNDUP" => {
                 let n = self.expression(1, depth)?.numeric()?.ok_or_else(mismatch)?;

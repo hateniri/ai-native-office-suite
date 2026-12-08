@@ -3,6 +3,7 @@ mod decimal;
 mod parser;
 use super::{CellText, Problem, Result, cell_address, cell_text, column, find_sheet};
 use crate::{Cell, Column, Id, LayoutSheet, Row, Sheet, SheetFile, TableSheet};
+use chrono::{Local, NaiveDate};
 pub(crate) use decimal::exact;
 use decimal::json_number;
 use num_bigint::BigInt;
@@ -110,6 +111,8 @@ pub struct Evaluator<'a> {
     cache: HashMap<Key, Scalar>,
     active: HashSet<Key>,
     saw_cycle: bool,
+    local_date: fn() -> NaiveDate,
+    evaluation_date: Option<NaiveDate>,
 }
 impl<'a> Evaluator<'a> {
     pub fn new(book: &'a SheetFile) -> Self {
@@ -121,7 +124,14 @@ impl<'a> Evaluator<'a> {
             cache: HashMap::new(),
             active: HashSet::new(),
             saw_cycle: false,
+            local_date: || Local::now().date_naive(),
+            evaluation_date: None,
         }
+    }
+
+    fn today(&mut self) -> Scalar {
+        let date = self.evaluation_date.get_or_insert_with(self.local_date);
+        Scalar::Stored(Value::String(date.to_string()))
     }
 
     fn formula(&mut self, key: &Key, scope: Scope<'a>, formula: &str) -> Result<Scalar> {
@@ -130,6 +140,7 @@ impl<'a> Evaluator<'a> {
         }
         if self.active.is_empty() {
             self.saw_cycle = false;
+            self.evaluation_date = None;
         }
         if self.active.len() >= MAX_DEPTH {
             return Err(Problem::unsupported("参照の深さが上限を超えています。"));
@@ -144,7 +155,8 @@ impl<'a> Evaluator<'a> {
             Ok(value) => {
                 // An IFERROR fallback reached through a cycle can depend on which
                 // cell was already active. Recompute it for the next root cell.
-                if !self.saw_cycle {
+                // A later root can also be evaluated on a different local date.
+                if !self.saw_cycle && self.evaluation_date.is_none() {
                     self.cache.insert(key.clone(), value.clone());
                 }
                 Ok(value)
@@ -235,18 +247,19 @@ impl<'a> Evaluator<'a> {
         }
         self.named(name)
     }
+    fn table(&self, scope: Scope<'a>, sheet: &str) -> Result<&'a TableSheet> {
+        match (self.book, scope) {
+            (Some(book), _) => match find_sheet(book, sheet).map_err(|_| reference(sheet))? {
+                Sheet::Table(t) => Ok(t),
+                _ => Err(mismatch()),
+            },
+            (None, Scope::Row(t, _)) if t.name == sheet => Ok(t),
+            _ => Err(reference(sheet)),
+        }
+    }
     fn range_column(&self, scope: Scope<'a>, name: &str) -> Result<(&'a TableSheet, &'a Column)> {
         let (t, c) = if let Some((sheet, c)) = name.rsplit_once('.') {
-            let book = self.book;
-            let table = match (book, scope) {
-                (Some(b), _) => match find_sheet(b, sheet).map_err(|_| reference(sheet))? {
-                    Sheet::Table(t) => t,
-                    _ => return Err(mismatch()),
-                },
-                (None, Scope::Row(t, _)) if t.name == sheet => t,
-                _ => return Err(reference(name)),
-            };
-            (table, c)
+            (self.table(scope, sheet)?, c)
         } else if let Scope::Row(t, _) = scope {
             (t, name)
         } else {
@@ -309,4 +322,33 @@ impl<'a> Evaluator<'a> {
 /// A single-table caller can evaluate row-local expressions without a workbook.
 pub fn computed_rows(table: &TableSheet) -> Result<Vec<Row>> {
     Evaluator::with_book(None).rows(table)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn today_and_dependent_cells_follow_the_date_on_a_later_read() {
+        let sheet: LayoutSheet = serde_json::from_value(json!({
+            "id":"01J9Z3K7Q8M2N4P6R8T0V2X402", "kind":"layout", "name":"日付",
+            "grid":{"columns":1,"rows":2}, "cells":[
+                {"ref":"A1","value":"= TODAY()"},
+                {"ref":"A2","value":"= CONCAT(A1,\"/\",TODAY())"}
+            ]
+        }))
+        .unwrap();
+        let mut eval = Evaluator::with_book(None);
+        eval.local_date = || NaiveDate::from_ymd_opt(2000, 2, 29).unwrap();
+        assert_eq!(
+            eval.layout_cell(&sheet, &sheet.cells[1]).unwrap(),
+            "2000-02-29/2000-02-29"
+        );
+        eval.local_date = || NaiveDate::from_ymd_opt(2000, 3, 1).unwrap();
+        assert_eq!(
+            eval.layout_cell(&sheet, &sheet.cells[1]).unwrap(),
+            "2000-03-01/2000-03-01"
+        );
+    }
 }

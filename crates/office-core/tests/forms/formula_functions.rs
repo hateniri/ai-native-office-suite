@@ -2,6 +2,9 @@ use super::{calculate, model, set_cell};
 use office_core::{Document, SaveMode, Sheet, load, operations::Evaluator, save};
 use serde_json::{Value, json};
 
+#[path = "column_functions.rs"]
+mod column_functions;
+
 fn eval(book: &mut Value, expr: &str) -> Result<Value, office_core::operations::Problem> {
     set_cell(book, "B13", json!(format!("= {expr}")));
     calculate(book, "B13")
@@ -50,6 +53,185 @@ fn iferror_preserves_success_and_only_evaluates_the_selected_fallback() {
             ("IFERROR(1,2,3)", "invalid_formula"),
         ],
     );
+}
+
+#[test]
+fn iferror_recovers_from_syntax_errors_in_its_first_argument() {
+    let mut book = model();
+    errors(
+        &mut book,
+        &[("1+", "invalid_formula"), ("IFERROR(1)", "invalid_formula")],
+    );
+    check(
+        &mut book,
+        &[("IFERROR(1+,0)", json!(0)), ("IFERROR(1,2+)", json!(1))],
+    );
+    errors(&mut book, &[("IFERROR(1+,2+)", "invalid_formula")]);
+    assert_eq!(
+        eval(&mut book, "IFERROR(PLUGIN_FUTURE(1),0)")
+            .unwrap_err()
+            .code,
+        "unsupported"
+    );
+}
+
+#[test]
+fn and_requires_every_argument_to_be_boolean() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[
+            ("and(true)", json!(true)),
+            ("AND(true,1=1,false)", json!(false)),
+        ],
+    );
+    errors(
+        &mut book,
+        &[
+            ("AND()", "invalid_formula"),
+            ("AND(true,)", "invalid_formula"),
+            ("AND(false,C1)", "type_mismatch"),
+            ("AND(true,0)", "type_mismatch"),
+            ("AND(false,1/0)", "div_by_zero"),
+        ],
+    );
+}
+
+#[test]
+fn or_evaluates_later_arguments_even_after_true() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[
+            ("OR(false)", json!(false)),
+            ("OR(false,1=2,true)", json!(true)),
+        ],
+    );
+    errors(
+        &mut book,
+        &[
+            ("OR()", "invalid_formula"),
+            ("OR(true,C1)", "type_mismatch"),
+            ("OR(true,-1)", "type_mismatch"),
+            ("OR(true,1/0)", "div_by_zero"),
+        ],
+    );
+}
+
+#[test]
+fn not_inverts_one_boolean() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[("NOT(true)", json!(false)), ("NOT(1=2)", json!(true))],
+    );
+    errors(
+        &mut book,
+        &[
+            ("NOT()", "invalid_formula"),
+            ("NOT(false,true)", "invalid_formula"),
+            ("NOT(C1)", "type_mismatch"),
+            ("NOT(0)", "type_mismatch"),
+            ("NOT(1/0)", "div_by_zero"),
+        ],
+    );
+}
+
+#[test]
+fn concat_joins_display_text_and_empty_cells_in_order() {
+    let mut book = model();
+    set_cell(
+        &mut book,
+        "B6",
+        json!([{"t":"text","text":"𠮷","marks":["bold"]}]),
+    );
+    check(
+        &mut book,
+        &[
+            (r#"CONCAT("京都")"#, json!("京都")),
+            ("CONCAT(C1)", json!("")),
+            (r#"CONCAT(B6,C1,"","野",LEFT("家屋"))"#, json!("𠮷野家")),
+        ],
+    );
+    errors(
+        &mut book,
+        &[
+            ("CONCAT()", "invalid_formula"),
+            (r#"CONCAT("円",-1)"#, "type_mismatch"),
+            ("CONCAT(false)", "type_mismatch"),
+            (r#"CONCAT("円",1/0)"#, "div_by_zero"),
+        ],
+    );
+}
+
+#[test]
+fn date_requires_integer_parts_and_a_real_four_digit_calendar_date() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[
+            ("DATE(2024,2,28+1)", json!("2024-02-29")),
+            ("DATE(2000,2,29)", json!("2000-02-29")),
+            ("DATE(0,1,1)", json!("0000-01-01")),
+            ("DATE(9999,12,31)", json!("9999-12-31")),
+        ],
+    );
+    errors(
+        &mut book,
+        &[
+            ("DATE(2024,1)", "invalid_formula"),
+            ("DATE(2024,1,1,1)", "invalid_formula"),
+            ("DATE(1900,2,29)", "invalid_date"),
+            ("DATE(2024,4,31)", "invalid_date"),
+            ("DATE(2024,0,1)", "invalid_date"),
+            ("DATE(2024,13,1)", "invalid_date"),
+            ("DATE(2024,1,0)", "invalid_date"),
+            ("DATE(-1,1,1)", "invalid_date"),
+            ("DATE(10000,1,1)", "invalid_date"),
+            ("DATE(1e99,1,1)", "invalid_date"),
+            ("DATE(2000.5,1,1)", "invalid_date"),
+            ("DATE(2000,2.5,1)", "invalid_date"),
+            ("DATE(2000,1,3/2)", "invalid_date"),
+            ("DATE(2000,1,C1)", "type_mismatch"),
+            (r#"DATE("2000",1,1)"#, "type_mismatch"),
+            ("DATE(2000,1,1/0)", "div_by_zero"),
+        ],
+    );
+}
+
+#[test]
+fn today_returns_the_local_calendar_day_and_accepts_no_arguments() {
+    use chrono::{Datelike, Local, NaiveDate};
+
+    let mut book = model();
+    set_cell(&mut book, "B13", json!("= TODAY()"));
+    let doc = load(&serde_json::to_vec(&book).unwrap()).unwrap();
+    let Document::Sheet(sheet) = &doc else {
+        panic!()
+    };
+    let Sheet::Layout(layout) = &sheet.sheets[1] else {
+        panic!()
+    };
+    let cell = layout.cells.iter().find(|c| c.reference == "B13").unwrap();
+    let saved = save(&doc, SaveMode::SingleText).unwrap();
+    let before = Local::now().date_naive();
+    let value = Evaluator::new(sheet).layout_cell(layout, cell).unwrap();
+    let after = Local::now().date_naive();
+    let text = value.as_str().unwrap();
+    let day = NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+    assert_eq!(text.len(), 10);
+    assert!(day == before || day == after);
+    let date = format!("DATE({},{},{})", day.year(), day.month(), day.day());
+    assert_eq!(eval(&mut book, &date).unwrap(), value);
+    errors(
+        &mut book,
+        &[
+            ("TODAY(1)", "invalid_formula"),
+            ("TODAY(1/0)", "invalid_formula"),
+        ],
+    );
+    assert_eq!(cell.value, "= TODAY()");
+    assert_eq!(save(&doc, SaveMode::SingleText).unwrap(), saved);
 }
 
 #[test]
@@ -364,9 +546,22 @@ fn conditional_ranges_must_share_a_table_and_only_selected_amounts_are_read() {
 
 #[test]
 fn unknown_functions_remain_unevaluated_across_iferror_and_file_roundtrips() {
+    check_unevaluated_roundtrip(
+        "= IFERROR(PLUGIN_FUTURE(1), 42)",
+        "= IFERROR(PLUGIN_FUTURE(数量), 99)",
+    );
+}
+
+#[test]
+fn text_stays_unevaluated_and_retains_its_format_argument_on_save() {
+    check_unevaluated_roundtrip(
+        r#"= IFERROR(TEXT(109,"0"), 42)"#,
+        r##"= TEXT(数量,"#,##0")"##,
+    );
+}
+
+fn check_unevaluated_roundtrip(formula: &str, column_formula: &str) {
     let mut source = model();
-    let formula = "= IFERROR(PLUGIN_FUTURE(1), 42)";
-    let column_formula = "= IFERROR(PLUGIN_FUTURE(数量), 99)";
     set_cell(&mut source, "B13", json!(formula));
     source["sheets"][0]["columns"][4]["formula"] = json!(column_formula);
     let doc = load(&serde_json::to_vec(&source).unwrap()).unwrap();

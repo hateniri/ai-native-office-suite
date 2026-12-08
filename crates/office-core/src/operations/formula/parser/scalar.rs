@@ -25,9 +25,43 @@ fn text_index(value: Scalar, minimum: u8) -> Result<usize> {
     Ok(n.to_integer().to_usize().unwrap_or(usize::MAX))
 }
 
+fn invalid_date() -> Problem {
+    error("invalid_date", "4桁の年を持つ実在する暦日が必要です。")
+}
+
 impl Parser<'_, '_, '_> {
+    fn boolean(&mut self, depth: usize) -> Result<bool> {
+        match self.comparison(depth)? {
+            Scalar::Stored(Value::Bool(value)) => Ok(value),
+            _ => Err(mismatch()),
+        }
+    }
+
+    pub(super) fn logical(&mut self, op: &str, depth: usize) -> Result<Scalar> {
+        let mut result = self.boolean(depth)?;
+        if op == "NOT" {
+            result = !result;
+        } else {
+            while self.take(',') {
+                let next = self.boolean(depth)?;
+                result = if op == "AND" {
+                    result && next
+                } else {
+                    result || next
+                };
+            }
+        }
+        Ok(Scalar::Stored(Value::Bool(result)))
+    }
+
     pub(super) fn text_function(&mut self, op: &str, depth: usize) -> Result<Scalar> {
-        let s = text(self.comparison(depth)?)?;
+        let mut s = text(self.comparison(depth)?)?;
+        if op == "CONCAT" {
+            while self.take(',') {
+                s.push_str(&text(self.comparison(depth)?)?);
+            }
+            return Ok(Scalar::Stored(Value::String(s)));
+        }
         let chars = s.chars();
         let result: String = match op {
             "LEN" => {
@@ -59,8 +93,28 @@ impl Parser<'_, '_, '_> {
         Ok(Scalar::Stored(Value::String(result)))
     }
 
+    fn date_part(&mut self, depth: usize) -> Result<u32> {
+        let n = self.comparison(depth)?.numeric()?.ok_or_else(mismatch)?;
+        if !n.is_integer() {
+            return Err(invalid_date());
+        }
+        n.to_integer().to_u32().ok_or_else(invalid_date)
+    }
+
+    pub(super) fn date(&mut self, depth: usize) -> Result<Scalar> {
+        let year = self.date_part(depth)?;
+        self.expect(',')?;
+        let month = self.date_part(depth)?;
+        self.expect(',')?;
+        let day = self.date_part(depth)?;
+        if year > 9999 {
+            return Err(invalid_date());
+        }
+        let date = NaiveDate::from_ymd_opt(year as i32, month, day).ok_or_else(invalid_date)?;
+        Ok(Scalar::Stored(Value::String(date.to_string())))
+    }
+
     pub(super) fn end_of_month(&mut self, depth: usize) -> Result<Scalar> {
-        let invalid_date = || error("invalid_date", "4桁の年を持つ実在する暦日が必要です。");
         let Scalar::Stored(Value::String(s)) = self.comparison(depth)? else {
             return Err(mismatch());
         };

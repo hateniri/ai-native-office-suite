@@ -67,6 +67,77 @@ impl<'a> Criterion<'a> {
 }
 
 impl<'b> Parser<'_, '_, 'b> {
+    pub(super) fn column_aggregate(&mut self, op: &str) -> Result<Scalar> {
+        let name = self.name()?;
+        if !self.input.trim_start().starts_with(')') {
+            return Err(syntax("集計対象の列を1つ指定してください。"));
+        }
+        let (table, col) = self.evaluator.range_column(self.scope, name)?;
+        if op != "COUNTA" && !numeric_column(col) {
+            return Err(mismatch());
+        }
+        let mut count = 0usize;
+        let mut total = BigRational::zero();
+        let mut extreme = None;
+        for row in &table.rows {
+            match self.evaluator.row_value(table, row, col)? {
+                Scalar::Stored(Value::Null) => continue,
+                _ if op == "COUNTA" => {}
+                Scalar::Number(n) => match op {
+                    "AVERAGE" => total += n,
+                    "MIN" if extreme.as_ref().is_none_or(|v| &n < v) => extreme = Some(n),
+                    "MAX" if extreme.as_ref().is_none_or(|v| &n > v) => extreme = Some(n),
+                    _ => {}
+                },
+                _ => return Err(mismatch()),
+            }
+            count += 1;
+        }
+        match op {
+            "AVERAGE" if count == 0 => {
+                Err(error("div_by_zero", "平均の対象となる数値がありません。"))
+            }
+            "AVERAGE" => limit(total / BigInt::from(count)),
+            "MIN" | "MAX" => extreme.map_or(Ok(Scalar::Stored(Value::Null)), limit),
+            _ => Ok(Scalar::Number(BigRational::from_integer(count.into()))),
+        }
+    }
+
+    fn lookup_name(&mut self) -> Result<String> {
+        self.input = self.input.trim_start();
+        if self.input.starts_with('"') {
+            self.string_literal()
+        } else {
+            self.name().map(str::to_owned)
+        }
+    }
+
+    pub(super) fn lookup(&mut self, depth: usize) -> Result<Scalar> {
+        let key = self.comparison(depth)?;
+        self.expect(',')?;
+        let range = self.lookup_name()?;
+        self.expect(',')?;
+        let name = self.lookup_name()?;
+        if !self.input.trim_start().starts_with(')') {
+            return Err(syntax("LOOKUP には値、範囲、返却列を指定してください。"));
+        }
+        let table = self
+            .evaluator
+            .table(self.scope, &range)
+            .map_err(|_| reference(&range))?;
+        let first = table.columns.first().ok_or_else(|| reference(&range))?;
+        let result = column(table, &name).map_err(|_| reference(&name))?;
+        for row in &table.rows {
+            if self.evaluator.row_value(table, row, first)?.equals(&key) {
+                return self.evaluator.row_value(table, row, result);
+            }
+        }
+        Err(error(
+            "unresolved_reference",
+            format!("「{range}」に該当する行がありません。"),
+        ))
+    }
+
     fn column_in(&mut self, t: &TableSheet) -> Result<&'b Column> {
         let name = self.name()?;
         let (other, col) = self.evaluator.range_column(self.scope, name)?;
