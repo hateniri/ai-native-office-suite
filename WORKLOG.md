@@ -6293,3 +6293,55 @@ D-041 は2026-12-08の Shota 決定で、空の属性 `{}` の扱いをすべて
 D-041 と全回帰の記録を `f40d28bf92639438fc394e427d964ca656c68359` で main に push した。2026-12-08T14:36:00Z に `git ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD が一致した。GitHub から別に取得したクローンとも追跡対象398ファイル・93,596,562バイトがすべて一致し、両クローンの作業ツリーはクリーンだった。照合票は `target/batch77/implementation-push.json`。
 
 この反映記録を含む最終コミットの三者照合は `target/batch77/push-verification.json` に、共有ツリーの対象3文書とのバイト照合は `target/batch77/push-verification-workspace.json` に保存する。
+
+## 第78バッチ　決定台帳 D-032〜D-037 の収録（2026-12-08）
+
+開始時の共有ツリーの HEAD は `e1b8e19`、取得済みの `origin/main` は `5d1c057` で、追跡ファイルの変更と未追跡ファイルがあった。GitHub の main から別クローンを作成し、15:01:24 UTC に `git ls-remote`、fetch 後の `origin/main`、作業クローンの HEAD が `5d1c057` で一致した。作業ツリーはクリーンだった。この時点で `docs/REVIEW_BATCH77.md` は公開 main に未収録だったため、指示どおり第77実装の最終コミットを起点にした。
+
+監督側の `target/batch78/INSTRUCTIONS.md` と全バイト一致する `docs/BATCH78_INSTRUCTIONS.md` だけを `24ece7d` で main に push した。15:01:34 UTC に再び三者一致とクリーンな作業ツリーを確認してから台帳を編集した。
+
+### 正本とのバイト照合
+
+監督側正本 `DECISIONS.md` に記録された Shota の決定6件（2026-12-07）を、指示書末尾の添付から取得した。公開台帳の D-038 見出しの開始位置で分割し、D-031 と D-038 の間に添付を挿入した。下表の各組をバイト列として直接比較し、すべて一致した。
+
+| 比較対象 | バイト数 | SHA-256 |
+|---|---:|---|
+| 起点と収録後の先頭から D-031 末尾まで | 42,509 | `7b90e55cbc0472a5bde017d33ef5d62cac0bc275da18a11a6cf877e9f4daf577` |
+| 添付と収録後の D-032〜D-037 | 8,454 | `563aeb11fa30388fce38b6db80f8a94e7fcdc4e713f835b3f32c9005b72d5e99` |
+| 起点と収録後の D-038 からファイル末尾まで | 4,580 | `c416dafeef3d55385fd1bf4b933fbc234e40f72c9101da1732c959325cfcc059` |
+| 起点の台帳全体と収録後の台帳から挿入部を取り除いたもの | 47,089 | `4c9b96840b2e44a8d2adae97cf126c9beb34139dacfaa927290a0cac82e37c6e` |
+
+収録後の台帳は55,543バイトで、差分は追加55行・削除0行。見出しの実測値は起点が35件（欠番 D-032〜D-037）、収録後が D-001〜D-041 の41件で、欠落・重複・順序違いはいずれも0件だった。各部のハッシュと全番号を `target/batch78/ledger-verification.json` に保存した。
+
+### 台帳整合の常設試験
+
+`crates/office-core/tests/decisions.test.cjs` は公開台帳から決定見出しを掲載順に読み、各番号を1から始まる通番と照合する。D-041 までの収録も要求するため、台帳末尾の D-041 が消えても検出できる。既存 CI の公開スキーマ検査を `node --test crates/office-core/tests/*.test.cjs` に広げ、push とプルリクエストのたびに両方の試験を実行する。
+
+同じ試験を第77の台帳にかけると、32番目で期待値 D-032 に対して D-038 が現れ、終了コード1になった。修正後の台帳では成功した。一時コピーでも、重複・順序の入れ替え・末尾の D-041 欠落・D-042 を飛ばした D-043 の追加がそれぞれ失敗し、正順で D-042 を追加した場合は成功した。負例の記録は `target/batch78/log/ledger-batch77-negative.log` と `target/batch78/ledger-probes.json` にある。
+
+### 全回帰
+
+15:04:10〜16:00:12 UTC の実行結果を第77の実行名・重複回数と照合した。既存417件の欠落は0件で、追加は台帳整合の1件。製品 release の実行名は Cargo の `--list` とも一致した。
+
+| 対象 | 第77 成功 | 第78 成功 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|
+| 製品 release | 283 | 283 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| Chrome 互換 | 3 | 3 | 0 | 0 |
+| 公開スキーマ・台帳（Node.js） | 1 | 2 | 0 | 0 |
+| 合計 | 417 | 418 | 0 | 0 |
+
+全 Cargo コマンドに `TMPDIR=/tank/userdata/codex-tmp` を指定した。第77の依存・ビルドキャッシュを利用し、別クローンのソースからビルドした office-mcp・office-inspect・office-web の release バイナリは3本とも第77の SHA-256 と一致した。製品は `RUST_TEST_THREADS=2 cargo test --release --locked --offline --workspace --no-fail-fast`、デスクトップは GUI 有効・無効、共同編集は専用 manifest で実行した。サービスは tmpfs 上の release バイナリと Python 仮想環境で `unittest discover -v -s tests`、Chrome 互換と公開スキーマ・台帳は `node --test` で実行した。第77で一度待受 URL の取得が時間切れになったサービスの `test_loopback_kill_restart_approve_and_reject` も今回は初回で成功した。
+
+製品・デスクトップ・共同編集の `cargo fmt --all --check` は全3構成で終了0・出力0バイト。デスクトップの両構成を含む `cargo clippy --all-targets -- -D warnings` は全4構成で警告0。表のほかに localhost の HTTP スモークも4文書すべてで成功した。集計は `target/batch78/regression-summary.json`、各実行のログ・終了コードは `target/batch78/log/` に保存した。
+
+第77独立判定 NG の理由である受け入れ条件2の欠落6件は、本バッチで解消した。製品コード・公開スキーマ・FORMAT_SPEC の差分は0件。
+
+### 要確認と独立判定
+
+- 属性を省略した見出しの `level` 既定値は監督側・Shota の判断待ち。
+- MCP の `doc_insert_block` が .jmd を新規生成する際の構文固有属性（見出しの深さ、リストの `ordered`、コードの `language`）の補い方は監督側の判断待ち。
+- 第78バッチの D-013 独立判定は監督側の手配待ち。
