@@ -12,3 +12,6 @@ zip = { version = "4", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+quick-xml = "0.41"

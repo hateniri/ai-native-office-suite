@@ -74,3 +74,34 @@ python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus
 `report/report.html` が閲覧用、`report/report.json` と `report/files/` が集計と再照合用。最後のコマンドは原票の数式キャッシュと罫線をセル単位で照合し、`office-inspect` で各帳票の再保存時のハッシュを確認する。別プロセスで生成した `repeat/` とも全バイトを比較する。CONV-9 では316式を評価し、原票にキャッシュがある294式が一致した。自作通常版の22式はキャッシュ欠落を確認し、計算値を標本の期待値と照合する。手直し候補は666件で、罫線は小樽市の物品請求書の斜線18辺。
 
 CONV-5 の測定は修正前が `332220d`（9,511件）、修正後が `215f972`（9,490件）。各コミットの手順と入力台帳で再現できる。帳票別の測定値、制約、両版の `report.json` の SHA-256 は [CONV-5 の作業記録](../WORKLOG.md#conv-5) にある。
+
+## CONV-10 の XML 差分テスト
+
+[差分台帳（TSV）](conv10-differences.tsv) は入力台帳と同じ順序の33行。32件の XLSX について、公開関数 `read_xlsx` が返す LayoutIR と、テスト専用の quick-xml が ZIP 内のリレーションシップをたどって読んだ結果を比較する。比較項目はシート名・順序・表示状態、空の書式付きセルを含むセル集合、値の型と内容、共有数式を展開した後の式本文、キャッシュの有無と型付き値。スタイルは各セルの罫線（辺・線種・斜線の向き）を対象とする。フォント、塗り、配置、数値書式は今回の台帳の対象外とした。
+
+`match` は全比較項目の一致を表す。`field/tokorozawa_advance.xls` の `unsupported_biff` は OLE ヘッダー、自前側の OLE2 非対応エラー、oracle 側の ZIP 読み取りエラーを確認した結果で、セル数の欄は `-` になる。差分や読込失敗があれば、各行の `differences` に場所・項目・両側の値またはエラー理由を JSON 配列で記録し、試験は失敗する。
+
+全件の再実行はリポジトリ直下で行う。準備済みの入力があれば、2行目の `CONV10_INPUTS` にそのディレクトリを指定できる。各入力の SHA-256 は毎回検証する。
+
+```sh
+python3 corpus/prepare.py target/conv10-replay/inputs
+CONV10_INPUTS=target/conv10-replay/inputs CONV10_LEDGER=target/conv10-replay/checked.tsv \
+  cargo test --locked -p office-convert --test differential
+```
+
+`CONV10_LEDGER` は実測台帳の出力先で、省略できる。全件実行では実測台帳を収録済みの台帳とバイト比較する。`CONV10_INPUTS` を省略した通常の `cargo test` でも、同梱の16冊と Strict OOXML の合成入力が走る。
+
+### 合成入力の裁定台帳
+
+コーパス外の `strict.xlsx` の「控」シートで、修正前に生じた差分は次の4セル。いずれも自前側の欠陥で、修正後の両読取結果は右欄に一致した。表中の `\r` は実際の復帰文字（U+000D）を表す。
+
+| セル | 元 XML の条件 | 修正前の LayoutIR | 裁定した値・罫線 |
+| --- | --- | --- | --- |
+| A2 | 共有文字列の別々の `t` に `_x00` と `0D_` | `\r` | 文字列 `_x000D_` |
+| B2 | インライン文字列に同じ2ラン。続く1個の `t` 内ではエスケープを CDATA で分割 | `\r\r` | 文字列 `_x000D_` に復帰文字1個が続く |
+| A3 | 行に `s="1" customFormat="0"`。A列に独自の書式 | 行の左 medium・上 thin | 列の右 double |
+| A4 | 行に `s="1"`。行の `customFormat` は省略 | 行の左 medium・上 thin | 列の右 double |
+
+文字列のエスケープの単位は個々の `t` 要素。CONV-1 の制御文字復元を各要素内で完結させてから表示本文を連結する。[SpreadsheetML の t](https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.text?view=openxml-3.0.1)・[ST_Xstring の規則](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/d34ae755-c53f-4a44-a363-c6dd3ee018a4)
+
+行の書式 `s` は `customFormat` が真のときに適用する。同じ試験の A5 で有効な行書式を、B5 で明示的なセル書式を優先することも確認する。[SpreadsheetML の row 属性](https://c-rex.net/samples/ooxml/e1/Part4/OOXML_P4_DOCX_row_topic_ID0EIKD5.html)

@@ -13,7 +13,7 @@ struct RawCell {
     style: usize,
     reference: String,
     value: Option<String>,
-    inline: Option<String>,
+    inline: Option<strings::RichText>,
     formula: Option<String>,
     shared: Option<u32>,
 }
@@ -48,9 +48,8 @@ impl RawCell {
         if self.kind == "inlineStr" {
             return Ok(self
                 .inline
-                .as_deref()
-                .map(strings::unescape)
-                .map(|s| Value::String(s.into()))
+                .as_ref()
+                .map(|s| Value::String(s.as_str().into()))
                 .unwrap_or(Value::Empty));
         }
         let Some(v) = self.value.as_deref() else {
@@ -144,7 +143,8 @@ impl<'a> Worksheet<'a> {
         self.row = a.get("r").map(uint).transpose()?.unwrap_or(self.row + 1);
         Address::new(1, self.row)?;
         self.col = 0;
-        self.row_style = a.get("s").map(uint).transpose()?;
+        let custom_format = a.flag("customFormat", false)?;
+        self.row_style = a.get("s").map(uint).transpose()?.filter(|_| custom_format);
         if let Some(h) = a.get("ht") {
             self.sheet.rows.insert(self.row, number(h)?);
         }
@@ -302,6 +302,11 @@ impl<'a> Worksheet<'a> {
                 }
             }
             Event::End if is(&cell) => self.finish_cell()?,
+            Event::End if strings::inline_text(path) => {
+                if let Some(text) = &mut self.raw.inline {
+                    text.finish_run();
+                }
+            }
             Event::Start(a) => match path.leaf() {
                 "row" if is(&["worksheet", "sheetData", "row"]) => self.row(&a)?,
                 "c" if is(&cell) => self.open_cell(&a, warnings)?,
@@ -321,7 +326,7 @@ impl<'a> Worksheet<'a> {
                     self.raw.value = Some(String::new())
                 }
                 "is" if is(&["worksheet", "sheetData", "row", "c", "is"]) => {
-                    self.raw.inline = Some(String::new())
+                    self.raw.inline = Some(strings::RichText::default())
                 }
                 "dimension" if is(&["worksheet", "dimension"]) => {
                     self.sheet.declared_dimension = Some(address::range(a.req("ref")?)?.0)

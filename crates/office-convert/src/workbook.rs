@@ -157,7 +157,7 @@ fn read_parts<R: Read + Seek>(reader: R, warnings: &mut Vec<Warning>) -> Result<
     let mut shared = Vec::new();
     if let Some(part) = pkg.related(&book, "sharedStrings").map(String::from) {
         pkg.check_type(&part, "sharedStrings")?;
-        let mut text = String::new();
+        let mut text = strings::RichText::default();
         pkg.xml(&part, |p, e| strings::shared(p, e, &mut text, &mut shared))?;
     }
     let formats = if let Some(part) = pkg.related(&book, "styles").map(String::from) {

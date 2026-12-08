@@ -49,23 +49,47 @@ pub(crate) fn inline_text(path: &Path) -> bool {
     )
 }
 
+/// Each visible `<t>` is a separate ST_Xstring. An escape can span XML text
+/// events inside that element, but cannot span two rich-text runs.
+#[derive(Default)]
+pub(crate) struct RichText {
+    text: String,
+    run_start: usize,
+}
+
+impl RichText {
+    pub(crate) fn push_str(&mut self, s: &str) {
+        self.text.push_str(s);
+    }
+
+    pub(crate) fn finish_run(&mut self) {
+        let run = &self.text[self.run_start..];
+        if run.contains("_x") {
+            let decoded = unescape(run);
+            self.text.replace_range(self.run_start.., &decoded);
+        }
+        self.run_start = self.text.len();
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
 pub(crate) fn shared(
     path: &Path,
     event: Event,
-    text: &mut String,
+    text: &mut RichText,
     strings: &mut Vec<Rc<str>>,
 ) -> crate::Result<()> {
     path.root(Ns::Sheet, "sst")?;
+    let visible_text =
+        path.is(Ns::Sheet, &["sst", "si", "t"]) || path.is(Ns::Sheet, &["sst", "si", "r", "t"]);
     match event {
-        Event::Text(s)
-            if path.is(Ns::Sheet, &["sst", "si", "t"])
-                || path.is(Ns::Sheet, &["sst", "si", "r", "t"]) =>
-        {
-            text.push_str(&s)
-        }
+        Event::Text(s) if visible_text => text.push_str(&s),
+        Event::End if visible_text => text.finish_run(),
         Event::End if path.is(Ns::Sheet, &["sst", "si"]) => {
-            strings.push(unescape(text).into());
-            text.clear();
+            strings.push(std::mem::take(text).text.into());
         }
         _ => (),
     }

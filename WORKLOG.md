@@ -5072,3 +5072,45 @@ Claude Code による再チェックの判定は OK。語末シグマを含む�
 ### ISSUE-2 の判断確定と CONV-10 の開始（監督側の記録）
 
 2026-12-08、翔太さんが ISSUE-2（XML パーサーの選択）について案C を承認した。本番の読み取りは自前実装のまま、quick-xml（0.41 以上）は dev-dependencies に限定して差分テストの正解として使う。判断資料は監督側の ISSUE-2_DECISION_BRIEF.md。これを受けて CONV-10（差分テストハーネス）を開始する。oracle の不一致はそのまま正解にせず、CONV-1 の「捨てられない仕様リスト」を正として裁定する。
+
+## 2026-12-08 CONV-10　quick-xml と LayoutIR の差分照合（ISSUE-2 案C）
+
+`office-convert` の `[dev-dependencies]` に quick-xml 0.41 を追加し、`Cargo.lock` は **0.41.0** で固定した。配布クレートの MSRV は Rust 1.79、Edition は 2021。ワークスペースの Edition 2024、rustc・Cargo 1.100.0 でビルドした。指示書にある RustSec 2件の修正版はいずれも 0.41.0 以上。[quick-xml 0.41.0](https://docs.rs/crate/quick-xml/0.41.0)・[RUSTSEC-2026-0194](https://rustsec.org/advisories/RUSTSEC-2026-0194.html)・[RUSTSEC-2026-0195](https://rustsec.org/advisories/RUSTSEC-2026-0195.html)
+
+`cargo tree --locked --offline --workspace -e normal,build --target all` で quick-xml の出現は0件。`cargo tree --locked --offline -p office-convert -e normal,dev -i quick-xml` では `office-convert` からの開発依存1本だけを確認した。両方の出力は `target/conv10/tree-normal.txt`、`tree-dev.txt`。
+
+### 差分台帳と裁定
+
+同一の元バイトを自前の `read_xlsx` とテスト専用の quick-xml に渡した。oracle はパッケージとブックのリレーションシップから実際の XML 部品を特定し、シート名・順序・表示状態、セルの集合、型付き値、数式本文とキャッシュを読み取る。共有数式122セル（主セル28・従属94）は、主セルの式と座標から独立に展開した。スタイルは帳票で重要な罫線を選び、セル・行・列書式とスタイル継承を解決して、辺の線種と斜線の向きを照合した。フォント、塗り、配置、数値書式は今回の差分件数に含めていない。[差分テスト](crates/office-convert/tests/differential.rs)
+
+| 入力 | 照合範囲 | 修正前の差分 | 裁定 |
+| --- | --- | ---: | --- |
+| 台帳の XLSX 32冊 | 40シート、76,451セル、316数式、記録済みキャッシュ294件 | 0 | 全件一致 |
+| 台帳の旧形式1冊（所沢市の前金払請求書） | 入力ハッシュ、OLE ヘッダー、自前側の OLE2 非対応、oracle 側の ZIP 読取不可 | 0 | 期待どおり変換不可。セル比較の件数外 |
+| 追加の Strict OOXML 合成入力 `strict.xlsx` | 「控」シートの A2・B2・A3・A4 | 4セル | 原因2件とも自前側の欠陥として修正し、回帰試験を追加 |
+
+- **共有文字列とインライン文字列**　「控」A2・B2 では、異なる `t` にある `_x00` と `0D_` を連結した後にエスケープを復元したため、意図した7文字を復帰文字1個に変えていた。復元の単位を各 `t` にした。同じ `t` の中でテキストと CDATA に分かれたエスケープは復元する。
+- **行書式**　「控」A3・A4 では、`customFormat` が偽または省略された行の `s` を適用し、列の右二重線を行の左線・上線で上書きしていた。行書式の有効フラグを参照するよう修正した。A5・B5 は有効な行書式とセル個別書式の優先順位を確認する対照セル。
+
+全33入力の SHA-256 を検証し、入力別の件数を元 XML からも照合した。コーパス内の差分0件、合成入力の差分4件（2原因）、自前仕様を優先する裁定0件、要裁定0件。修正前のセル値と辺、自前仕様と照合した根拠、再実行方法を台帳に記録した。[33入力の差分台帳](corpus/conv10-differences.tsv)・[合成入力の裁定台帳](corpus/README.md#合成入力の裁定台帳)
+
+### コーパスの検算と決定性
+
+| 受入項目 | CONV-10 の実測 | CONV-9 との照合 |
+| --- | --- | --- |
+| 数式検算 | 評価316・一致294・不一致0・未照合22・未評価0 | 一致。未照合はすべて元 XLSX にキャッシュがない `missing_cache` |
+| 帳票区分 | そのまま使える5・手直しすれば使える27・変換不可1 | 一致 |
+| 手直し候補 | 666件 | 一致 |
+| 全体 JSON の SHA-256 | `1b682e4ccb1168f5eaf10a11495d38ee702080e1c892c677eeb1407ddb655e0b` | 一致 |
+
+修正後の `xlsx2report` を別プロセスで2回実行した。全体 JSON・HTML と32冊各3点の計98ファイルが再実行・CONV-9 保存版ともバイト一致した。全33入力の差分台帳も再実行でバイト一致し、SHA-256 は `3655e10a624e8c79f6391d47871117dc483d87584dbb09f4fa9a447b1f57298f`。レポートの集計・元 XML の照合は `target/conv10/final/corpus.log`、差分テストの通常実行と全件実行は `target/conv10/bundled-final.log`、`target/conv10/differential-final.log`。
+
+`xlsx2ir` でも修正前1回・修正後2回の標準出力、標準エラー、終了コードを各原票で比較した。32冊の LayoutIR 全体と旧形式1冊の診断がすべてバイト一致した。合成入力は修正前後で上記4セルだけが変わり、修正後の JSON は2回バイト一致した。記録は `target/conv10/ir-repeats.tsv` と `target/conv10/final-comparison.log`。
+
+### 全件試験と作業範囲
+
+`CONV10_INPUTS=target/conv10/inputs RUST_TEST_THREADS=4 cargo test --release --locked --offline --workspace --no-fail-fast` は doc-test を含む29スイート・262件が成功した。失敗・無視・除外は0件。office-mcp の標準入出力試験115件と期限試験 `composite_expires_parent_and_envelope_together` も全件実行で成功した。差分ハーネスの最終版はワークスペースの依存構成でも2テストとも再実行して成功し、同じ33行の台帳を出力した。意図的に入れたシート順、セル欠落・余分なセル、値・式・キャッシュ・罫線の7差分はすべて場所と項目を特定できた。
+
+`cargo fmt --all --check` は出力0バイト、`cargo clippy --locked --offline --workspace --all-targets -- -D warnings` は警告0。JMD・JSHEET・JSLIDE の Web スモーク試験3件と、Python ワークフローの39件（1,452.557秒）もすべて成功した。実行ログは `target/conv10/workspace.log`、`workspace-differential-final.log`、`fmt-final.log`、`clippy-final.log`、`web-smoke.log`、`workflow.log`、集計は `target/conv10/quality.log`。
+
+作業範囲は指定 worktree の `converter/conv-1`、起点は `5aa8010`。共有 Git 管理領域が読み取り専用のため、同じ作業ツリーを指す専用の管理領域 `target/conv10/git` を worktree 内に作成した。コミットと通常の push の宛先は `origin/converter/conv-1`。先端と作業ツリーの照合記録は `target/conv10/push-verification.txt`。

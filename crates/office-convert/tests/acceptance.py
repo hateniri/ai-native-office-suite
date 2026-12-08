@@ -8,7 +8,6 @@ import tempfile
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
-BINARY, CASE, MAX_EXPANDED = sys.argv[1:]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 S = "http://purl.oclc.org/ooxml/spreadsheetml/main"
 R = "http://purl.oclc.org/ooxml/officeDocument/relationships"
@@ -137,7 +136,7 @@ def archive(path, files):
     return path
 
 
-def spreadsheet(tmp):
+def strict_workbook(tmp):
     styles = f'''<styleSheet xmlns="{S}">
     <numFmts><numFmt numFmtId="176" formatCode="yyyy/mm/dd"/></numFmts>
     <fonts><font/><font><name val="明朝"/><sz val="13.5"/><b/><i/></font></fonts>
@@ -148,7 +147,8 @@ def spreadsheet(tmp):
     <cellXfs><xf/><xf xfId="1" borderId="1" numFmtId="176"/><xf borderId="2"/><xf borderId="3"/>
     <xf numFmtId="14"/></cellXfs></styleSheet>'''
     sst = f'''<z:sst xmlns:z="{S}"><z:si><z:r><z:t xml:space="preserve"> &#65;&amp;</z:t></z:r>
-    <z:rPh sb="0" eb="1"><z:t>かな</z:t></z:rPh><z:r><z:t>&#x65E5;_x000D__x005F_x000D__xD83D__xDE00_ </z:t></z:r></z:si></z:sst>'''
+    <z:rPh sb="0" eb="1"><z:t>かな</z:t></z:rPh><z:r><z:t>&#x65E5;_x000D__x005F_x000D__xD83D__xDE00_ </z:t></z:r></z:si>
+    <z:si><z:r><z:t>_x00</z:t></z:r><z:r><z:t>0D_</z:t></z:r></z:si></z:sst>'''
     formula = 'LOG10(C3)+$A3+C$2+$A$1+SUM(C3:D4)+&quot;A1&quot;+\'A1\'!B2+A1!B2+SUM(A:C)+SUM(2:4)+Table1[A1]'
     body = f'''<dimension ref="A1:XFD1048576"/><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
     <sheetFormatPr defaultColWidth="9.5" defaultRowHeight="15"/><cols><col min="2" max="3" width="2.2" hidden="true"/></cols>
@@ -173,9 +173,18 @@ def spreadsheet(tmp):
                   more_types={STYLES: MIME + "spreadsheetml.styles+xml", STRINGS: MIME + "spreadsheetml.sharedStrings+xml"},
                   more_rels=[("st", "styles", "/" + STYLES, ""), ("ss", "sharedStrings", "../" + STRINGS, ""),
                              ("s2", "worksheet", "../data/other.xml", "")])
-    other = worksheet('<sheetFormatPr zeroHeight="1"/><sheetData><row hidden="0"><c t="b"><f>TRUE()</f><v>1</v></c></row></sheetData>')
+    other = worksheet('''<sheetFormatPr zeroHeight="1"/><cols><col min="1" max="1" style="2"/></cols>
+    <sheetData><row hidden="0"><c t="b"><f>TRUE()</f><v>1</v></c></row>
+    <row><c t="s"><v>1</v></c><c t="inlineStr"><is><r><t>_x00</t></r><r><t>0D_</t></r>
+    <r><t>_x00<![CDATA[0D_]]></t></r></is></c></row>
+    <row s="1" customFormat="0"><c/></row><row s="1"><c/></row>
+    <row s="1" customFormat="1"><c/><c s="3"/></row></sheetData>''')
     files.update({STYLES: styles, STRINGS: sst, "data/other.xml": other})
-    doc = json.loads(output(archive(tmp / "strict.xlsx", files)))
+    return archive(tmp / "strict.xlsx", files)
+
+
+def spreadsheet(tmp):
+    doc = json.loads(output(strict_workbook(tmp)))
     first, second = doc["sheets"]
     assert doc["page_defaults"]["paper_size"] == 1 and doc["page_defaults"]["fit_to_width"] == 1
     assert doc["date_1904"] and [first["visibility"], second["visibility"]] == ["veryHidden", "hidden"]
@@ -185,6 +194,12 @@ def spreadsheet(tmp):
     assert first["default_column_width"] == 9.5 and first["default_row_height"] == 15
     assert second["default_rows_hidden"] and second["visible_rows"] == [1]
     assert second["cells"][0]["cached_value"] == typed("boolean", True)
+    controls = {cell["ref"]: cell for cell in second["cells"]}
+    assert controls["A2"]["value"] == typed("string", "_x000D_")
+    assert controls["B2"]["value"] == typed("string", "_x000D_\r")
+    assert controls["A3"]["style"]["borders"] == controls["A4"]["style"]["borders"] == {"right": "double"}
+    assert controls["A5"]["style"]["borders"] == {"top": "thin", "left": "medium"}
+    assert controls["B5"]["style"]["borders"] == {"bottom": "dashed"}
     assert first["merges"] == ["A1:B2"]
     assert first["page"] == dict(orientation="landscape", paper_size=9, use_printer_defaults=True, fit_to_page=True, fit_to_width=2,
                                  fit_to_height=3, print_areas=["A1:C4", "E1:E5"], row_breaks=[12], column_breaks=[5],
@@ -388,6 +403,10 @@ def large(tmp):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "write_strict_fixture":
+        strict_workbook(Path(sys.argv[2]))
+        sys.exit(0)
+    BINARY, CASE, MAX_EXPANDED = sys.argv[1:]
     scratch = FIXTURES.parents[3] / "target" / "conv1-tests"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
