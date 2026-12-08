@@ -33,6 +33,7 @@ fn appendix_manifest_accounts_for_every_payload_and_its_uncompressed_digest() {
     let manifest = manifest(EXAMPLE);
     schema().validate(&manifest).unwrap();
     let zip = ZipArchive::new(Cursor::new(EXAMPLE)).unwrap();
+    assert_eq!(zip.len(), 6);
     let mut unlisted: BTreeSet<_> = zip.file_names().collect();
     assert!(unlisted.remove("manifest.json"));
     assert_eq!(unlisted.len(), 5);
@@ -80,6 +81,19 @@ fn manifest_schema_accepts_passive_extensions_and_rejects_invalid_inventory() {
         *changed.pointer_mut(pointer).unwrap() = invalid;
         assert!(!schema.is_valid(&changed), "{pointer}");
     }
+    for pointer in [
+        "/pack_version",
+        "/pack_id",
+        "/version",
+        "/schema_version",
+        "/files/0/path",
+        "/files/0/sha256",
+    ] {
+        let mut changed = pack.clone();
+        let value = changed.pointer_mut(pointer).unwrap();
+        *value = json!(format!("{}\n", value.as_str().unwrap()));
+        assert!(!schema.is_valid(&changed), "{pointer}");
+    }
     pack.as_object_mut().unwrap().remove("kind");
     assert!(!schema.is_valid(&pack));
 }
@@ -88,9 +102,14 @@ fn manifest_schema_accepts_passive_extensions_and_rejects_invalid_inventory() {
 fn delegation_fills_the_four_declared_fields_and_reopens_as_an_ordinary_document() {
     let definitions: Value =
         serde_json::from_slice(&member(EXAMPLE, "fields/delegation.json")).unwrap();
-    let names: BTreeSet<_> = definitions["fields"]
-        .as_array()
-        .unwrap()
+    let fields = definitions["fields"].as_array().unwrap();
+    assert_eq!(fields.len(), 4);
+    assert!(
+        fields
+            .iter()
+            .all(|field| field["required"].as_bool() == Some(true))
+    );
+    let names: BTreeSet<_> = fields
         .iter()
         .map(|field| field["name"].as_str().unwrap())
         .collect();

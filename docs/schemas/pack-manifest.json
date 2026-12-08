@@ -9,16 +9,16 @@
   ],
   "properties": {
     "kind": { "const": "choba-pack" },
-    "pack_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)$" },
-    "pack_id": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+    "pack_version": { "type": "string", "pattern": "^1\\.(0|[1-9][0-9]*)(?![\\s\\S])" },
+    "pack_id": { "type": "string", "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}(?![\\s\\S])" },
     "name": { "$ref": "#/$defs/label" },
     "version": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])"
     },
     "publisher": { "$ref": "#/$defs/label" },
     "industry": { "$ref": "#/$defs/label" },
-    "schema_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "schema_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?![\\s\\S])" },
     "license": { "$ref": "#/$defs/label" },
     "files": {
       "type": "array",
@@ -30,9 +30,9 @@
         "properties": {
           "path": {
             "type": "string",
-            "pattern": "^(templates/[a-z][a-z0-9-]*\\.(jmd|jsheet)|(fields|checks|workflows)/[a-z][a-z0-9-]*\\.json|ai/[a-z][a-z0-9-]*\\.txt)$"
+            "pattern": "^(templates/[a-z][a-z0-9-]*\\.(jmd|jsheet)|(fields|checks|workflows)/[a-z][a-z0-9-]*\\.json|ai/[a-z][a-z0-9-]*\\.txt)(?![\\s\\S])"
           },
-          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}(?![\\s\\S])" }
         },
         "additionalProperties": true
       },
