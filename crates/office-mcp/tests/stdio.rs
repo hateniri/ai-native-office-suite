@@ -129,6 +129,14 @@ fn edit_move_confirm_delete_and_replay_blocks() {
     scenario("document_changes");
 }
 #[test]
+fn empty_attrs_in_document_edits_preserve_legacy_blocks() {
+    scenario("empty_attrs_in_document_edit");
+}
+#[test]
+fn empty_attrs_in_rich_cells_survive_a_second_mcp_edit() {
+    scenario("empty_attrs_in_rich_cells");
+}
+#[test]
 fn editing_and_generating_packages_publish_the_canonical_main_hash() {
     scenario("package_edits");
 }

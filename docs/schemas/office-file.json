@@ -770,15 +770,11 @@
             },
             "then": {
               "type": "object",
-              "required": [
-                "attrs"
-              ],
               "properties": {
                 "attrs": {
                   "type": "object",
-                  "required": [
-                    "level"
-                  ],
+                  "if": { "minProperties": 1 },
+                  "then": { "required": ["level"] },
                   "properties": {
                     "level": {
                       "type": "integer",
@@ -801,12 +797,10 @@
               }
             },
             "then": {
-              "required": [
-                "attrs"
-              ],
               "properties": {
                 "attrs": {
-                  "$ref": "#/$defs/assetEmbedAttrs"
+                  "if": { "minProperties": 1 },
+                  "then": { "$ref": "#/$defs/assetEmbedAttrs" }
                 }
               }
             }

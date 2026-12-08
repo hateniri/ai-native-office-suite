@@ -172,6 +172,7 @@ impl Check {
             }
             if let Block::Known(block) = b
                 && block.kind == BlockKind::Heading
+                && !block.attrs.is_empty()
                 && !block
                     .attrs
                     .get("level")

@@ -130,7 +130,7 @@ fn published_block_schema_accepts_only_current_embed_shapes() {
             true,
         ),
         ("columns", json!({}), false),
-        ("embed", json!({}), false),
+        ("embed", json!({}), true),
         ("embed", json!({"sheet": "集計"}), false),
         (
             "embed",
@@ -158,7 +158,7 @@ fn published_block_schema_accepts_only_current_embed_shapes() {
     }
     let block = &mut deck["slides"][0]["blocks"][0]["items"][0];
     block.as_object_mut().unwrap().remove("attrs");
-    assert!(!validator.is_valid(&deck));
+    assert!(validator.is_valid(&deck));
 }
 
 #[test]
@@ -488,6 +488,56 @@ fn empty_paragraph_attrs_have_the_same_model_and_canonical_bytes_as_omitted_attr
             load(&bytes(&deck)).unwrap_err().location,
             "/slides/0/blocks/0/items/0/attrs"
         );
+    }
+}
+
+#[test]
+fn empty_attrs_validate_for_every_standard_block_type() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let types = schema["$defs"]["block"]["if"]["properties"]["type"]["enum"]
+        .as_array()
+        .unwrap();
+    for kind in types {
+        let mut deck = json(PROPOSAL);
+        let note = &mut deck["slides"][0]["notes_blocks"][0];
+        assert!(note.get("attrs").is_none());
+        note["type"] = kind.clone();
+        assert!(validator.is_valid(&deck), "{kind} without attrs");
+        let absent = load(&bytes(&deck)).unwrap();
+        deck["slides"][0]["notes_blocks"][0]["attrs"] = json!({});
+        assert!(validator.is_valid(&deck), "{kind} with empty attrs");
+        let explicit = load(&bytes(&deck)).unwrap();
+        assert!(validate(&explicit).is_empty(), "{kind}");
+        assert_eq!(load(&canonical(&explicit)).unwrap(), explicit, "{kind}");
+
+        // Source-less JSON embeds are legacy opaque blocks, including their attrs key.
+        if kind == "embed" {
+            assert_eq!(json(&canonical(&explicit)), deck);
+        } else {
+            assert_eq!(explicit, absent, "{kind}");
+            assert_eq!(canonical(&explicit), canonical(&absent), "{kind}");
+        }
+    }
+}
+
+#[test]
+fn nonempty_heading_attrs_still_require_a_valid_level() {
+    let schema = json(include_bytes!("../../../docs/schemas/office-file.json"));
+    let validator = jsonschema::draft202012::new(&schema).unwrap();
+    let mut deck = json(PROPOSAL);
+    deck["slides"][0]["notes_blocks"][0]["type"] = json!("heading");
+    for (attrs, valid) in [
+        (json!({"style": "body"}), false),
+        (json!({"level": 0}), false),
+        (json!({"level": 7}), false),
+        (json!({"level": "1"}), false),
+        (json!({"level": 1, "x-style": {}}), true),
+        (json!({"level": 6}), true),
+    ] {
+        deck["slides"][0]["notes_blocks"][0]["attrs"] = attrs.clone();
+        assert_eq!(validator.is_valid(&deck), valid, "{attrs}");
+        assert_eq!(load(&bytes(&deck)).is_ok(), valid, "{attrs}");
     }
 }
 

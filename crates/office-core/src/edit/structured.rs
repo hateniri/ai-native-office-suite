@@ -278,13 +278,16 @@ fn omit_source_defaults(source: &mut Value, doc: &Document) {
 
 fn omit_block_defaults(raw: &mut Value, block: &Block) {
     if let Block::Known(block) = block {
-        if block.kind == BlockKind::Paragraph
+        if block.attrs.is_empty()
             && let Some(fields) = raw.as_object_mut()
-            && fields.get("type").and_then(Value::as_str) == Some("paragraph")
             && fields
                 .get("attrs")
                 .and_then(Value::as_object)
                 .is_some_and(serde_json::Map::is_empty)
+            && fields
+                .get("type")
+                .and_then(|ty| BlockKind::deserialize(ty).ok())
+                == Some(block.kind)
         {
             fields.remove("attrs");
         }
@@ -359,6 +362,26 @@ fn check_members(before: &Value, after: &Value, path: &str) -> Result<(), SaveEr
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn empty_attrs_on_an_opaque_source_block_are_protected_even_if_retyped() {
+        let mut deck: Value =
+            serde_json::from_slice(include_bytes!("../../../../tests/fixtures/proposal.jslide"))
+                .unwrap();
+        let note = &mut deck["slides"][0]["notes_blocks"][0];
+        note["type"] = json!("plugin.note");
+        note["attrs"] = json!({});
+        let source = serde_json::to_vec(&deck).unwrap();
+        let note = &mut deck["slides"][0]["notes_blocks"][0];
+        note["type"] = json!("quote");
+        note.as_object_mut().unwrap().remove("attrs");
+        let model = load(&serde_json::to_vec(&deck).unwrap()).unwrap();
+        let err = checked_json_save(Some(&source), model).unwrap_err();
+        assert_eq!(
+            err.0,
+            "保存すると項目 /slides/0/notes_blocks/0/attrs が失われます。"
+        );
+    }
 
     #[test]
     fn source_guard_rejects_lost_notes_and_opaque_members() {

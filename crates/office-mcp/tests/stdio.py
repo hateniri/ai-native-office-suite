@@ -270,6 +270,43 @@ def document_changes(binary, root):
         assert len(trash) == 1 and trash[0]["block"]["content"][0]["text"] == secret + "乙"
 
 
+def empty_attrs_in_document_edit(binary, root):
+    path = root / DOC
+    header, _ = path.read_text().split("\n---\n", 1)
+    path.write_text(header + "\n---\n\n::: columns\n旧段組みの本文\n:::\n\n{{embed:}}\n")
+    args = {"path": DOC}
+    with client(binary, root) as c:
+        original = c.call("doc_get", args)["blocks"]
+        assert [b["type"] for b in original] == ["columns", "embed"]
+        assert all("attrs" not in b for b in original)
+        added = c.call("doc_insert_block", {**args, "base_revision": 1, "position": {"index": 2},
+            "block": {"type": "quote", "attrs": {}, "children": [
+                {"type": "paragraph", "attrs": {}, "content": [{"t": "text", "text": "引用の本文"}]}]}})
+        assert added["revision"] == 2
+    with client(binary, root) as c:
+        *unchanged, quote = c.call("doc_get", args)["blocks"]
+        assert unchanged == original
+        assert quote["id"] == added["new_block_id"] and quote["type"] == "quote" and "attrs" not in quote
+        child, = quote["children"]
+        assert child["content"] == [{"t": "text", "text": "引用の本文"}] and "attrs" not in child
+
+
+def empty_attrs_in_rich_cells(binary, root):
+    schema = json.loads((ROOT / "docs/schemas/office-file.json").read_bytes())
+    kinds = schema["$defs"]["block"]["if"]["properties"]["type"]["enum"]
+    blocks = [{"id": f"01J9Z3K7Q8M2N4P6R8T0V2X4{i:02}", "type": kind, "attrs": {}}
+              for i, kind in enumerate(kinds)]
+    layout = {"path": BOOK, "sheet": "請求書"}
+    with client(binary, root) as c:
+        written = c.call("sheet_set_cell", {**layout, "ref": "A1", "value": blocks, "base_revision": 1})
+        edited = c.call("sheet_set_cell", {**layout, "ref": "A3", "value": "改訂", "base_revision": written["revision"]})
+        assert edited["revision"] == 3
+    with client(binary, root) as c:
+        cells = c.call("sheet_get_range", {**layout, "range": "A1:A3"})["cells"]
+        values = {cell["ref"]: cell["value"] for cell in cells}
+        assert values["A1"] == blocks and values["A3"] == "改訂"
+
+
 def sheet_changes(binary, root):
     p = root / BOOK
     a = {"path": BOOK, "sheet": "明細"}
@@ -468,7 +505,9 @@ def boundaries(binary, root):
 
 
 if __name__ == "__main__":
-    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots, computed_table, limits, boundaries, package_edits)}
+    cases = {f.__name__: f for f in (discovery, document_changes, sheet_changes, conflicts, web_snapshots,
+                                     computed_table, limits, boundaries, package_edits, empty_attrs_in_document_edit,
+                                     empty_attrs_in_rich_cells)}
     with tempfile.TemporaryDirectory(prefix="office-mcp-") as tmp:
         root = Path(tmp)
         for name in GOLDEN:
