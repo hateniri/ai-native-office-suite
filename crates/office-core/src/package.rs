@@ -57,8 +57,9 @@ fn at(path: &str, message: impl std::fmt::Display) -> LoadError {
 // zip 4 indexes the central directory by name and silently coalesces duplicates.
 // Compare its index with the number of actual central records. These three
 // 16-bit lengths (name, extra, comment) also delimit ZIP64 central records.
-fn check_directory(mut directory: &[u8], unique: usize) -> Result<(), LoadError> {
+pub(crate) fn check_directory(mut directory: &[u8], unique: usize) -> Result<(), LoadError> {
     let mut records = 0;
+    let mut names = BTreeSet::new();
     while directory.starts_with(b"PK\x01\x02") {
         let fields = directory
             .get(28..34)
@@ -70,6 +71,19 @@ fn check_directory(mut directory: &[u8], unique: usize) -> Result<(), LoadError>
                 .iter()
                 .map(|&v| usize::from(u16::from_le_bytes(v)))
                 .sum::<usize>();
+        let name_len = usize::from(u16::from_le_bytes([fields[0], fields[1]]));
+        let name = directory
+            .get(46..46 + name_len)
+            .ok_or_else(|| at("ZIP", "truncated member name"))?;
+        if !names.insert(name) {
+            return Err(at(
+                "ZIP",
+                format!(
+                    "duplicate ZIP member name: {}",
+                    String::from_utf8_lossy(name)
+                ),
+            ));
+        }
         directory = directory
             .get(size..)
             .ok_or_else(|| at("ZIP", "truncated central record"))?;

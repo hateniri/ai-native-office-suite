@@ -86,6 +86,61 @@ fn header_line(reader: &mut impl BufRead, remaining: &mut usize) -> Result<Strin
         .map_err(|_| Error::new(400, "ヘッダーの文字コードが不正です。"))
 }
 
+fn read_body(
+    reader: &mut impl BufRead,
+    headers: &std::collections::HashMap<String, String>,
+    limit: usize,
+) -> Result<Vec<u8>, Error> {
+    if headers.contains_key("transfer-encoding") {
+        return Err(Error::new(400, "Content-Length で送信してください。"));
+    }
+    let length: usize = headers
+        .get("content-length")
+        .ok_or_else(|| Error::new(411, "Content-Length が必要です。"))?
+        .parse()
+        .map_err(|_| Error::new(400, "Content-Length が不正です。"))?;
+    if length > limit {
+        return Err(Error::new(413, "一度に送れるデータ量を超えています。"));
+    }
+    let mut body = Vec::new();
+    let count = reader
+        .take(length as u64)
+        .read_to_end(&mut body)
+        .map_err(|_| Error::new(400, "データが途中で途切れました。"))?;
+    if count != length {
+        return Err(Error::new(400, "データが途中で途切れました。"));
+    }
+    Ok(body)
+}
+
+fn pack_name(encoded: &str) -> Result<String, Error> {
+    let invalid = || Error::new(400, "パッケージのファイル名が不正です。");
+    let mut name = Vec::new();
+    let mut bytes = encoded.bytes();
+    while let Some(c) = bytes.next() {
+        if c == b'%' {
+            let mut digit = || {
+                bytes
+                    .next()
+                    .and_then(|b| (b as char).to_digit(16))
+                    .ok_or_else(invalid)
+            };
+            name.push((digit()? * 16 + digit()?) as u8);
+        } else {
+            name.push(c);
+        }
+    }
+    let name = String::from_utf8(name).map_err(|_| invalid())?;
+    if name.is_empty() || name.contains(['/', '\\']) || name.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    Ok(name)
+}
+
+fn pack_error(err: office_core::pack::Error) -> Error {
+    Error::new(422, err)
+}
+
 fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply, Error> {
     let mut remaining = MAX_HEADERS;
     let first = header_line(reader, &mut remaining)?;
@@ -149,6 +204,37 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/sheets.js"),
         )),
+        ("GET", "/templates.js") => Ok(Reply::asset(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/templates.js"),
+        )),
+        ("GET", "/api/templates") => {
+            let packs = editor.packs().list().map_err(pack_error)?;
+            Ok(Reply::json(
+                200,
+                serde_json::json!({"packs":packs}).to_string().into_bytes(),
+            ))
+        }
+        ("POST", path) if path.starts_with("/api/templates/packs/") => {
+            if headers.get("content-type").map(String::as_str) != Some("application/octet-stream") {
+                return Err(Error::new(
+                    415,
+                    "パッケージは application/octet-stream で送信してください。",
+                ));
+            }
+            let name = pack_name(&path["/api/templates/packs/".len()..])?;
+            // ZIP headers and compressed data have a separate transport budget.
+            let bytes = read_body(reader, &headers, 512 << 20)?;
+            let pack = editor.packs().import(&name, &bytes).map_err(pack_error)?;
+            Ok(Reply::json(200, pack.to_string().into_bytes()))
+        }
+        ("DELETE", path) if path.starts_with("/api/templates/packs/") => {
+            let id = &path["/api/templates/packs/".len()..];
+            id.parse::<office_core::Id>()
+                .map_err(|e| Error::new(400, e))?;
+            editor.packs().remove(id).map_err(pack_error)?;
+            Ok(Reply::json(200, b"{}".to_vec()))
+        }
         ("GET", "/api/document") => Reply::document(editor.get()?),
         ("POST", "/api/document") => {
             if !headers
@@ -158,21 +244,7 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             {
                 return Err(Error::new(415, "JSON のリクエストが必要です。"));
             }
-            if headers.contains_key("transfer-encoding") {
-                return Err(Error::new(400, "Content-Length で送信してください。"));
-            }
-            let length: usize = headers
-                .get("content-length")
-                .ok_or_else(|| Error::new(411, "Content-Length が必要です。"))?
-                .parse()
-                .map_err(|_| Error::new(400, "Content-Length が不正です。"))?;
-            if length > MAX_BODY {
-                return Err(Error::new(413, "一度に送れる編集量を超えています。"));
-            }
-            let mut body = vec![0; length];
-            reader
-                .read_exact(&mut body)
-                .map_err(|_| Error::new(400, "編集データが途中で途切れました。"))?;
+            let body = read_body(reader, &headers, MAX_BODY)?;
             let request: SaveRequest = serde_json::from_slice(&body)
                 .map_err(|e| Error::new(400, format!("編集データが不正です ({e})")))?;
             Reply::document(editor.save(&request)?)

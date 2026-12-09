@@ -45,7 +45,7 @@ async function original(format) {
     return JSON.stringify(deck);
 }
 
-async function openInBrowser(t, format, input) {
+async function openInBrowser(t, format, input, endpoints = []) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-legacy-"));
     t.after(() => fs.rm(dir, {recursive: true, force: true}));
     const file = path.join(dir, "legacy." + format);
@@ -73,7 +73,7 @@ async function openInBrowser(t, format, input) {
         assert.equal(response.status(), 200, await response.text());
         await page.locator("#receipt").waitFor();
     };
-    const allowed = ["", "api/document", "app.js", "dom.js", "sheets.js", "style.css"].map(p => url + p);
+    const allowed = ["", "api/document", "app.js", "dom.js", "sheets.js", "templates.js", "style.css", ...endpoints].map(p => url + p);
     t.after(() => assert.deepEqual(requests.filter(request => !allowed.includes(request)), []));
     return {file, page, url, blocks, save};
 }
@@ -141,4 +141,27 @@ test("legacy JSlide embeds remain opaque when saving and editing a neighboring p
     await page.reload();
     await blocks.getByText("編集した段落", {exact: true}).waitFor();
     for (const embed of embeds) await assertPlaceholder(blocks, embed);
+});
+
+test("imports the published delegation template, displays its source and removes it", async t => {
+    const filename = "power-of-attorney.choba-pack";
+    const id = "01KBY400000000000000000000";
+    const endpoint = "api/templates";
+    const input = await fs.readFile(path.join(fixtures, "weekly-report.jmd"));
+    const {page, file} = await openInBrowser(t, "jmd", input, [
+        endpoint, endpoint + "/packs/" + filename, endpoint + "/packs/" + id
+    ]);
+    await page.getByText("業種別テンプレート", {exact:true}).click();
+    await page.getByText("登録されたパッケージはありません。").waitFor();
+    await page.locator("#pack-file").setInputFiles(path.resolve(fixtures, "../../docs/examples", filename));
+    await page.getByText("委任状を登録しました。").waitFor();
+    const panel = page.locator("#pack-list");
+    assert.match(await panel.textContent(), /帳場 仕様例.*Apache-2.0/);
+    await panel.locator("summary").click();
+    assert.match(await panel.textContent(), /記名押印（必須）/);
+    assert.match(await panel.textContent(), /印影を作成・転写せず/);
+    await page.getByRole("button", {name:"委任状を取り外す"}).click();
+    await page.getByText("委任状を取り外しました。").waitFor();
+    assert.equal(await panel.locator("section").count(), 0);
+    assert.deepEqual(await fs.readFile(file), input);
 });

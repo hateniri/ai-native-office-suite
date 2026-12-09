@@ -44,6 +44,11 @@ pub static TOOLS: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(|| {
 fn input_schema(definition: &Value) -> Value {
     let id = json!({"type":"string","minLength":1});
     match definition.as_str() {
+        Some("master_rows") => {
+            let row = json!({"type":"object","required":["sheet","row_id"],"oneOf":[{"required":["path"]},{"required":["document_id"]}],
+                "properties":{"path":id,"document_id":id,"sheet":id,"row_id":id},"additionalProperties":false});
+            json!({"type":"object","properties":{"company":row,"partner":row},"additionalProperties":false})
+        }
         Some("block_range") => json!({"oneOf":[
             {"type":"object","properties":{"block_id":id},"required":["block_id"],"additionalProperties":false},
             {"type":"object","properties":{"heading_id":id},"required":["heading_id"],"additionalProperties":false},
@@ -107,7 +112,13 @@ pub fn catalog() -> Value {
                     .as_array_mut()
                     .unwrap()
                     .push(json!("signing"));
-                properties.insert(key.into(), json!({"oneOf":[ty,signing_plan,flat,nested]}));
+                let preset = json!({"type":"object","required":["template_id","preset_id","roles"],"additionalProperties":false,
+                    "properties":{"template_id":{"type":"string","pattern":"^pack:"},"preset_id":{"type":"string","minLength":1},
+                                  "roles":{"type":"object","additionalProperties":{"type":"string"}}}});
+                properties.insert(
+                    key.into(),
+                    json!({"oneOf":[ty,signing_plan,flat,nested,preset]}),
+                );
             }
             if key == name {
                 required.push(key);
@@ -149,6 +160,13 @@ pub fn catalog() -> Value {
         let mut schema = json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
         if scoped {
             schema["anyOf"] = json!([{"required":["document_id"]},{"required":["path"]}]);
+            if def["name"] == "validate_form" {
+                schema["oneOf"] = json!([
+                    {"required":["template_id","data"],"properties":{"rule_set":{"const":"pack"},"path":false,"document_id":false}},
+                    {"anyOf":[{"required":["document_id"]},{"required":["path"]}],"properties":{"template_id":false,"data":false,"masters":false}}
+                ]);
+                schema.as_object_mut().unwrap().remove("anyOf");
+            }
         } else if let Some(selectors) = def["selectors"].as_array() {
             schema["oneOf"] = json!(
                 selectors

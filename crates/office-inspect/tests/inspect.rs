@@ -62,3 +62,32 @@ fn invalid_arguments_and_unreadable_files_report_failure() {
             .contains("no-such-office-file")
     );
 }
+
+#[test]
+fn document_open_uses_magic_and_document_manifest_even_with_pack_extension() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let exe = env!("CARGO_BIN_EXE_office-inspect");
+    let example = base.join("docs/examples/power-of-attorney.choba-pack");
+    let tmp = std::env::temp_dir().join(format!(
+        "inspect-pack-{}",
+        office_core::Id::generate().unwrap()
+    ));
+    std::fs::create_dir(&tmp).unwrap();
+    for filename in ["example.choba-pack", "renamed.jmd"] {
+        let p = tmp.join(filename);
+        std::fs::copy(&example, &p).unwrap();
+        let r = Command::new(exe).arg(&p).output().unwrap();
+        assert_eq!(r.status.code(), Some(1));
+        assert!(
+            String::from_utf8(r.stderr)
+                .unwrap()
+                .contains("manifest.json")
+        );
+    }
+    let p = tmp.join("document.choba-pack");
+    std::fs::copy(base.join("tests/fixtures/package/image.jmd"), &p).unwrap();
+    let r = Command::new(exe).arg(p).output().unwrap();
+    assert!(r.status.success());
+    assert!(String::from_utf8(r.stdout).unwrap().contains("format: jmd"));
+    std::fs::remove_dir_all(tmp).unwrap();
+}

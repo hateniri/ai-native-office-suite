@@ -15,6 +15,7 @@ use std::borrow::Cow;
 use std::{path::Path, time::SystemTime};
 use uuid::Uuid;
 
+pub(crate) mod packs;
 #[cfg(test)]
 mod tests;
 
@@ -340,7 +341,23 @@ impl Server {
         if let Err(error) = self.document_access(read_only) {
             return error;
         }
+        if matches!(name, "generate_from_template" | "validate_form")
+            && args["template_id"]
+                .as_str()
+                .is_some_and(packs::template_selector)
+        {
+            return self.registered_form(name, &args).unwrap_or_else(|e| e);
+        }
+        if args.get("masters").is_some() {
+            return problem(Problem::invalid(
+                "/masters",
+                "マスタは登録済み様式の生成で指定してください。",
+            ));
+        }
         if name == "file_list" {
+            if args["kind"] == "templates" {
+                return self.pack_templates(&args).unwrap_or_else(|e| e);
+            }
             return read::files(&self.workspace, &args).unwrap_or_else(problem);
         }
         let mut s = match self.document_snapshot(&selector, read_only) {

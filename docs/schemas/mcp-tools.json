@@ -88,6 +88,11 @@
           "cursor": {
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "templates"
+            ]
+          },
           "limit": {
             "default": 50,
             "maximum": 200,
@@ -2074,7 +2079,8 @@
                   "type": [
                     "string",
                     "number",
-                    "boolean"
+                    "boolean",
+                    "null"
                   ]
                 },
                 "type": "object"
@@ -2113,8 +2119,90 @@
             "minLength": 1,
             "type": "string"
           },
+          "masters": {
+            "additionalProperties": false,
+            "properties": {
+              "company": {
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "document_id"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "document_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "path": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "row_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sheet": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sheet",
+                  "row_id"
+                ],
+                "type": "object"
+              },
+              "partner": {
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "document_id"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "document_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "path": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "row_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sheet": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sheet",
+                  "row_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
           "template_id": {
-            "description": "テンプレートの文書 ID またはワークスペース内の相対パス",
+            "description": "テンプレートの文書 ID、相対パス、または file_list(kind=templates) の template_id",
             "minLength": 1,
             "type": "string"
           },
@@ -2146,28 +2234,139 @@
       "description": "帳票の必須項目を検証（変更なし）",
       "inputSchema": {
         "additionalProperties": false,
-        "anyOf": [
+        "oneOf": [
           {
+            "properties": {
+              "document_id": false,
+              "path": false,
+              "rule_set": {
+                "const": "pack"
+              }
+            },
             "required": [
-              "document_id"
+              "template_id",
+              "data"
             ]
           },
           {
-            "required": [
-              "path"
-            ]
+            "anyOf": [
+              {
+                "required": [
+                  "document_id"
+                ]
+              },
+              {
+                "required": [
+                  "path"
+                ]
+              }
+            ],
+            "properties": {
+              "data": false,
+              "masters": false,
+              "template_id": false
+            }
           }
         ],
         "properties": {
+          "data": {
+            "type": "object"
+          },
           "document_id": {
             "minLength": 1,
             "type": "string"
+          },
+          "masters": {
+            "additionalProperties": false,
+            "properties": {
+              "company": {
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "document_id"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "document_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "path": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "row_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sheet": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sheet",
+                  "row_id"
+                ],
+                "type": "object"
+              },
+              "partner": {
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "path"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "document_id"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "document_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "path": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "row_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "sheet": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sheet",
+                  "row_id"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
           },
           "path": {
             "minLength": 1,
             "type": "string"
           },
           "rule_set": {
+            "type": "string"
+          },
+          "template_id": {
+            "pattern": "^pack:",
             "type": "string"
           }
         },
@@ -2831,6 +3030,31 @@
                 "required": [
                   "steps",
                   "signing"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "preset_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "roles": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "template_id": {
+                    "pattern": "^pack:",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "template_id",
+                  "preset_id",
+                  "roles"
                 ],
                 "type": "object"
               }

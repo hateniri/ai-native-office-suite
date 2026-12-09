@@ -161,7 +161,7 @@ def empty(binary, root):
         with client(binary, root) as c:
             listing = c.request("tools/list", {})
             assert len(listing["tools"]) == 34
-            assert canonical_hash(listing) == "3162739c238f7e5147176b873b744e4b30be51746a5986f834b95279fb427cac"
+            assert canonical_hash(listing) == "633b596e64a5d48660e3adec8049c6336ce214e689e0a6eed3bdae07ba4ae1b4"
             cap = c.call("office_get_capabilities")
             assert cap.pop("actor")["kind"] == "human"
             assert cap.pop("workflow_graphs") == ["approval", "finalize", "signing", "approval_to_signing"]

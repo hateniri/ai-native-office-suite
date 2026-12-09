@@ -93,6 +93,10 @@ pub struct OperationRecord {
 struct Creation {
     filename: String,
     template_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    form: Option<Value>,
 }
 #[derive(Serialize, Deserialize)]
 struct Pending {
@@ -168,6 +172,19 @@ fn finalize(db: &mut Connection, key: &str, p: &Pending) -> Result<()> {
         "INSERT OR REPLACE INTO snapshots VALUES (?1,?2,?3)",
         params![key, p.revision, p.raw],
     )?;
+    if let Some(form) = p.creation.as_ref().and_then(|c| c.form.as_ref()) {
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS pack_document_forms(file TEXT PRIMARY KEY, document_id TEXT NOT NULL, form TEXT NOT NULL)")?;
+        tx.execute(
+            "INSERT INTO pack_document_forms VALUES(?,?,?)",
+            params![key, form["document_id"].as_str(), form.to_string()],
+        )?;
+    }
+    if let Some(number) = p.creation.as_ref().and_then(|c| c.number) {
+        tx.execute(
+            "INSERT INTO issued_numbers(file,number) VALUES(?,?)",
+            params![key, number],
+        )?;
+    }
     if let Some(a) = &p.record.audit {
         append_audit(&tx, key, a)?;
     }
@@ -434,12 +451,22 @@ impl Snapshot {
         read_receipt(db, &self.key, actor, key)
     }
     pub fn ensure_current(&self) -> Result<()> {
-        if fs::read(&self.path)? != self.bytes {
-            return Err(Error::Conflict {
-                current_revision: self.revision + 1,
-            });
-        }
-        Ok(())
+        ensure_bytes(&self.path, &self.bytes, self.revision)
+    }
+    /// The generated document owns its validation data; uninstalling or updating
+    /// a distribution cannot remove or change its original input requirements.
+    pub fn pack_form(&self) -> Result<Option<Value>> {
+        let Some(db) = &self.db else { return Ok(None) };
+        if !db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pack_document_forms')",[],|r| r.get::<_,bool>(0))? {return Ok(None);}
+        let form: Option<String> = db
+            .query_row(
+                "SELECT form FROM pack_document_forms WHERE file=? AND document_id=?",
+                params![self.key, self.document.id().to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        form.map(|s| serde_json::from_str(&s).map_err(Into::into))
+            .transpose()
     }
     pub fn audit(&self, entry: &Value) -> Result<()> {
         if let Some(db) = &self.db {
@@ -500,6 +527,8 @@ impl Snapshot {
             creation: Some(Creation {
                 filename,
                 template_key: self.key.clone(),
+                number: None,
+                form: None,
             }),
             revision: 1,
             raw: digest(bytes),
@@ -512,41 +541,152 @@ impl Snapshot {
     }
 
     fn publish(&mut self, target: PathBuf, next: Option<&[u8]>, record: Pending) -> Result<()> {
-        self.ensure_current()?;
-        let key = digest(target.file_name().unwrap().as_encoded_bytes());
-        if let Some(bytes) = next {
-            let creating = record.creation.is_some();
-            if creating && target.try_exists()? {
-                return Err(Error::Other("同じ ID の生成先が既に存在します。".into()));
-            }
-            let temp = stage_document(&self.path, target.parent().unwrap(), bytes, creating)?;
-            if let Some(db) = &self.db {
-                db.execute(
-                    "INSERT INTO pending VALUES(?1,?2)",
-                    params![key, serde_json::to_string(&record)?],
-                )?;
-            }
-            let result = self.ensure_current().and_then(|()| {
-                let published = if creating {
-                    temp.persist_noclobber(&target)
-                } else {
-                    temp.persist(&target)
-                };
-                published.map(|_| ()).map_err(|e| e.error.into())
-            });
-            if let Err(e) = result {
-                if let Some(db) = &self.db {
-                    db.execute("DELETE FROM pending WHERE file=?1", [&key])?;
-                }
-                return Err(e);
-            }
-            #[cfg(unix)]
-            self._lock.sync_all()?;
+        let path = &self.path;
+        let check = || ensure_bytes(path, &self.bytes, self.revision);
+        publish(
+            &self._lock,
+            self.db.as_mut(),
+            path,
+            target,
+            next,
+            record,
+            check,
+        )
+    }
+}
+
+fn ensure_bytes(path: &Path, bytes: &[u8], revision: u64) -> Result<()> {
+    if fs::read(path)? != bytes {
+        return Err(Error::Conflict {
+            current_revision: revision + 1,
+        });
+    }
+    Ok(())
+}
+
+fn publish(
+    lock: &File,
+    db: Option<&mut Connection>,
+    source: &Path,
+    target: PathBuf,
+    next: Option<&[u8]>,
+    record: Pending,
+    check: impl Fn() -> Result<()>,
+) -> Result<()> {
+    check()?;
+    let key = digest(target.file_name().unwrap().as_encoded_bytes());
+    if let Some(bytes) = next {
+        let creating = record.creation.is_some();
+        if creating && target.try_exists()? {
+            return Err(Error::Other("同じ ID の生成先が既に存在します。".into()));
         }
-        if let Some(db) = &mut self.db {
-            finalize(db, &key, &record)?;
+        let temp = stage_document(source, target.parent().unwrap(), bytes, creating)?;
+        if let Some(db) = db.as_deref() {
+            db.execute(
+                "INSERT INTO pending VALUES(?1,?2)",
+                params![key, serde_json::to_string(&record)?],
+            )?;
         }
-        Ok(())
+        let result = check().and_then(|()| {
+            let published = if creating {
+                temp.persist_noclobber(&target)
+            } else {
+                temp.persist(&target)
+            };
+            published.map(|_| ()).map_err(|e| e.error.into())
+        });
+        if let Err(e) = result {
+            if let Some(db) = db.as_deref() {
+                db.execute("DELETE FROM pending WHERE file=?1", [&key])?;
+            }
+            return Err(e);
+        }
+        #[cfg(unix)]
+        lock.sync_all()?;
+    }
+    if let Some(db) = db {
+        finalize(db, &key, &record)?;
+    }
+    Ok(())
+}
+
+/// The same directory lock, crash journal, audit and receipt machinery as a
+/// file-based template. No template document is materialized in the workspace.
+pub struct TemplateCreation<'a> {
+    root: &'a Path,
+    key: String,
+    lock: File,
+    db: Connection,
+}
+impl<'a> TemplateCreation<'a> {
+    pub fn open(root: &'a Path, template_id: &str) -> Result<Self> {
+        let lock = directory_lock(root)?;
+        let mut db = database(root, true)?.ok_or(Error::ReadOnly)?;
+        recover_creations(&mut db, root)?;
+        Ok(Self {
+            root,
+            key: format!("template/{template_id}"),
+            lock,
+            db,
+        })
+    }
+    pub fn replay(&self, actor: &str, key: &str) -> Result<Option<(String, Value)>> {
+        read_receipt(&self.db, &self.key, actor, key)
+    }
+    pub fn preview_number(root: &Path) -> Result<i64> {
+        let path = root.join(STATE_FILE);
+        if !path.try_exists()? {
+            return Ok(1);
+        }
+        let db = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        if !db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='issued_numbers' AND type='table')",[],|r| r.get::<_,bool>(0))? { return Ok(1); }
+        Ok(db.query_row(
+            "SELECT COALESCE(MAX(number),0)+1 FROM issued_numbers",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn next_number(&self) -> Result<i64> {
+        self.db.execute_batch("CREATE TABLE IF NOT EXISTS issued_numbers(file TEXT PRIMARY KEY, number INTEGER NOT NULL UNIQUE)")?;
+        Ok(self.db.query_row(
+            "SELECT COALESCE(MAX(number),0)+1 FROM issued_numbers",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn create(
+        self,
+        doc: &crate::forms::Generated,
+        number: Option<i64>,
+        form: Value,
+        operation: OperationRecord,
+    ) -> Result<()> {
+        let filename = format!("{}.{}", doc.id, doc.format.name());
+        let path = self.root.join(&filename);
+        let record = Pending {
+            creation: Some(Creation {
+                filename,
+                template_key: self.key,
+                number,
+                form: Some(form),
+            }),
+            revision: 1,
+            raw: digest(&doc.bytes),
+            record: operation,
+        };
+        let mut db = self.db;
+        publish(
+            &self.lock,
+            Some(&mut db),
+            &path,
+            path.clone(),
+            Some(&doc.bytes),
+            record,
+            || Ok(()),
+        )
     }
 }
 

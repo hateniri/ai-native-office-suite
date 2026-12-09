@@ -38,6 +38,36 @@ impl Actor {
         let path = root.join(".office-actors.json");
         Self::from_account_file(&path).map_err(|e| crate::workspace::path_error(&path, e))
     }
+    fn accounts(path: &Path) -> io::Result<BTreeMap<String, Self>> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+        }
+        let file = options.open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = file.metadata()?;
+            if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0
+            {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+        }
+        serde_json::from_reader(file).map_err(|_| io::ErrorKind::PermissionDenied.into())
+    }
+    pub fn reviewers(&self, root: &Path) -> io::Result<std::collections::BTreeSet<String>> {
+        if self.local_os_user {
+            return Ok([self.id.clone()].into());
+        }
+        Ok(Self::accounts(&root.join(".office-actors.json"))?
+            .into_values()
+            .filter(|a| human_id(&a.id) && a.document_access != DocumentAccess::None)
+            .map(|a| a.id)
+            .collect())
+    }
     fn from_account_file(path: &Path) -> io::Result<Self> {
         let token = std::env::var_os("OFFICE_MCP_TOKEN");
         let denied = || {
@@ -68,29 +98,11 @@ impl Actor {
             Ok(meta) if meta.is_file() => {}
             _ => return Err(denied()),
         }
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
-        }
-        let file = options.open(path)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let metadata = file.metadata()?;
-            if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0
-            {
-                return Err(denied());
-            }
-        }
         let token = token
             .and_then(|t| t.into_string().ok())
             .filter(|t| t.len() >= 32)
             .ok_or_else(denied)?;
-        let mut accounts: BTreeMap<String, Self> =
-            serde_json::from_reader(file).map_err(|_| denied())?;
+        let mut accounts = Self::accounts(path)?;
         let actor = accounts
             .remove(&digest(token.as_bytes()))
             .ok_or_else(denied)?;

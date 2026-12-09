@@ -116,6 +116,10 @@ impl Editor {
         })
     }
 
+    pub(crate) fn packs(&self) -> office_core::pack::Registry {
+        office_core::pack::Registry::new(self.path.parent().expect("canonical document path"))
+    }
+
     pub fn get(&self) -> Result<View, Error> {
         let bytes = fs::read(&self.path)?;
         self.view(self.decode(&bytes)?, revision(&bytes))

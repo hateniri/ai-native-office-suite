@@ -352,6 +352,17 @@ pub fn document(name: &str, s: &Snapshot, args: &Value) -> Result<Value> {
     let doc = &s.document;
     let ctx = format!("{name}:{}:{}:{}", doc.id(), s.revision, s.raw_hash);
     match (name, doc) {
+        ("validate_form", _) if args["rule_set"] == "pack" => {
+            let form = s
+                .pack_form()
+                .map_err(|e| Problem::invalid("/form", e))?
+                .ok_or_else(|| {
+                    Problem::missing("/form", "この文書に登録様式の入力情報がありません。")
+                })?;
+            let resolved = office_core::pack::validate_saved(doc, form["contract"].clone())
+                .map_err(|e| Problem::invalid(&e.path, e.reason))?;
+            Ok(json!({"fields":resolved.fields,"issues":[],"warnings":resolved.warnings}))
+        }
         ("validate_form", _) => Ok(json!(office_core::forms::validate_form(
             doc,
             args["rule_set"].as_str().unwrap()

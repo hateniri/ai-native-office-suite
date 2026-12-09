@@ -8,6 +8,7 @@ mod markdown;
 mod migration;
 pub mod model;
 pub mod operations;
+pub mod pack;
 mod package;
 pub mod snapshot;
 mod validation;

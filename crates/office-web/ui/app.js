@@ -1,3 +1,4 @@
+import { setupTemplates } from "./templates.js";
 import { element } from "./dom.js";
 import { sheetSection } from "./sheets.js";
 const desktop = window.__TAURI__?.core;
@@ -477,3 +478,5 @@ async function loadDocument() {
     }
 }
 void loadDocument();
+if (location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname))
+    setupTemplates();

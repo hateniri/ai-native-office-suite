@@ -164,6 +164,8 @@ fn interrupted_generation_reconciles_the_new_file_and_the_template_receipt() {
             creation: Some(Creation {
                 filename: filename.clone(),
                 template_key: s.key.clone(),
+                number: None,
+                form: None,
             }),
             revision: 1,
             raw: digest(bytes.as_bytes()),

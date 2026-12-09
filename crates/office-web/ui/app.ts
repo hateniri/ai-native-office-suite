@@ -1,3 +1,4 @@
+import {setupTemplates} from "./templates.js";
 import {element} from "./dom.js";
 import {sheetSection, type CellEdit, type Sheet} from "./sheets.js";
 
@@ -441,3 +442,5 @@ async function loadDocument(): Promise<void> {
   } finally { paper.setAttribute("aria-busy","false"); }
 }
 void loadDocument();
+
+if (location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname)) setupTemplates();

@@ -218,6 +218,15 @@ impl<'a> Request<'a> {
     }
 }
 
+fn validate_inputs(snap: &Snapshot, saved: Option<&Value>) -> Result<Vec<Value>> {
+    let Some(saved) = saved else {
+        return Ok(Vec::new());
+    };
+    let resolved = office_core::pack::validate_saved(&snap.document, saved["contract"].clone())
+        .map_err(crate::server::packs::pack_error)?;
+    Ok(resolved.warnings.into_iter().map(|w| json!(w)).collect())
+}
+
 fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Value> {
     let path = ws.identify(args).map_err(problem)?;
     let snap = Snapshot::open(&path, true).map_err(store_error)?;
@@ -245,7 +254,52 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Va
     if args["base_revision"].as_u64() != Some(snap.revision) {
         return Err(conflict(snap.revision, &snap.content_hash, Value::Null));
     }
-    let (mut params, signing) = composite::params(graph, &args["params"])?;
+    let saved_form = snap.pack_form().map_err(store_error)?;
+    let warnings = validate_inputs(&snap, saved_form.as_ref())?;
+    let at = now();
+    let mut pack_preset = None;
+    let bound;
+    let raw = &args["params"];
+    let raw = if let Some(id) = raw["template_id"].as_str() {
+        if graph != Graph::Approval {
+            return Err(invalid("/workflow", "プリセットは approval 専用です。"));
+        }
+        let (r, key) = crate::server::packs::registered(&ws.root, id)?;
+        let origin = saved_form.as_ref().map(|f| &f["origin"]).ok_or_else(|| {
+            invalid(
+                "/params/template_id",
+                "この様式で生成された文書を指定してください。",
+            )
+        })?;
+        if origin["template_id"] != id {
+            return Err(invalid(
+                "/params/template_id",
+                "文書の生成元とプリセットの様式が一致しません。",
+            ));
+        }
+        let form = r
+            .pack
+            .template(key)
+            .map_err(crate::server::packs::pack_error)?;
+        let preset = form
+            .preset(raw["preset_id"].as_str().unwrap())
+            .map_err(crate::server::packs::pack_error)?;
+        let roles = serde_json::from_value(raw["roles"].clone())
+            .map_err(|e| invalid("/params/roles", e))?;
+        let reviewers = actor
+            .reviewers(&ws.root)
+            .map_err(|e| denied(&e.to_string()))?;
+        bound = preset
+            .bind(&roles, at, |a| reviewers.contains(a))
+            .map_err(crate::server::packs::pack_error)?;
+        let mut selected = json!({"template_id":id, "pack_id":r.pack.id(),"version":r.pack.version(),"revision":r.revision});
+        selected["preset_id"] = json!(preset.id);
+        pack_preset = Some(selected);
+        &bound
+    } else {
+        raw
+    };
+    let (mut params, signing) = composite::params(graph, raw)?;
     if graph.finalizes() {
         store::initialize_finalizations(&tx)?;
         params.rule_set = finalize::validate(&snap.document, params.rule_set.as_deref())?;
@@ -255,7 +309,7 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Va
             "帳票検証の指定は finalize に適用できます。",
         ));
     }
-    let mut events = Events::new(&actor.id, now());
+    let mut events = Events::new(&actor.id, at);
     let mut st = State::start(
         graph,
         snap.document.id(),
@@ -264,6 +318,8 @@ fn start(ws: &Workspace, actor: &Actor, args: &Value, graph: Graph) -> Result<Va
         params,
         &mut events,
     )?;
+    st.payload.pack_preset = pack_preset;
+    st.payload.form_warnings = warnings;
     st.payload.signing_plan = signing;
     store::save(&tx, &path, &mut st, events, req.name, false)?;
     expire(&tx, &path, &mut st, now())?;
@@ -434,6 +490,9 @@ fn apply(
     match req.name {
         "workflow_cancel" => return cancel(req, tx, st, ev, revision, &hash),
         "workflow_start" => {
+            let snap = source.expect("available source");
+            st.payload.form_warnings =
+                validate_inputs(snap, snap.pack_form().map_err(store_error)?.as_ref())?;
             if let Some(err) =
                 finalize::restart_review(st, source.expect("available source"), true, ev)
             {

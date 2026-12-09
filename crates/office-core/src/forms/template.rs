@@ -7,7 +7,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     time::SystemTime,
 };
 
@@ -53,11 +53,13 @@ fn text(value: &Value) -> String {
         value.to_string()
     }
 }
-fn fill_inlines(items: &mut [Inline], fields: &Extra) -> Result<()> {
+type Lookup<'a> = dyn FnMut(&str) -> Result<Value> + 'a;
+
+fn fill_inlines(items: &mut [Inline], fields: &mut Lookup<'_>) -> Result<()> {
     for item in items {
         match &mut item.kind {
             InlineKind::Known(InlineValue::Field { name }) => {
-                item.kind = Inline::text(text(&scalar(fields, name)?)).kind;
+                item.kind = Inline::text(text(&fields(name)?)).kind;
             }
             InlineKind::Known(InlineValue::Link { content, .. }) => fill_inlines(content, fields)?,
             _ => {}
@@ -65,16 +67,32 @@ fn fill_inlines(items: &mut [Inline], fields: &Extra) -> Result<()> {
     }
     Ok(())
 }
-fn fill_blocks(blocks: &mut [Block], fields: &Extra) -> Result<()> {
+// CommonMark drops a paragraph with no content. Keep a field-only blank
+// paragraph editable with the same block ID. Its logical field value is "".
+pub(crate) const BLANK_PARAGRAPH: &str = "\u{200b}";
+
+fn fill_blocks(blocks: &mut [Block], fields: &mut Lookup<'_>) -> Result<()> {
     for block in blocks {
         if let Block::Known(b) = block {
+            let field_paragraph = b.kind == BlockKind::Paragraph
+                && !b.content.is_empty()
+                && b.content
+                    .iter()
+                    .all(|i| matches!(i.kind, InlineKind::Known(InlineValue::Field { .. })));
             fill_inlines(&mut b.content, fields)?;
+            if field_paragraph && b.content.iter().all(|i| {
+                matches!(
+                    &i.kind, InlineKind::Known(InlineValue::Text { text, .. }) if text.is_empty()
+                )
+            }) {
+                b.content[0].kind = Inline::text(BLANK_PARAGRAPH).kind;
+            }
             fill_blocks(&mut b.children, fields)?;
         }
     }
     Ok(())
 }
-fn layout_string(src: &str, fields: &Extra, loc: &str) -> Result<Value> {
+fn layout_string(src: &str, fields: &mut Lookup<'_>, loc: &str) -> Result<Value> {
     if src.trim_start().starts_with('=') {
         return Err(Problem::invalid(
             loc,
@@ -88,7 +106,7 @@ fn layout_string(src: &str, fields: &Extra, loc: &str) -> Result<Value> {
         let (name, after) = rest
             .split_once("}}")
             .ok_or_else(|| Problem::invalid(loc, "差込欄が閉じていません。"))?;
-        let value = scalar(fields, name)?;
+        let value = fields(name)?;
         if before.is_empty() && tail == src && after.is_empty() && !value.is_string() {
             return Ok(value);
         }
@@ -105,7 +123,7 @@ fn layout_string(src: &str, fields: &Extra, loc: &str) -> Result<Value> {
 }
 // Layout cells keep their rich content as raw JSON. Rewrite only field nodes,
 // including ones inside links and known blocks, preserving extension members.
-fn fill_rich(items: &mut [Value], fields: &Extra, loc: &str) -> Result<()> {
+fn fill_rich(items: &mut [Value], fields: &mut Lookup<'_>, loc: &str) -> Result<()> {
     for item in items {
         let Some(obj) = item.as_object_mut() else {
             continue;
@@ -116,7 +134,7 @@ fn fill_rich(items: &mut [Value], fields: &Extra, loc: &str) -> Result<()> {
                     .get("name")
                     .and_then(Value::as_str)
                     .ok_or_else(|| Problem::invalid(loc, "差込欄の名前を指定してください。"))?;
-                let replacement = text(&scalar(fields, name)?);
+                let replacement = text(&fields(name)?);
                 obj.remove("name");
                 obj.insert("t".into(), Value::String("text".into()));
                 obj.insert("text".into(), Value::String(replacement));
@@ -140,7 +158,7 @@ fn fill_rich(items: &mut [Value], fields: &Extra, loc: &str) -> Result<()> {
     Ok(())
 }
 
-fn fill_layout(value: &mut Value, fields: &Extra, loc: &str) -> Result<()> {
+fn fill_layout(value: &mut Value, fields: &mut Lookup<'_>, loc: &str) -> Result<()> {
     match value {
         Value::String(s) if s.contains("{{field:") => *value = layout_string(s, fields, loc)?,
         Value::Array(a) => fill_rich(a, fields, loc)?,
@@ -148,18 +166,43 @@ fn fill_layout(value: &mut Value, fields: &Extra, loc: &str) -> Result<()> {
     }
     Ok(())
 }
-fn fill_book(book: &mut SheetFile, data: Data) -> Result<()> {
+fn fill_cells(book: &mut SheetFile, fields: &mut Lookup<'_>) -> Result<()> {
     for sheet in &mut book.sheets {
         if let Sheet::Layout(s) = sheet {
             for c in &mut s.cells {
                 fill_layout(
                     &mut c.value,
-                    &data.fields,
+                    fields,
                     &format!("/sheets/{}/cells/{}", s.id, c.reference),
                 )?;
             }
         }
     }
+    Ok(())
+}
+
+pub(crate) fn template_fields(doc: &Document) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    let mut record = |name: &str| {
+        names.insert(name.to_owned());
+        Ok(Value::String(String::new()))
+    };
+    map_template_fields(doc, &mut record)?;
+    Ok(names)
+}
+
+pub(crate) fn map_template_fields(doc: &Document, fields: &mut Lookup<'_>) -> Result<Document> {
+    let mut copy = doc.clone();
+    match &mut copy {
+        Document::Doc(d) => fill_blocks(&mut d.blocks, fields)?,
+        Document::Sheet(s) => fill_cells(s, fields)?,
+        _ => return Err(Problem::unsupported("unsupported template")),
+    }
+    Ok(copy)
+}
+
+fn fill_book(book: &mut SheetFile, data: Data) -> Result<()> {
+    fill_cells(book, &mut |name| scalar(&data.fields, name))?;
     let mut seen = HashSet::new();
     for (name, table) in data.tables {
         let loc = format!("/data/tables/{name}");
@@ -243,7 +286,7 @@ pub fn generate_from_template(
                 ));
             }
             d.header.id = id;
-            fill_blocks(&mut d.blocks, &data.fields)?;
+            fill_blocks(&mut d.blocks, &mut |name| scalar(&data.fields, name))?;
         }
         Document::Sheet(s) => {
             edit::check_json_source(source, template.clone())?;

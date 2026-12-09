@@ -286,14 +286,15 @@ def authority(h):
 
 def empty(h):
     c = h.session(OWNER)
+    # Batch 82 extends the schemas of four existing tools for registered templates.
     raw = subprocess.check_output([h.binary, "--print-registry"])
-    assert raw == (ROOT / "docs/schemas/mcp-tools.json").read_bytes() and len(raw) == 88499
-    assert hashlib.sha256(raw).hexdigest() == "48b7f8a795a23805d2e2c1a7cb7e8c46d7d0d9494939b3bdc0d5370d3ac2882d"
+    assert raw == (ROOT / "docs/schemas/mcp-tools.json").read_bytes() and len(raw) == 94719
+    assert hashlib.sha256(raw).hexdigest() == "2bdd09953f9866ac3244719d7ebd8ff5dcbfaa172314328381f71090fec7fa3e"
 
     def check():
         assert (
             canonical_hash(c.request("tools/list", {}))
-            == "3162739c238f7e5147176b873b744e4b30be51746a5986f834b95279fb427cac"
+            == "633b596e64a5d48660e3adec8049c6336ce214e689e0a6eed3bdae07ba4ae1b4"
         )
         assert (
             canonical_hash(c.call("office_get_capabilities"))

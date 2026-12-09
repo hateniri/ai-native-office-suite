@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub type Time = DateTime<Utc>;
-pub const VERSION: &str = "1";
+pub const VERSION: &str = office_core::pack::APPROVAL_VERSION;
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +163,10 @@ pub struct Pending {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Payload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_preset: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub form_warnings: Vec<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing_plan: Option<crate::signing::Plan>,
     pub round: u64,
@@ -323,6 +327,8 @@ impl State {
             updated_at: ev.at,
             deadline: params.deadline,
             payload: Payload {
+                pack_preset: None,
+                form_warnings: Vec::new(),
                 signing_plan: None,
                 round: 1,
                 revision,

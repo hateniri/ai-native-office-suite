@@ -30,7 +30,8 @@
     "available": true,
     "paged": true,
     "inputs": {
-      "path?": "string"
+      "path?": "string",
+      "kind?": {"enum":["templates"]}
     }
   },
   {
@@ -512,11 +513,12 @@
     "available": true,
     "requires_idempotency_key": true,
     "inputs": {
-      "template_id": {"type":"string","minLength":1,"description":"テンプレートの文書 ID またはワークスペース内の相対パス"},
+      "template_id": {"type":"string","minLength":1,"description":"テンプレートの文書 ID、相対パス、または file_list(kind=templates) の template_id"},
+      "masters?":"master_rows",
       "data": {
         "type":"object","additionalProperties":false,
         "properties":{
-          "fields":{"type":"object","additionalProperties":{"type":["string","number","boolean"]}},
+          "fields":{"type":"object","additionalProperties":{"type":["string","number","boolean","null"]}},
           "tables":{"type":"object","additionalProperties":{
             "type":"object","required":["mode","rows"],"additionalProperties":false,
             "properties":{"mode":{"enum":["replace","append"]},"rows":{"type":"array","maxItems":1000,"items":{"type":"object"}}}
@@ -533,7 +535,10 @@
     "available": true,
     "document": true,
     "inputs": {
-      "rule_set": "string"
+      "rule_set": "string",
+      "template_id?":{"type":"string","pattern":"^pack:"},
+      "data?":{"type":"object"},
+      "masters?":"master_rows"
     }
   },
   {

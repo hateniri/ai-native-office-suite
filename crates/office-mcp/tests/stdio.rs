@@ -8,6 +8,7 @@ fn scenario(case: &str) {
         Some(("rows", case)) => ("plugin_row_stdio.py", case),
         Some(("composite", case)) => ("composite_stdio.py", case),
         Some(("signing", case)) => ("signing_stdio.py", case),
+        Some(("pack", case)) => ("pack_stdio.py", case),
         Some(("forms", case)) => ("forms_stdio.py", case),
         Some(("finalize", case)) => ("finalize_stdio.py", case),
         Some(("workflow", case)) => ("workflow_stdio.py", case),
@@ -700,4 +701,9 @@ fn composite_preserves_the_finalization_error_and_retries() {
 #[test]
 fn composite_commits_parent_and_signing_evidence_together() {
     scenario("composite/atomic");
+}
+
+#[test]
+fn registered_delegation_survives_updates_removal_and_review() {
+    scenario("pack/delegation");
 }
