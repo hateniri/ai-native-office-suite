@@ -448,12 +448,21 @@ fn pinned_inputs() -> Result<Vec<PinnedInput>> {
     .into_iter()
     .find_map(std::env::var_os)
     .map(|p| manifest.join("../..").join(p));
+    // CONV-10 through CONV-14 compare the same 33 workbooks with saved ledgers.
+    let ledger_inputs: BTreeSet<_> = include_str!("../../../corpus/conv10-differences.tsv")
+        .lines()
+        .skip(1)
+        .map(|line| line.split_once('\t').expect("input column").0)
+        .collect();
     let mut pinned = Vec::new();
     for line in include_str!("../../../corpus/inputs.tsv").lines().skip(1) {
         let columns: Vec<_> = line.split('\t').collect();
         let &[name, fixture, _, digest] = columns.as_slice() else {
             return Err(format!("bad manifest row: {line}").into());
         };
+        if !ledger_inputs.contains(name) {
+            continue;
+        }
         let path = match &inputs {
             Some(dir) => dir.join(name),
             None if !fixture.is_empty() => manifest.join("tests/fixtures").join(fixture),

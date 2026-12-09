@@ -1,6 +1,6 @@
 # 帳場コンバーター検証コーパス
 
-2026-12-06（UTC）の33入力。自作6様式の通常版・再計算版が12件、小樽市の既存様式が3件、CONV-5 で取得した公開様式が18件ある。同じブックの記入例・リスト・非表示シートもブックに含めて数えた。1件は旧 Excel 形式（BIFF）の実物で、拡張子と中身を保って失敗の集計に含める。全入力の元バイトの SHA-256、同梱場所、取得 URL は [inputs.tsv](inputs.tsv) にある。
+2026-12-10（日本時間）時点の固定入力は40冊。自作6様式の通常版・再計算版が12冊、公式配布様式が28冊（小樽市3冊、CONV-5 で18冊、CONV-16 で7冊）ある。記入例・リスト・非表示シートを含むブックも1冊と数える。旧 Excel 形式（BIFF）の実物1冊は拡張子と中身を保って失敗の集計に含める。原本を同梱する入力は16冊、検証時に取得する入力は24冊。全入力の SHA-256、同梱場所、取得 URL は [inputs.tsv](inputs.tsv) にある。
 
 ## 自作12件
 
@@ -15,7 +15,7 @@
 | 請求書 | [sample_invoice.xlsx](../crates/office-convert/tests/fixtures/sample_invoice.xlsx) | [sample_invoice.xlsx](../crates/office-convert/tests/fixtures/cached/sample_invoice.xlsx) |
 | 発注書 | [sample_purchase_order.xlsx](../crates/office-convert/tests/fixtures/sample_purchase_order.xlsx) | [sample_purchase_order.xlsx](../crates/office-convert/tests/fixtures/cached/sample_purchase_order.xlsx) |
 
-## 公開21件の出典
+## CONV-5 までの公開21件の出典
 
 取得日は全件2026-12-06（UTC）。小樽市の3件は `c49486f` で収録した版を公式サイトから再取得し、同梱ファイルとのバイト一致を確認した。入力名はレポートの相対パスに一致する。原本リンクは取得時の配布ページに掲載されていたもの。
 
@@ -55,29 +55,54 @@
 [yawatahama]: https://www.city.yawatahama.ehime.jp/doc/2023083000031/
 [tokorozawa]: https://www.city.tokorozawa.saitama.jp/shiseijoho/jigyo/miz_nyusatukeiyaku/jogesuidokeiyaku/jougesui_seikyuu.html
 
-### 収録の判断
+## CONV-16 の公開7件の出典
 
+取得日は全件2026-12-10（日本時間）。いずれも記入用の XLSX で、配布ページに掲載された Excel 版をそのまま取得した。次の入力名は `field/` からの相対名。直接取得する URL と SHA-256 は [inputs.tsv](inputs.tsv)、40冊の帳票別の区分・手直し候補・数式件数は [全体レポートの実測表](conv16-results.tsv) にある。
+
+| 入力名 | 帳票名 | 配布主体 |
+| --- | --- | --- |
+| `itabashi_employment.xlsx` | 就労証明書 | 板橋区 子ども家庭部保育サービス課 |
+| `itabashi_income.xlsx` | 収入申告書 | 板橋区 子ども家庭部保育サービス課 |
+| `setouchi_accounts.xlsx` | 市民活動応援補助金・収支決算書（様式第12号） | 瀬戸内市 成長戦略部地域振興推進課 |
+| `setouchi_budget.xlsx` | 市民活動応援補助金・収支予算書（様式第6号） | 瀬戸内市 成長戦略部地域振興推進課 |
+| `setouchi_evaluation.xlsx` | 市民活動応援補助金・自己評価シート | 瀬戸内市 成長戦略部地域振興推進課 |
+| `toyooka_water_application.xlsx` | 給水装置工事申込書 | 豊岡市 上下水道部水道課 |
+| `toyooka_water_inspection.xlsx` | 自社検査チェックシート | 豊岡市 上下水道部水道課 |
+
+| 配布主体 | 配布ページ | 利用条件の掲載ページ |
+| --- | --- | --- |
+| 板橋区 | 申込み手続きに必要な書類一覧（令和9年度） `https://www.city.itabashi.tokyo.jp/kosodate/azukeru/ninka/1064903/1065165.html` | このサイトについて `https://www.city.itabashi.tokyo.jp/kusei/kouhou/about/index.html` |
+| 瀬戸内市 | 瀬戸内市市民活動応援補助金（市民活動団体）様式 `https://www.city.setouchi.lg.jp/soshiki/90/3242.html` | リンク・著作権・免責事項 `https://www.city.setouchi.lg.jp/site/userguide/106531.html` |
+| 豊岡市 | [給水装置工事関係様式](https://www.city.toyooka.lg.jp/shinseisho/jogesuido/1004098.html) | [リンク・著作権](https://www.city.toyooka.lg.jp/about/1004154.html) |
+
+## 収録の判断
+
+- 板橋区・豊岡市は法令で認められた場合を除く無断複製・転用を、瀬戸内市は掲載物の無断転載・複製を制限している。CONV-16 の7冊は検証時だけ公式 URL から取得し、原本と変換物は作業用の `target/` に置く。リポジトリには来歴・ハッシュ・測定結果を収録する。
 - 国土交通省北海道開発局の「営業保証金取戻し公告済届出書」は、第三者の画像等を含まない空欄の届出様式。公共データ利用規約第1.0版に基づき上表に出典を記し、配布時のバイトのまま `tests/fixtures/field/` に収録した。このファイルには配布元の利用条件が適用される。[北海道開発局の利用条件](https://www.hkd.mlit.go.jp/ky/ki/kouhou/ud49g7000000omnw.html)
-- そのほかの新規17件は検証時に公式配布元から取得する。国の様式には画像・埋め込み部品・記入例を含むものがあり、自治体の掲載物には複製条件がある。入力・中間成果物・全体レポートは作業用 `target/` に保管し、リポジトリには取得情報と測定結果を収録した。[国税庁](https://www.nta.go.jp/chuijiko/copy.htm)・[北海道運輸局](https://wwwtb.mlit.go.jp/hokkaido/menseki/index.html)・[八幡浜市](https://www.city.yawatahama.ehime.jp/doc/2014110400030/)・[所沢市](https://www.city.tokorozawa.saitama.jp/aboutweb/copyrightpolicy.html)
+- CONV-5 で追加した残り17件は検証時に公式配布元から取得する。国の様式には画像・埋め込み部品・記入例を含むものがあり、自治体の掲載物には複製条件がある。入力・中間成果物・全体レポートは作業用 `target/` に保管し、リポジトリには取得情報と測定結果を収録した。[国税庁](https://www.nta.go.jp/chuijiko/copy.htm)・[北海道運輸局](https://wwwtb.mlit.go.jp/hokkaido/menseki/index.html)・[八幡浜市](https://www.city.yawatahama.ehime.jp/doc/2014110400030/)・[所沢市](https://www.city.tokorozawa.saitama.jp/aboutweb/copyrightpolicy.html)
 - 小樽市3件は CONV-2 の受入試験から引き継いだ同梱原本を参照する。今回の追加・複製配布は0件。[小樽市の利用条件](https://www.city.otaru.lg.jp/docs/2020110800022/)
 
 ## 再検証
 
 リポジトリ直下から実行する。最初のコマンドは同梱分をコピーし、検証専用分をネットワークから取得する。全件のハッシュが一致してから入力フォルダを公開する。配布元が様式を差し替えた場合は異なる版を数えないよう、入力名と不一致を表示して終了する。
 
+CONV-16 実施時は国税庁の既存6件が HTTP 503 を返したため、この6件には前回取得した同じ SHA-256 の配布原本を使った。新規7件は全件、初回と再構築時の公式ダウンロードがバイト一致した。[取得内訳と照合記録](../WORKLOG.md#conv-16)
+
 ```sh
-python3 corpus/prepare.py target/conv9-replay/inputs
+python3 corpus/prepare.py target/conv16-replay/inputs
 cargo build --locked -p office-convert --bin xlsx2report -p office-inspect --bin office-inspect
-python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus target/conv9-replay
+python3 -B crates/office-convert/tests/report.py target/debug/xlsx2report corpus target/conv16-replay
 ```
 
-`report/report.html` が閲覧用、`report/report.json` と `report/files/` が集計と再照合用。最後のコマンドは原票の数式キャッシュと罫線をセル単位で照合し、`office-inspect` で各帳票の再保存時のハッシュを確認する。別プロセスで生成した `repeat/` とも全バイトを比較する。CONV-9 では316式を評価し、原票にキャッシュがある294式が一致した。自作通常版の22式はキャッシュ欠落を確認し、計算値を標本の期待値と照合する。手直し候補は666件で、罫線は小樽市の物品請求書の斜線18辺。
+`report/report.html` が閲覧用、`report/report.json` と `report/files/` が集計と再照合用。最後のコマンドは全40冊の区分と集計を照合し、変換に成功した39冊の再保存時のハッシュを `office-inspect` で確認する。別プロセスで生成した `repeat/` とも全バイトを比較する。CONV-10～14 の差分台帳・原票の数式キャッシュと罫線の従来値・候補の照合には、CONV-10 台帳の入力名で特定した33冊を使う。各バッチの次節以降の手順には、40冊の準備済み入力フォルダをそのまま指定できる。
+
+CONV-9 では316式を評価し、原票にキャッシュがある294式が一致した。自作通常版の22式はキャッシュ欠落を確認し、計算値を標本の期待値と照合する。手直し候補は666件で、罫線は小樽市の物品請求書の斜線18辺。
 
 CONV-5 の測定は修正前が `332220d`（9,511件）、修正後が `215f972`（9,490件）。各コミットの手順と入力台帳で再現できる。帳票別の測定値、制約、両版の `report.json` の SHA-256 は [CONV-5 の作業記録](../WORKLOG.md#conv-5) にある。
 
 ## CONV-10 の XML 差分テスト
 
-[差分台帳（TSV）](conv10-differences.tsv) は入力台帳と同じ順序の33行。32件の XLSX について、公開関数 `read_xlsx` が返す LayoutIR と、テスト専用の quick-xml が ZIP 内のリレーションシップをたどって読んだ結果を比較する。比較項目はシート名・順序・表示状態、空の書式付きセルを含むセル集合、値の型と内容、共有数式を展開した後の式本文、キャッシュの有無と型付き値。スタイルは各セルの罫線（辺・線種・斜線の向き）を対象とする。フォント、塗り、配置、数値書式は今回の台帳の対象外とした。
+[差分台帳（TSV）](conv10-differences.tsv) は CONV-10 時点の入力台帳順に33行。32件の XLSX について、公開関数 `read_xlsx` が返す LayoutIR と、テスト専用の quick-xml が ZIP 内のリレーションシップをたどって読んだ結果を比較する。比較項目はシート名・順序・表示状態、空の書式付きセルを含むセル集合、値の型と内容、共有数式を展開した後の式本文、キャッシュの有無と型付き値。スタイルは各セルの罫線（辺・線種・斜線の向き）を対象とする。フォント、塗り、配置、数値書式は今回の台帳の対象外とした。
 
 `match` は全比較項目の一致を表す。`field/tokorozawa_advance.xls` の `unsupported_biff` は OLE ヘッダー、自前側の OLE2 非対応エラー、oracle 側の ZIP 読み取りエラーを確認した結果で、セル数の欄は `-` になる。差分や読込失敗があれば、各行の `differences` に場所・項目・両側の値またはエラー理由を JSON 配列で記録し、試験は失敗する。
 

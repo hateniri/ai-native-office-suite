@@ -288,6 +288,54 @@ def check_corpus_borders(data, item, output):
     return promoted
 
 
+def check_ledger_workbooks(files, inputs, output):
+    with (CORPUS / "conv10-differences.tsv").open(encoding="utf-8") as ledger:
+        names = [r["input"] for r in DictReader(ledger, delimiter="\t")]
+    by_name = {f["input"]: f for f in files}
+    pinned = [by_name[name] for name in names]
+    assert len(pinned) == len(set(names)) == 33
+    totals = Counter()
+    classes = Counter(ready=0, needs_repair=0, unconvertible=0)
+    repairs = Counter()
+    promoted = Counter()
+    structure = Counter()
+    bindings = Counter()
+    samples = read_json(FIXTURES / "manifest.json")
+    sheet_count = field_count = 0
+    for item in pinned:
+        path = inputs / item["input"]
+        classes[item["classification"]] += 1
+        if item["status"] == "failed":
+            continue
+        promoted.update(check_corpus_borders(path.read_bytes(), item, output))
+        details = json.loads((output / item["artifacts"]["checks"]).read_bytes(), parse_float=Decimal, parse_int=Decimal)
+        assert source_structure(path, details["cells"], samples.get(path.name, {})) == item["structure"], item["input"]
+        structure.update(item["structure"])
+        for sheet in item["sheets"]:
+            sheet_count += 1
+            field_count += len(sheet["fields"])
+            bindings.update(b["status"] for b in sheet["search_metadata"].values())
+        totals.update(item["checks"])
+        repairs.update(item["repair_counts"])
+    assert structure == dict(cells=76451, merges=2557, formulas=316, column_widths=296136)
+    assert totals == dict(total=316, evaluated=316, matched=294, mismatched=0,
+                          not_compared=22, unevaluated=0, needs_review=0)
+    assert (sheet_count, field_count) == (40, 162)
+    assert bindings == dict(mapped=34, missing_candidate=2, not_applicable=84)
+    assert classes == dict(ready=0, needs_repair=32, unconvertible=1)
+    check_pinned_candidates(pinned)
+    assert {f["input"] for f in pinned if set(f.get("repair_counts", {})).difference(FORMAT_CODES) == {"unmapped_cell_style"}} == {
+        f"cached/sample_{form}.xlsx" for form in ("daily_report", "estimate", "grid_form", "inspection", "invoice")
+    }
+    assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
+    assert repairs["unsupported_border"] == 18
+    assert repairs["unmapped_cell_style"] == 781
+    assert [repairs[k] for k in FORMAT_CODES] == [125, 41, 34]
+    assert sum(repairs.values()) == 1447 + 125 + 41 + 34
+    check_public_fields(pinned)
+    return promoted
+
+
 def corpus(dest):
     inputs = dest / "inputs"
     output = dest / "report"
@@ -300,11 +348,6 @@ def corpus(dest):
     totals = Counter()
     classes = Counter(ready=0, needs_repair=0, unconvertible=0)
     repairs = Counter()
-    promoted = Counter()
-    structure = Counter()
-    bindings = Counter()
-    samples = read_json(FIXTURES / "manifest.json")
-    sheet_count = field_count = 0
     for item in report["files"]:
         path = inputs / item["input"]
         data = path.read_bytes()
@@ -318,39 +361,19 @@ def corpus(dest):
             assert item["reason"] and "artifacts" not in item
             continue
         check_file(item, inputs, output)
-        promoted.update(check_corpus_borders(data, item, output))
         # office-inspect loads through office-core, then hashes its canonical re-save.
         saved = output / item["artifacts"]["jsheet"]
         inspected = subprocess.check_output([inspect, saved], text=True).splitlines()
         assert "content_hash: sha256:" + sha256(saved.read_bytes()).hexdigest() in inspected, path
-        details = json.loads((output / item["artifacts"]["checks"]).read_bytes(), parse_float=Decimal, parse_int=Decimal)
-        assert source_structure(path, details["cells"], samples.get(path.name, {})) == item["structure"], item["input"]
-        structure.update(item["structure"])
-        for sheet in item["sheets"]:
-            sheet_count += 1
-            field_count += len(sheet["fields"])
-            bindings.update(b["status"] for b in sheet["search_metadata"].values())
         totals.update(item["checks"])
         repairs.update(item["repair_counts"])
     summary = report["summary"]
-    assert (summary["total_files"], summary["succeeded"], summary["failed"]) == (33, 32, 1)
+    assert summary["total_files"] == len(sources)
+    assert summary["failed"] == classes["unconvertible"]
+    assert summary["succeeded"] == classes["ready"] + classes["needs_repair"]
     assert totals == summary["checks"] and classes == summary["classifications"]
-    assert structure == dict(cells=76451, merges=2557, formulas=316, column_widths=296136)
-    assert totals == dict(total=316, evaluated=316, matched=294, mismatched=0,
-                          not_compared=22, unevaluated=0, needs_review=0)
-    assert (sheet_count, field_count) == (40, 162)
-    assert bindings == dict(mapped=34, missing_candidate=2, not_applicable=84)
-    assert classes == dict(ready=0, needs_repair=32, unconvertible=1)
-    check_pinned_candidates(report["files"])
-    assert {f["input"] for f in report["files"] if set(f.get("repair_counts", {})).difference(FORMAT_CODES) == {"unmapped_cell_style"}} == {
-        f"cached/sample_{form}.xlsx" for form in ("daily_report", "estimate", "grid_form", "inspection", "invoice")
-    }
-    assert promoted == {"hair": 8100, "dotted": 235, "dashed": 233}
-    assert repairs["unsupported_border"] == 18
-    assert repairs["unmapped_cell_style"] == 781
-    assert [repairs[k] for k in FORMAT_CODES] == [125, 41, 34]
-    assert sum(repairs.values()) == summary["repair_candidates"] == 1447 + 125 + 41 + 34
-    check_public_fields(report["files"])
+    assert sum(repairs.values()) == summary["repair_candidates"]
+    promoted = check_ledger_workbooks(report["files"], inputs, output)
     html = OfflineHTML(output / "report.html")
     assert sources.keys() <= set(html.text)
     generate(inputs, repeat)
