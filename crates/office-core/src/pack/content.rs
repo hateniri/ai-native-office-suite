@@ -20,8 +20,11 @@ pub(super) fn has_signature(bytes: &[u8]) -> bool {
         let Some(rest) = bytes.strip_prefix(signature) else {
             return false;
         };
-        if signature == b"%PDF-" && matches!(rest, [b'0'..=b'9', b'.', b'0'..=b'9', ..]) {
-            return true;
+        if signature == b"%PDF-" {
+            let major_len = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+            if major_len > 0 && matches!(&rest[major_len..], [b'.', b'0'..=b'9', ..]) {
+                return true;
+            }
         }
         !rest
             .first()

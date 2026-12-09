@@ -154,9 +154,10 @@ fn instruction_fences_never_exempt_structural_declarations_or_binary_content() {
 fn signature_prefixed_identifiers_round_trip_in_prose_and_fenced_examples() {
     let identifiers = "MZ-3 型の様式番号を参照する。\r\nMZ_4、MZ-5 を併記する。\r\n\
                        MZa を確認する。\nMZ7 を転記する。\nRar!A の欄を使う。\n\
-                       %PDF-1A の記入例を参照する。";
+                       %PDF-1A の記入例を参照する。\r\n%PDF-1.\n%PDF-A\n%PDF-12A.3\n%PDF-12.３";
     for text in [
         identifiers.to_owned(),
+        "%PDF-A の説明で %PDF-12.34 に言及する。".to_owned(),
         format!("例\r\n~~~text\r\n{identifiers}\r\n~~~\r\n"),
     ] {
         let bytes = with_instructions(&text);
@@ -181,6 +182,7 @@ fn standalone_signatures_and_pdf_versions_reject_the_whole_instruction() {
         "MZ型",
         "Rar!",
         "%PDF-",
+        "%PDF- example",
         "%PDF-1.7",
         "%PDF-2.0 以降",
     ] {
@@ -192,6 +194,25 @@ fn standalone_signatures_and_pdf_versions_reject_the_whole_instruction() {
             rejected(&with_instructions(&text), AI);
         }
     }
+}
+
+#[test]
+fn multi_digit_pdf_version_prefixes_reject_the_whole_pack() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new(dir.path());
+    for text in [
+        "%PDF-10.0",
+        "説明\n%PDF-1.17",
+        "説明\n%PDF-12.34",
+        "例\r\n```text\r\n%PDF-10.0\r\n```",
+        "例\n~~~\n%PDF-123456789012345678901234567890.045draft\n~~~",
+    ] {
+        let error = registry
+            .import(NAME, &with_instructions(text))
+            .expect_err(text);
+        assert_eq!(error.path, AI, "{text}");
+    }
+    assert!(registry.list().unwrap().is_empty());
 }
 
 #[test]

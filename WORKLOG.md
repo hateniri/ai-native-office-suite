@@ -6721,3 +6721,36 @@ ZIP 全体の読取りに失敗した場合は、呼出し元が検証に渡し�
 fmt は製品・デスクトップ・共同編集の全3構成で出力0バイト、差分0。clippy は GUI 有無を含む全4構成で `--all-targets -- -D warnings` が終了コード0、警告0件。別枠の HTTP スモークは4文書の編集後の再保存に成功した。TypeScript から再生成した4本の JavaScript は同梱版と、出荷用 MCP が出力したレジストリは公開スキーマ（94,719バイト）と全バイト一致した。回帰後に出荷用ビルドを再実行し、office-mcp・office-inspect・office-web の SHA-256 が回帰前の3本と一致した。
 
 実装と本記録を main に push した後の `ls-remote`・`origin/main`・作業クローンの HEAD の照合票は `target/batch84/push-verification.json`。**第84バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第85バッチ　PDF ヘッダーの版数形（第84判定の留意1）
+
+GitHub の main から別クローンを作成した。2026-12-09 14:29:21 UTC に、公開 main（`git ls-remote`）、fetch 後の `origin/main`、作業クローンの HEAD が第84独立判定 OK の `d5e29dd3fbe414a8a7368a3db2c39e6b26aae4d7` に一致した。監督側原本と `cmp` で照合した `docs/BATCH85_INSTRUCTIONS.md` だけを push し、14:29:32 UTC に `c89fc2daf72488f86b522f315c443c527601e5dd` で再度三者一致を確認してから実装した。両時点の作業ツリーはクリーンで、原本と公開した指示書の SHA-256 は `a2bc20ba2e92d0458adadfb3d92e6c4b74ed07f63b3b91987cc43b736155e765`。照合票は `target/batch85/start-verification.json` と `instructions-push.json` にある。
+
+### PACK_SPEC §8・§9 の解釈
+
+第84の決め2にある「数字.数字」を、ピリオドの両側に ASCII 数字がそれぞれ1桁以上続く接頭辞とする。`has_signature` は `%PDF-` の直後の連続した ASCII 数字を数え、1桁以上あれば、その直後のピリオドと小数部の先頭の ASCII 数字を確かめる。この接頭辞が一致すれば、先頭のゼロや桁数、版数形の後ろに続く文字によらずパッケージ全体を拒否する。製品コードの変更は共用関数の PDF 判定に限り、仕様上の解釈を本節に記録した。**第84判定の留意1を本バッチで閉じた。**
+
+ファイル先頭と各行で同じ判定を使い、フェンス内にも適用する。常設の取り込み試験では `%PDF-10.0`、`%PDF-1.17`、`%PDF-12.34`、フェンス内の30桁の整数部を含む版数形を与え、エラーの場所が AI 指示ファイルで、登録一覧が空であることを確かめる。往復試験は `%PDF-1A`、`%PDF-1.`、`%PDF-A`、整数部に英字が混じる例、小数部の先頭が全角数字の例を含め、取り出した本文と書き戻した ZIP 内の元バイトを照合する。
+
+第84・第85の出荷用 office-web で、実例の委任状を使って同じ12例を HTTP から取り込んだ。200 から 422 に変わったのは、ファイル先頭の `%PDF-10.0`、後続行の `%PDF-12.34`、フェンス内の `%PDF-00012.034draft` の3例。小数部2桁の `%PDF-1.17` は両版で 422 だった。`%PDF-` 単独、直後の空白、`MZ example` も両版で 422。配布原本、識別子、行の途中への言及は両版で 200 となり、一覧と保存 ZIP から読んだ指示本文が入力と一致した。拒否のたびに、直前の有効な登録が一覧に残ることも確認した。実測は `target/batch85/before-http-probe.json` と `after-http-probe.json` にある。
+
+### 回帰と独立判定
+
+| 構成 | 第84 | 第85成功 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|
+| 製品 release | 350 | 351 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| ブラウザー | 5 | 5 | 0 | 0 |
+| 公開スキーマ・決定台帳 | 2 | 2 | 0 | 0 |
+| **合計** | **487** | **488** | **0** | **0** |
+
+全 Cargo 実行に `TMPDIR=/tank/userdata/codex-tmp` を設定した。第84の487件すべてを試験名で照合した。追加は `multi_digit_pdf_version_prefixes_reject_the_whole_pack` の1件。製品は `RUST_TEST_THREADS=4 cargo test --release --locked --offline --workspace --no-fail-fast` で全351件が成功し、同じ構成の `-- --list` と実行ファイル・試験名・件数が一致した。実例の委任状の取り込み、生成、検証、承認は Web・MCP の結合試験でも成功した。
+
+fmt は製品・デスクトップ・共同編集の3構成とも出力0バイト、clippy はデスクトップ GUI の有無を含む4構成とも `--all-targets -- -D warnings` で警告0件。HTTP スモークでは4文書で編集後の再保存結果がバイト一致した。17段すべての終了コードは0。回帰集計は `target/batch85/regression-summary.json`、製品の照合結果は `product-coverage.json`、各段のログと終了コードは `log-verified/` にある。
+
+ワークフローサービスは 14:42:09〜15:06:42 UTC に初回で39件すべて成功し、負荷依存タイムアウトの再発はなかった。可視 CPU は8、load average（1・5・15分）は開始時 80.75 / 85.31 / 82.42、終了時 82.22 / 80.48 / 78.72。実行中の負荷は `target/batch85/service-observation.txt` に記録した。
+
+実装を main に push した後の公開 main・fetch 後の `origin/main`・作業クローンの HEAD の照合票は `target/batch85/push-verification.json`。**第85バッチの D-013 独立判定は監督側の手配待ち。**
