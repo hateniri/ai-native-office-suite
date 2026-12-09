@@ -151,6 +151,80 @@ fn instruction_fences_never_exempt_structural_declarations_or_binary_content() {
 }
 
 #[test]
+fn signature_prefixed_identifiers_round_trip_in_prose_and_fenced_examples() {
+    let identifiers = "MZ-3 型の様式番号を参照する。\r\nMZ_4、MZ-5 を併記する。\r\n\
+                       MZa を確認する。\nMZ7 を転記する。\nRar!A の欄を使う。\n\
+                       %PDF-1A の記入例を参照する。";
+    for text in [
+        identifiers.to_owned(),
+        format!("例\r\n~~~text\r\n{identifiers}\r\n~~~\r\n"),
+    ] {
+        let bytes = with_instructions(&text);
+        let pack = Pack::read(NAME, &bytes).unwrap();
+        assert_eq!(pack.details(1)["templates"][0]["ai_instructions"], text);
+        let saved = pack.write().unwrap();
+        assert_eq!(entries(&saved)[AI], text.as_bytes());
+        assert_eq!(
+            Pack::read(NAME, &saved).unwrap().details(1),
+            pack.details(1)
+        );
+    }
+}
+
+#[test]
+fn standalone_signatures_and_pdf_versions_reject_the_whole_instruction() {
+    for line in [
+        "MZ",
+        "MZ example",
+        "MZ\t型",
+        "MZ.3",
+        "MZ型",
+        "Rar!",
+        "%PDF-",
+        "%PDF-1.7",
+        "%PDF-2.0 以降",
+    ] {
+        for text in [
+            line.to_owned(),
+            format!("説明\n{line}"),
+            format!("例\r\n```\r\n{line}\r\n```"),
+        ] {
+            rejected(&with_instructions(&text), AI);
+        }
+    }
+}
+
+#[test]
+fn an_identifier_suffix_still_requires_plain_utf8_instructions() {
+    for prefix in [
+        b"\x7fELF".as_slice(),
+        b"PK\x03\x04",
+        b"PK\x05\x06",
+        b"7z\xbc\xaf",
+        b"\x1f\x8b",
+        b"\0asm",
+        b"\xd0\xcf\x11\xe0",
+    ] {
+        for (open, close) in [("", ""), ("~~~\n", "\n~~~")] {
+            let bytes = [open.as_bytes(), prefix, b"-3", close.as_bytes()].concat();
+            let pack = changed(|members| {
+                members.insert(AI.into(), bytes);
+            });
+            rejected(&pack, AI);
+        }
+    }
+}
+
+#[test]
+fn truncated_archive_reports_its_filename_and_the_original_zip_error() {
+    let truncated = &EXAMPLE[..EXAMPLE.len() - 22];
+    let cause = ZipArchive::new(Cursor::new(truncated)).unwrap_err();
+    let error = Pack::read("copy.choba-pack", truncated).err().unwrap();
+    assert_eq!(error.path, "copy.choba-pack");
+    assert_eq!(error.reason, cause.to_string());
+}
+
+#[test]
 fn import_checks_all_three_identifiers_without_format_fallback() {
     assert!(Pack::read(NAME, EXAMPLE).is_ok());
     for ext in ["delegation.jmd", "pack.CHOBA-PACK", "pack.choba-pack.zip"] {

@@ -16,7 +16,18 @@ pub(super) fn has_signature(bytes: &[u8]) -> bool {
         b"%PDF-",
         b"\xd0\xcf\x11\xe0",
     ];
-    signatures.iter().any(|s| bytes.starts_with(s)) || bytes.get(257..262) == Some(b"ustar")
+    let starts_with_signature = signatures.iter().any(|&signature| {
+        let Some(rest) = bytes.strip_prefix(signature) else {
+            return false;
+        };
+        if signature == b"%PDF-" && matches!(rest, [b'0'..=b'9', b'.', b'0'..=b'9', ..]) {
+            return true;
+        }
+        !rest
+            .first()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    });
+    starts_with_signature || bytes.get(257..262) == Some(b"ustar")
 }
 
 pub(super) fn plain<'a>(path: &str, bytes: &'a [u8]) -> Result<&'a str> {

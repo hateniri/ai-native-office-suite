@@ -26,13 +26,14 @@ pub(super) fn unpack(name: &str, bytes: &[u8], limits: Limits) -> Result<Members
     if !crate::package::is_package(bytes) {
         return Err(Error::at(name, "ZIP マジックがありません。"));
     }
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|e| directory_error(bytes, e))?;
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| directory_error(name, bytes, e))?;
     let central = archive.central_directory_start() as usize;
     let directory = bytes
         .get(central..)
-        .ok_or_else(|| Error::at("ZIP", "invalid directory"))?;
+        .ok_or_else(|| Error::at(name, "invalid directory"))?;
     crate::package::check_directory(directory, archive.len())
-        .map_err(|e| Error::at("ZIP", e.message))?;
+        .map_err(|e| Error::at(name, e.message))?;
 
     let mut spans = Vec::new();
     let mut budget = limits.total;
@@ -143,7 +144,7 @@ pub(super) fn unpack(name: &str, bytes: &[u8], limits: Limits) -> Result<Members
         next = start;
     }
     if next != 0 {
-        return Err(Error::at("ZIP", "ZIP 目録にないローカルエントリです。"));
+        return Err(Error::at(name, "ZIP 目録にないローカルエントリです。"));
     }
     let mut members = Members::new();
     let mut budget = limits.total;
@@ -176,7 +177,7 @@ pub(super) fn unpack(name: &str, bytes: &[u8], limits: Limits) -> Result<Members
 // Some unsupported features (e.g. malformed AES records) make zip reject
 // the entire directory before it exposes any filenames. Use a bounded ZIP32
 // directory walk solely to locate that diagnostic; this cannot accept a file.
-fn directory_error(bytes: &[u8], cause: zip::result::ZipError) -> Error {
+fn directory_error(name: &str, bytes: &[u8], cause: zip::result::ZipError) -> Error {
     fn unsupported(bytes: &[u8]) -> Option<&str> {
         let tail = &bytes[bytes.len().saturating_sub(22 + u16::MAX as usize)..];
         let end = tail.windows(4).rposition(|s| s == b"PK\x05\x06")?;
@@ -199,7 +200,7 @@ fn directory_error(bytes: &[u8], cause: zip::result::ZipError) -> Error {
     }
     match unsupported(bytes) {
         Some(path) => Error::at(path, "暗号化または未対応の圧縮方式です。"),
-        None => Error::at("ZIP", cause),
+        None => Error::at(name, cause),
     }
 }
 

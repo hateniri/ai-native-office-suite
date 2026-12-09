@@ -42,7 +42,7 @@ def api(url, method="GET", data=None):
         return json.load(response)
 
 
-def revision(raw, pack_id=None):
+def revision(raw, pack_id=None, instructions=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as src:
         files = {p: src.read(p) for p in src.namelist()}
     manifest = json.loads(files["manifest.json"])
@@ -61,6 +61,8 @@ def revision(raw, pack_id=None):
     preset = json.loads(files[rule])
     preset["presets"][0]["deadline_after_hours"] = 96
     files[rule] = json.dumps(preset).encode()
+    if instructions is not None:
+        files["ai/delegation.txt"] = instructions
     for row in manifest["files"]:
         row["sha256"] = hashlib.sha256(files[row["path"]]).hexdigest()
     files["manifest.json"] = json.dumps(manifest).encode()
@@ -97,7 +99,8 @@ def corrupt_registration(binary, root):
         upload = listing + "/packs/" + sample.name
         healthy = api(upload, "POST", raw)
         other_id = "01KBY300000000000000000001"
-        other = api(upload, "POST", revision(raw, other_id))
+        other_bytes = revision(raw, other_id)
+        other = api(upload, "POST", other_bytes)
 
         def form(pack):
             return {"template_id": pack["templates"][0]["template_id"], "data": {"fields": {
@@ -108,31 +111,41 @@ def corrupt_registration(binary, root):
                     "idempotency_key": key}
 
         original = h.call(OWNER, "generate_from_template", generate(other, "before"))
-        with sqlite3.connect(root / ".office-packs.sqlite3") as db:
-            assert db.execute("UPDATE packs SET archive=? WHERE id=?", (b"damaged", other_id)).rowcount == 1
-        packs = api(listing)["packs"]
-        catalog = {"kind": "templates"}
-        assert h.call(OWNER, "file_list", catalog)["entries"] == packs
-        broken, good = packs
-        assert good == healthy and broken["pack_id"] == other_id
-        assert broken["status"] == "corrupt" and broken["templates"] == [] and "ZIP" in broken["reason"]
-        first = h.call(OWNER, "file_list", {**catalog, "limit": 1})
-        second = h.call(OWNER, "file_list", {**catalog, "limit": 1, "cursor": first["next_cursor"]})
-        assert first["entries"] + second["entries"] == packs and second["next_cursor"] is None
-
-        generated = h.call(OWNER, "generate_from_template", generate(good, "healthy"))
-        assert "受取り" in (root / generated["path"]).read_text()
         start = {"document_id": original["document_id"], "base_revision": 1, "workflow": "approval",
                  "params": {"template_id": form(other)["template_id"], "preset_id": "review",
                             "roles": {"principal": A}}}
-        for tool, args in [
-            ("generate_from_template", generate(other, "after")),
-            ("validate_form", {**form(other), "rule_set": "pack"}),
-            ("workflow_start", start),
-        ]:
-            error = h.call(OWNER, tool, args, "validation_failed")["error"]
-            issue, = error["details"]["issues"]
-            assert broken["reason"] == issue["location"] + ": " + issue["reason"], error
+        catalog = {"kind": "templates"}
+        corruptions = [
+            (b"damaged", "registered.choba-pack", "ZIP マジックがありません。"),
+            (other_bytes[:-22], "registered.choba-pack", "invalid Zip archive: Could not find EOCD"),
+            (revision(raw, other_id, b"Check the date."), ".office-packs.sqlite3",
+             "登録時の配布内容・リビジョンと一致しません。"),
+            (revision(raw, other_id, b"print(1)"), "ai/delegation.txt", "AI 指示は自然言語の平文に限ります。"),
+        ]
+        for index, (archive, location, reason) in enumerate(corruptions):
+            with sqlite3.connect(root / ".office-packs.sqlite3") as db:
+                assert db.execute("UPDATE packs SET archive=? WHERE id=?", (archive, other_id)).rowcount == 1
+            packs = api(listing)["packs"]
+            assert h.call(OWNER, "file_list", catalog)["entries"] == packs
+            broken, good = packs
+            assert good == healthy and broken["pack_id"] == other_id
+            assert broken["status"] == "corrupt" and broken["templates"] == []
+            assert broken["reason"] == f"{location}: {reason}", broken
+            first = h.call(OWNER, "file_list", {**catalog, "limit": 1})
+            second = h.call(OWNER, "file_list", {**catalog, "limit": 1, "cursor": first["next_cursor"]})
+            assert first["entries"] + second["entries"] == packs and second["next_cursor"] is None
+
+            generated = h.call(OWNER, "generate_from_template", generate(good, f"healthy-{index}"))
+            assert "受取り" in (root / generated["path"]).read_text()
+            for tool, args in [
+                ("generate_from_template", generate(other, f"after-{index}")),
+                ("validate_form", {**form(other), "rule_set": "pack"}),
+                ("workflow_start", start),
+            ]:
+                error = h.call(OWNER, tool, args, "validation_failed")["error"]
+                issue, = error["details"]["issues"]
+                assert (issue["location"], issue["reason"]) == (location, reason), error
+
         remove = listing + "/packs/" + other_id
         assert api(remove, "DELETE") == {}
         assert api(listing)["packs"] == h.call(OWNER, "file_list", catalog)["entries"] == [healthy]

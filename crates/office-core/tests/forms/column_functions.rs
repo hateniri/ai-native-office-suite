@@ -161,6 +161,25 @@ fn lookup_reads_the_matched_row_and_preserves_the_return_cells_type_and_precisio
 }
 
 #[test]
+fn lookup_reports_an_unresolved_reference_when_no_row_matches() {
+    let mut book = model();
+    let missing = [(r#"LOOKUP("はがき",明細,単価)"#, "unresolved_reference")];
+    errors(&mut book, &missing);
+    book["sheets"][0]["rows"] = json!([]);
+    errors(&mut book, &missing);
+}
+
+#[test]
+fn lookup_returns_the_first_equal_key_in_stored_row_order() {
+    let mut book = model();
+    set_table_value(&mut book, 3, 0, json!("りんご"));
+    let lookup = r#"LOOKUP("りんご",明細,単価)"#;
+    check(&mut book, &[(lookup, json!(100))]);
+    book["sheets"][0]["rows"].as_array_mut().unwrap().swap(2, 3);
+    check(&mut book, &[(lookup, json!(95))]);
+}
+
+#[test]
 fn lookup_compares_numeric_keys_exactly_in_the_first_column() {
     let mut book = model();
     set_table_value(&mut book, 0, 1, json!(9007199254740992_i64));
