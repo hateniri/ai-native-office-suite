@@ -29,6 +29,18 @@ fn invalid_date() -> Problem {
     error("invalid_date", "4桁の年を持つ実在する暦日が必要です。")
 }
 
+pub(super) fn calendar_date(s: &str, wrong_shape: fn() -> Problem) -> Result<NaiveDate> {
+    if s.len() != 10
+        || !s.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        })
+    {
+        return Err(wrong_shape());
+    }
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| invalid_date())
+}
+
 impl Parser<'_, '_, '_> {
     fn boolean(&mut self, depth: usize) -> Result<bool> {
         match self.comparison(depth)? {
@@ -118,10 +130,7 @@ impl Parser<'_, '_, '_> {
         let Scalar::Stored(Value::String(s)) = self.comparison(depth)? else {
             return Err(mismatch());
         };
-        let date = NaiveDate::parse_from_str(&s, "%Y-%m-%d")
-            .ok()
-            .filter(|d| s.len() == 10 && d.to_string() == s)
-            .ok_or_else(invalid_date)?;
+        let date = calendar_date(&s, invalid_date)?;
         self.expect(',')?;
         let offset = self
             .comparison(depth)?

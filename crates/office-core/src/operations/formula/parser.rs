@@ -1,5 +1,6 @@
 mod aggregate;
 mod scalar;
+mod text_format;
 
 use super::*;
 use num_traits::ToPrimitive;
@@ -219,7 +220,7 @@ impl<'s> Parser<'s, '_, '_> {
             Ok(left)
         }
     }
-    /// Slice one argument of a lazy function without evaluating it.
+    /// Slice one argument without evaluating it, leaving the delimiter for the caller.
     fn argument_source(&mut self) -> Result<&'s str> {
         let mut nesting = 0;
         let mut quoted = false;
@@ -290,6 +291,16 @@ impl<'s> Parser<'s, '_, '_> {
                 None => Scalar::Stored(Value::Null),
             },
             "LEFT" | "RIGHT" | "MID" | "LEN" | "CONCAT" => self.text_function(&op, depth)?,
+            "TEXT" => {
+                let value = self.argument_source()?;
+                self.expect(',')?;
+                let format = self.argument_source()?;
+                self.expect(')')?;
+                return text_format::format(
+                    evaluate_input(value, self.evaluator, self.scope, depth)?,
+                    evaluate_input(format, self.evaluator, self.scope, depth)?,
+                );
+            }
             "DATE" => self.date(depth)?,
             "TODAY" => self.evaluator.today(),
             "EOMONTH" => self.end_of_month(depth)?,

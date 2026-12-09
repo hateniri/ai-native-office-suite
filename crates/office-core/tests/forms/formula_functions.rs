@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 
 #[path = "column_functions.rs"]
 mod column_functions;
+#[path = "text_format.rs"]
+mod text_format;
 
 fn eval(book: &mut Value, expr: &str) -> Result<Value, office_core::operations::Problem> {
     set_cell(book, "B13", json!(format!("= {expr}")));
@@ -555,8 +557,8 @@ fn unknown_functions_remain_unevaluated_across_iferror_and_file_roundtrips() {
 #[test]
 fn text_stays_unevaluated_and_retains_its_format_argument_on_save() {
     check_unevaluated_roundtrip(
-        r#"= IFERROR(TEXT(109,"0"), 42)"#,
-        r##"= TEXT(数量,"#,##0")"##,
+        r#"= IFERROR(TEXT(109,"hh:mm"), 42)"#,
+        r##"= TEXT(数量,"#,##0.0#")"##,
     );
 }
 
