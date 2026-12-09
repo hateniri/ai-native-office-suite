@@ -1,5 +1,5 @@
 use office_core::{
-    pack::{Bindings, Pack, Registry},
+    pack::{Bindings, ErrorKind, Pack, Registry},
     snapshot::digest,
 };
 use serde_json::{Value, json};
@@ -73,6 +73,83 @@ fn rejected(bytes: &[u8], part: &str) {
         "{e}; expected {part}"
     );
 }
+fn with_instructions(text: &str) -> Vec<u8> {
+    changed(|m| {
+        m.insert(AI.into(), text.as_bytes().to_vec());
+    })
+}
+
+#[test]
+fn unquoted_source_lines_reject_the_whole_instruction_update() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Registry::new(dir.path());
+    let before = registry.import(NAME, EXAMPLE).unwrap();
+    for text in [
+        "欄を確認する。\n// 注記\n   #!example",
+        "欄を確認する。\r<script></script>\r確認する。",
+        "例を参照する。\n~~~\nprint(1)\n~~~\n\tconst a = 1",
+    ] {
+        let error = registry.import(NAME, &with_instructions(text)).unwrap_err();
+        assert_eq!(error.path, AI);
+        assert!(error.reason.contains("自然言語"));
+        assert_eq!(
+            registry.list().unwrap().as_slice(),
+            std::slice::from_ref(&before)
+        );
+    }
+}
+
+#[test]
+fn closed_instruction_fences_round_trip_as_quoted_examples() {
+    let text = "欄を確認する。\r\n````text\r\n#!example\r\n```\r\n<script>\r\n````\r\n\
+                ~~~js\nprint(1)\n~~~\n例中の execution_hook という語は転記しない。\n\
+                ```json\n{\"label\":\"on_open\",\"required\":true}\n```\n";
+    let bytes = with_instructions(text);
+    let pack = Pack::read(NAME, &bytes).unwrap();
+    assert_eq!(pack.details(1)["templates"][0]["ai_instructions"], text);
+    let round_trip = pack.write().unwrap();
+    assert_eq!(entries(&round_trip), entries(&bytes));
+    assert_eq!(
+        Pack::read(NAME, &round_trip).unwrap().details(1),
+        pack.details(1)
+    );
+}
+
+#[test]
+fn an_unclosed_instruction_fence_does_not_quote_source_lines() {
+    for text in [
+        "例\n```sh\n#!example",
+        "例\n~~~\nprint(1)\n```",
+        "例\n````\n<script>\n```",
+        "例\n```\nprint(1)\n```まだ本文",
+        "例\n```\nprint(1)\n```\n~~~\nprint(2)",
+    ] {
+        rejected(&with_instructions(text), "自然言語");
+    }
+    assert!(Pack::read(NAME, &with_instructions("例\n~~~\n欄を確認する。")).is_ok());
+}
+
+#[test]
+fn instruction_fences_never_exempt_structural_declarations_or_binary_content() {
+    for declaration in [
+        r#"例 {"outer": [{"execution_hook": "example"}]}"#,
+        "{\n  \"operation\":\n  \"load_plugin\"\n}",
+        "auto_fetch: true",
+        "type: image\nsrc: https://example.invalid/sample",
+        "plugin:\n  load: example",
+        "MZ example",
+        "%PDF-1.0",
+        "例\u{1b}示",
+    ] {
+        for (open, close) in [("", ""), ("```json\n", "\n```"), ("~~~\n", "\n~~~")] {
+            rejected(
+                &with_instructions(&format!("説明\n{open}{declaration}{close}")),
+                AI,
+            );
+        }
+    }
+}
+
 #[test]
 fn import_checks_all_three_identifiers_without_format_fallback() {
     assert!(Pack::read(NAME, EXAMPLE).is_ok());
@@ -601,13 +678,42 @@ fn manual_files_never_register_and_persisted_bytes_pass_the_same_validator() {
         [b"inert invalid archive".as_slice()],
     )
     .unwrap();
-    assert!(reg.list().is_err() && reg.get(ID).is_err());
+    let damaged = reg.get(ID).err().unwrap();
+    assert_eq!(
+        reg.list().unwrap(),
+        [json!({
+            "pack_id": ID, "status": "corrupt", "reason": damaged.to_string(), "templates": []
+        })]
+    );
     let substitute = with_manifest(|v| v["name"] = json!("different"));
     db.execute("UPDATE packs SET archive=?", [substitute])
         .unwrap();
-    assert!(reg.get(ID).is_err());
+    let substituted = reg.get(ID).err().unwrap();
+    assert_ne!(substituted.reason, damaged.reason);
+    assert_eq!(reg.list().unwrap()[0]["reason"], substituted.to_string());
     let repaired = reg.import(NAME, EXAMPLE).unwrap();
     assert_eq!(reg.list().unwrap(), [repaired]);
+}
+
+#[test]
+fn removal_distinguishes_an_absent_registration_from_a_deleted_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = Registry::new(dir.path());
+    let absent = || {
+        let e = reg.remove(ID).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::NotRegistered);
+        assert_eq!(e.path, ID);
+        assert!(e.reason.contains("登録されていません"));
+    };
+    absent();
+    assert!(!dir.path().join(".office-packs.sqlite3").exists());
+    reg.import(NAME, EXAMPLE).unwrap();
+    reg.remove(ID).unwrap();
+    absent();
+    assert!(
+        reg.import(NAME, &with_manifest(|v| v["name"] = json!("別内容")))
+            .is_err()
+    );
 }
 
 #[test]

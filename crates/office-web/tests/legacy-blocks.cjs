@@ -1,6 +1,6 @@
 // Run with node --test, playwright-core, Chrome, and a built office-web executable.
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const fs = require("node:fs/promises");
 const os = require("node:os");
@@ -164,4 +164,30 @@ test("imports the published delegation template, displays its source and removes
     await page.getByText("委任状を取り外しました。").waitFor();
     assert.equal(await panel.locator("section").count(), 0);
     assert.deepEqual(await fs.readFile(file), input);
+});
+
+test("shows the reason for a damaged registration and removes it by its stored ID", async t => {
+    const name = "power-of-attorney.choba-pack";
+    const sample = await fs.readFile(path.resolve(fixtures, "../../docs/examples", name));
+    const endpoint = "api/templates";
+    const id = "01KBY400000000000000000000";
+    const {page, url, file} = await openInBrowser(t, "jmd", await original("jmd"), [
+        endpoint, endpoint + "/packs/" + name, endpoint + "/packs/" + id
+    ]);
+    const uploaded = await page.request.post(url + endpoint + "/packs/" + name, {
+        data: sample, headers: {"Content-Type": "application/octet-stream"}
+    });
+    assert.equal(uploaded.status(), 200);
+    execFileSync("python3", ["-c", [
+        "import sqlite3, sys",
+        "with sqlite3.connect(sys.argv[1]) as db:",
+        "    assert db.execute('UPDATE packs SET archive=? WHERE id=?', (b'damaged', sys.argv[2])).rowcount == 1"
+    ].join("\n"), path.join(path.dirname(file), ".office-packs.sqlite3"), id]);
+    await page.getByText("業種別テンプレート", {exact:true}).click();
+    const section = page.locator("#pack-list section").filter({hasText: id});
+    await section.getByText(/破損：.*ZIP/).waitFor();
+    assert.equal(await section.locator("details").count(), 0);
+    await section.getByRole("button", {name: id + "を取り外す"}).click();
+    await page.getByText(id + "を取り外しました。").waitFor();
+    assert.deepEqual(await (await page.request.get(url + endpoint)).json(), {packs: []});
 });

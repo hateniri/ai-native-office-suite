@@ -2,6 +2,7 @@
 mod archive;
 mod content;
 mod definitions;
+mod instructions;
 mod registry;
 mod submission;
 pub use definitions::{APPROVAL_VERSION, Bindings, Preset, Resolved};
@@ -21,12 +22,27 @@ use std::{
 pub struct Error {
     pub path: String,
     pub reason: String,
+    #[serde(skip)]
+    pub kind: ErrorKind,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    Invalid,
+    NotRegistered,
 }
 impl Error {
     pub fn at(path: &str, reason: impl fmt::Display) -> Self {
         Self {
             path: path.into(),
             reason: reason.to_string(),
+            kind: ErrorKind::Invalid,
+        }
+    }
+    fn not_registered(id: &str) -> Self {
+        Self {
+            path: id.into(),
+            reason: "パッケージが登録されていません。".into(),
+            kind: ErrorKind::NotRegistered,
         }
     }
 }
@@ -151,7 +167,7 @@ impl Pack {
             )?;
             let ai = group
                 .get("ai")
-                .map(|path| content::instructions(path, &members[*path]))
+                .map(|path| instructions::read(path, &members[*path]))
                 .transpose()?;
             forms.insert(
                 key.to_owned(),

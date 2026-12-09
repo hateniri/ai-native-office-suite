@@ -707,3 +707,8 @@ fn composite_commits_parent_and_signing_evidence_together() {
 fn registered_delegation_survives_updates_removal_and_review() {
     scenario("pack/delegation");
 }
+
+#[test]
+fn damaged_registration_is_listed_but_only_healthy_templates_can_be_used() {
+    scenario("pack/corruption");
+}

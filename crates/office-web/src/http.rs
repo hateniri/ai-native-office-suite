@@ -138,7 +138,11 @@ fn pack_name(encoded: &str) -> Result<String, Error> {
 }
 
 fn pack_error(err: office_core::pack::Error) -> Error {
-    Error::new(422, err)
+    let status = match err.kind {
+        office_core::pack::ErrorKind::NotRegistered => 404,
+        office_core::pack::ErrorKind::Invalid => 422,
+    };
+    Error::new(status, err)
 }
 
 fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply, Error> {

@@ -3,8 +3,7 @@ use crate::{Document, Sheet};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-fn plain<'a>(path: &str, bytes: &'a [u8]) -> Result<&'a str> {
-    let text = std::str::from_utf8(bytes).map_err(|e| Error::at(path, e))?;
+pub(super) fn has_signature(bytes: &[u8]) -> bool {
     let signatures: &[&[u8]] = &[
         b"MZ",
         b"\x7fELF",
@@ -17,8 +16,12 @@ fn plain<'a>(path: &str, bytes: &'a [u8]) -> Result<&'a str> {
         b"%PDF-",
         b"\xd0\xcf\x11\xe0",
     ];
-    if signatures.iter().any(|s| bytes.starts_with(s))
-        || bytes.get(257..262) == Some(b"ustar")
+    signatures.iter().any(|s| bytes.starts_with(s)) || bytes.get(257..262) == Some(b"ustar")
+}
+
+pub(super) fn plain<'a>(path: &str, bytes: &'a [u8]) -> Result<&'a str> {
+    let text = std::str::from_utf8(bytes).map_err(|e| Error::at(path, e))?;
+    if has_signature(bytes)
         || text.starts_with('\u{feff}')
         || text
             .chars()
@@ -28,50 +31,6 @@ fn plain<'a>(path: &str, bytes: &'a [u8]) -> Result<&'a str> {
     }
     Ok(text)
 }
-pub(super) fn instructions(path: &str, bytes: &[u8]) -> Result<String> {
-    let text = plain(path, bytes)?;
-    let start = text.trim_start();
-    let line = start
-        .lines()
-        .find(|s| !s.trim().is_empty() && !s.trim_start().starts_with("//"))
-        .unwrap_or("")
-        .trim();
-    let lower = line.to_ascii_lowercase();
-    let source = [
-        "#!",
-        "@echo ",
-        "<?php",
-        "<script",
-        "javascript:",
-        "(function(",
-        "(() =>",
-        "require(",
-        "console.",
-        "print(",
-        "alert(",
-        "<?xml",
-        "<!doctype",
-        "'use strict'",
-        "\"use strict\"",
-    ];
-    let assignment = ["const ", "let ", "var ", "$"]
-        .iter()
-        .any(|p| line.starts_with(p))
-        && line.contains('=');
-    let declaration = ["function ", "def ", "sub "]
-        .iter()
-        .any(|p| lower.starts_with(p))
-        && line.contains('(');
-    let import = line.starts_with("from ") && line.contains(" import ")
-        || line
-            .strip_prefix("import ")
-            .is_some_and(|s| s.split_whitespace().count() == 1 || s.contains(" from "));
-    if source.iter().any(|p| lower.starts_with(p)) || assignment || declaration || import {
-        return Err(Error::at(path, "AI 指示は自然言語の平文に限ります。"));
-    }
-    Ok(text.into())
-}
-
 fn normalized(s: &str) -> String {
     s.trim_start_matches("x-")
         .chars()
@@ -137,14 +96,17 @@ fn active(s: &str) -> bool {
 // Metadata is never interpreted. Recognize active directives in objects and
 // discriminators, independently of spelling, nesting or the member filename.
 pub(super) fn passive(path: &str, v: &Value) -> Result<()> {
+    check_structure(path, v, false)
+}
+pub(super) fn check_structure(path: &str, v: &Value, instructions: bool) -> Result<()> {
     match v {
         Value::Array(items) => {
             for (i, item) in items.iter().enumerate() {
-                passive(&format!("{path}/{i}"), item)?;
+                check_structure(&format!("{path}/{i}"), item, instructions)?;
             }
         }
         Value::Object(obj) => {
-            if obj.get("required") == Some(&Value::Bool(true)) {
+            if !instructions && obj.get("required") == Some(&Value::Bool(true)) {
                 let known_field = path.split_once(".json/fields/").is_some_and(|(p, index)| {
                     p.starts_with("fields/")
                         && !index.is_empty()
@@ -205,12 +167,13 @@ pub(super) fn passive(path: &str, v: &Value) -> Result<()> {
                 {
                     return Err(Error::at(&loc, "実行可能なリンクは収録できません。"));
                 }
-                if k == "markdown"
+                if !instructions
+                    && k == "markdown"
                     && let Some(raw) = item.as_str()
                 {
                     opaque_markup(&loc, raw)?;
                 }
-                passive(&loc, item)?;
+                check_structure(&loc, item, instructions)?;
             }
         }
         _ => {}

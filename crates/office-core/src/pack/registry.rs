@@ -1,7 +1,7 @@
 use super::{Error, Pack, Result};
 use crate::snapshot::digest;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     cmp::Ordering,
     fs::OpenOptions,
@@ -219,13 +219,20 @@ impl Registry {
         let mut rows = stmt.query([]).map_err(db_error)?;
         let mut items = Vec::new();
         while let Some(row) = rows.next().map_err(db_error)? {
-            let r = read(row)?;
-            items.push(r.pack.details(r.revision));
+            items.push(match read(row) {
+                Ok(r) => r.pack.details(r.revision),
+                Err(error) => json!({
+                    "pack_id": row.get::<_, String>(0).ok(),
+                    "status": "corrupt",
+                    "reason": error.to_string(),
+                    "templates": [],
+                }),
+            });
         }
         Ok(items)
     }
     pub fn get(&self, id: &str) -> Result<Registered> {
-        let missing = || Error::at(id, "パッケージが登録されていません。");
+        let missing = || Error::not_registered(id);
         let db = self.open(false)?.ok_or_else(missing)?;
         let mut stmt = db
             .prepare(&format!("{ACTIVE} WHERE p.id=?"))
@@ -235,11 +242,15 @@ impl Registry {
     }
     pub fn remove(&self, id: &str) -> Result<()> {
         if self.open(false)?.is_none() {
-            return Ok(());
+            return Err(Error::not_registered(id));
         }
         let db = self.open(true)?.unwrap();
-        db.execute("DELETE FROM packs WHERE id=?", [id])
+        let removed = db
+            .execute("DELETE FROM packs WHERE id=?", [id])
             .map_err(db_error)?;
+        if removed == 0 {
+            return Err(Error::not_registered(id));
+        }
         Ok(())
     }
 }

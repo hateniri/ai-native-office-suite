@@ -62,6 +62,36 @@ fn heading(model: &Value, text: &str) -> Value {
 }
 
 #[test]
+fn removing_an_unknown_pack_returns_404_with_its_id_and_reason() {
+    let sample = Sample::new(REPORT);
+    let id = "01KBY400000000000000000000";
+    let endpoint = format!("/api/templates/packs/{id}");
+    let missing = || {
+        let reply = sample.request("DELETE", &endpoint, None);
+        assert_eq!(reply.status, 404);
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        let message = body["error"].as_str().unwrap();
+        assert!(
+            message.contains(id) && message.contains("登録されていません"),
+            "{message}"
+        );
+    };
+    missing();
+    sample
+        .editor
+        .packs()
+        .import(
+            "example.choba-pack",
+            include_bytes!("../../../../docs/examples/power-of-attorney.choba-pack"),
+        )
+        .unwrap();
+    let removed = sample.request("DELETE", &endpoint, None);
+    assert_eq!(removed.status, 200);
+    assert_eq!(removed.body.as_ref(), b"{}");
+    missing();
+}
+
+#[test]
 fn serves_the_bundled_ui_and_document_model() {
     let sample = Sample::new(REPORT);
     for (path, expected) in [

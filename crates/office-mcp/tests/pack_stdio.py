@@ -42,11 +42,13 @@ def api(url, method="GET", data=None):
         return json.load(response)
 
 
-def revision(raw):
+def revision(raw, pack_id=None):
     with zipfile.ZipFile(io.BytesIO(raw)) as src:
         files = {p: src.read(p) for p in src.namelist()}
     manifest = json.loads(files["manifest.json"])
     manifest["version"] = "1.0.1"
+    if pack_id is not None:
+        manifest["pack_id"] = pack_id
     name = "templates/delegation.jmd"
     files[name] = files[name].replace("委任します。".encode(), "委任します（改訂）。".encode())
     field_file = "fields/delegation.json"
@@ -83,6 +85,64 @@ def master_file(root):
     p.write_text(json.dumps(book, ensure_ascii=False))
     return p, {k: {"path": p.name, "sheet": table["name"], "row_id": table["rows"][i]["id"]}
                for i,k in enumerate(["company", "partner"])}
+
+def corrupt_registration(binary, root):
+    sample = ROOT / "docs/examples/power-of-attorney.choba-pack"
+    raw = sample.read_bytes()
+    document = root / DOC
+    shutil.copyfile(FIXTURES / DOC, document)
+    h = Harness(binary, root)
+    with h.stack, web(document) as base:
+        listing = base + "/api/templates"
+        upload = listing + "/packs/" + sample.name
+        healthy = api(upload, "POST", raw)
+        other_id = "01KBY300000000000000000001"
+        other = api(upload, "POST", revision(raw, other_id))
+
+        def form(pack):
+            return {"template_id": pack["templates"][0]["template_id"], "data": {"fields": {
+                "宛名": "先方", "日付": "2026-12-09", "委任事項": "受取り", "記名押印": "本人"}}}
+
+        def generate(pack, key):
+            return {**form(pack), "base_revision": pack["revision"], "title": "委任状",
+                    "idempotency_key": key}
+
+        original = h.call(OWNER, "generate_from_template", generate(other, "before"))
+        with sqlite3.connect(root / ".office-packs.sqlite3") as db:
+            assert db.execute("UPDATE packs SET archive=? WHERE id=?", (b"damaged", other_id)).rowcount == 1
+        packs = api(listing)["packs"]
+        catalog = {"kind": "templates"}
+        assert h.call(OWNER, "file_list", catalog)["entries"] == packs
+        broken, good = packs
+        assert good == healthy and broken["pack_id"] == other_id
+        assert broken["status"] == "corrupt" and broken["templates"] == [] and "ZIP" in broken["reason"]
+        first = h.call(OWNER, "file_list", {**catalog, "limit": 1})
+        second = h.call(OWNER, "file_list", {**catalog, "limit": 1, "cursor": first["next_cursor"]})
+        assert first["entries"] + second["entries"] == packs and second["next_cursor"] is None
+
+        generated = h.call(OWNER, "generate_from_template", generate(good, "healthy"))
+        assert "受取り" in (root / generated["path"]).read_text()
+        start = {"document_id": original["document_id"], "base_revision": 1, "workflow": "approval",
+                 "params": {"template_id": form(other)["template_id"], "preset_id": "review",
+                            "roles": {"principal": A}}}
+        for tool, args in [
+            ("generate_from_template", generate(other, "after")),
+            ("validate_form", {**form(other), "rule_set": "pack"}),
+            ("workflow_start", start),
+        ]:
+            error = h.call(OWNER, tool, args, "validation_failed")["error"]
+            issue, = error["details"]["issues"]
+            assert broken["reason"] == issue["location"] + ": " + issue["reason"], error
+        remove = listing + "/packs/" + other_id
+        assert api(remove, "DELETE") == {}
+        assert api(listing)["packs"] == h.call(OWNER, "file_list", catalog)["entries"] == [healthy]
+        try:
+            api(remove, "DELETE")
+        except urllib.error.HTTPError as error:
+            reason = json.load(error)["error"]
+            assert error.code == 404 and other_id in reason and "登録されていません" in reason
+        else:
+            raise AssertionError("missing pack reported as removed")
 
 
 def run(binary, root):
@@ -177,4 +237,4 @@ def run(binary, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        run(sys.argv[2], Path(tmp))
+        {"delegation": run, "corruption": corrupt_registration}[sys.argv[1]](sys.argv[2], Path(tmp))
