@@ -59,6 +59,9 @@ fn open(root: &Path, write: bool) -> Result<Option<Connection>> {
     }
     let mut db = Connection::open_with_flags(path, flags).map_err(db_error)?;
     if write {
+        // Allow a competing writer to finish its durable commit before checking plugin IDs.
+        db.busy_timeout(std::time::Duration::from_secs(30))
+            .map_err(db_error)?;
         db.pragma_update(None, "synchronous", "FULL")
             .map_err(db_error)?;
         let tx = db

@@ -146,7 +146,7 @@ cargo clippy --release --locked --target x86_64-pc-windows-gnu \
 set -eu
 export TMPDIR=/tank/userdata/codex-tmp
 export PATH="/tank/apps/tools/cargo/bin:/tank/userdata/.nvm/versions/node/v22.23.4/bin:$PATH"
-export B90=/tank/userdata/codex-tmp/windows-x64-package
+export B90="${B90:-/tank/userdata/codex-tmp/windows-x64-package}"
 export B89="${B89:-/tank/userdata/projects/ai-native-office-suite/target/batch89}"
 export B89_CLONE="${B89_CLONE:-/tank/userdata/codex-tmp/windows-x64-src}"
 export seven="$B89/tools/mingw/usr/lib/7zip/7z"
@@ -154,7 +154,7 @@ mkdir "$B90"
 export stage="$B90/stage"
 ```
 
-**第90の出荷物を再現する場合**は、第89の EXE と今回のソースの対応を確認して、判定済み ZIP の13件を取り出す。
+**第90の出荷物を再現する場合**は、道具と第90のソースを用意し（ブロック1）、梱包先を作り（5）、次のブロック（6）で判定済みの第89 ZIP の13件を取り出す。この経路ではクロスビルドを省くため、ブロック8で第三者表示に必要な crate を取得する。空のキャッシュから進めるには crates.io の索引・アーカイブと、許諾文・SDK の配布元（GitHub、Mozilla、NuGet）への HTTPS 接続が要る。
 
 ```bash
 git -C "$B89_CLONE" diff --exit-code c47bf30895ae5a670af2af90a6ae54d863939c49 -- Cargo.toml Cargo.lock crates
@@ -196,12 +196,11 @@ Python 3.11 以降と Cargo を使う。入力はルートと `crates/office-des
 export RUSTUP_HOME="$B89/tools/rustup"
 export PATH="$B89/tools/mingw/usr/bin:$PATH"
 export PYTHONDONTWRITEBYTECODE=1
-# 第89の温まったキャッシュを使う場合は、自分の出力先に複写する。
 export CARGO_HOME="$B90/cargo"
-cp -a --reflink=auto "$B89/tools/cargo-home" "$CARGO_HOME"
-# 空の CARGO_HOME を使う場合は上の cp に代えて次の2行を実行する。
-# cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "$B89_CLONE/Cargo.toml"
-# cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "$B89_CLONE/crates/office-desktop/Cargo.toml"
+mkdir -p "$CARGO_HOME"
+# 後続のオフライン metadata が読む他のターゲットの依存も、両 lockfile から取得する。
+cargo fetch --locked --manifest-path "$B89_CLONE/Cargo.toml"
+cargo fetch --locked --manifest-path "$B89_CLONE/crates/office-desktop/Cargo.toml"
 
 for out in "$stage/licenses" "$B90/repeat"; do
   python3 "$B89_CLONE/tools/windows_notices.py" "$B89_CLONE" "$B90/blobs" "$out/crates"
@@ -262,6 +261,8 @@ diff -rq "$stage/licenses" "$B90/nsis-extracted/licenses"
 ```
 
 第90では旧失敗スクリプト＋当時の EXE の複写、上の CLI コマンドの `--config` を省いた元手順、表示同梱手順を各2回実行し、**6回とも終了0**。元手順は各8件、表示同梱版は各29件を展開した。6本のスタブはいずれも PE32 / Intel i386、証明書表の位置・長さは0。ペイロードの GUI とローダーは x64。CLI 成功時は元 EXE が復元され、単体品との `cmp` が通る。第89のように失敗してハッシュが変わった場合だけ、保存した単体品で作業用コピーを復元する。単体品の控えがない場合は同じ manifest と設定で GUI を再リンクする。
+
+同じ入力で再生成しても、NSIS インストーラー本体のサイズと SHA-256 は試行ごとに変わり得る。再生成時は展開後の全29ファイルについて、相対パス・サイズ・各ファイルの SHA-256 を下記の照合表と突き合わせる。インストーラー本体の SHA-256 は保管した個体の識別に使う。
 
 表示同梱版の2回目は **7,124,429 B**、SHA-256 `5b315a2f30f264c53c7cf4ba787ac29fe2ffc51cd72caa9cfff5fc90866eb1dc`。デスクトップ、ローダー、NSIS の補助ファイル6件、`licenses/` の21件が入った。第90の保管先は `target/batch90/packaging/Office Editor_0.1.0_x64-setup.exe`。各回の時刻・負荷・空き容量、サイズ・SHA-256 と、各構成の全ファイル名・サイズ・SHA-256 を照合表に記録した。同じ構成の2回は展開後の全件が一致した。照合表の各 `trial` にある `member_set` が `member_sets` の一覧を指す。各回のコマンド・生ログ・展開物は `target/batch90/nsis/trial.sh` と同階層の `raw-1`、`raw-2`、`cli-1`、`cli-2`、`with-notices-1`、`with-notices-2` にある。[NSIS 各回の照合表](BATCH90_ARTIFACTS.json)
 

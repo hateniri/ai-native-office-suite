@@ -59,14 +59,18 @@ def concurrent(h):
     args = [stage(h, declaration(i), i + ".json") for i in ids]
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(lambda c, a: c.request(REGISTER, a), sessions, args))
-    assert sorted(r["ok"] for r in replies) == [False, True], replies
-    assert next(r for r in replies if not r["ok"])["error"]["details"]["reason"] == "duplicate_plugin"
-    winner = next(r["plugin_id"] for r in replies if r["ok"])
-    assert [row[0] for row in stored_rows(h)] == [winner]
-    for c in sessions:
-        tools, cap = view(c)
-        assert set(tools) == set(TOOLS) | {f"plugin.{winner}.outline"}
-        assert [p["plugin_id"] for p in cap["plugins"]] == [winner] and "plugins_quarantined" not in cap
+    try:
+        assert sorted(r["ok"] for r in replies) == [False, True]
+        assert next(r for r in replies if not r["ok"])["error"]["details"]["reason"] == "duplicate_plugin"
+        winner = next(r["plugin_id"] for r in replies if r["ok"])
+        assert [row[0] for row in stored_rows(h)] == [winner]
+        for c in sessions:
+            tools, cap = view(c)
+            assert set(tools) == set(TOOLS) | {f"plugin.{winner}.outline"}
+            assert [p["plugin_id"] for p in cap["plugins"]] == [winner] and "plugins_quarantined" not in cap
+    except Exception:
+        print(json.dumps(dict(zip(ids, replies)), ensure_ascii=False), file=sys.stderr)
+        raise
 
 
 def both_sources(h):
