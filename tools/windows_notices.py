@@ -22,15 +22,16 @@ OWNER = re.compile(
     r"(?i)copyright[:\s]*(?:\(c\)|©|[12]\d{3})|(?:©|\(c\))\s*[12]\d{3}"
     r"|^Copyright (?-i:[A-Z][a-z]+(?: [A-Z][a-z]+)+)"
 )
-# These publishing archives omit the package-wide text. Use the project license
-# at the packaged VCS revision, or the MPL named in the selectors source header.
+# Supply notices at the packaged VCS revision, or the MPL named in the selectors source header.
 RAW = "https://raw.githubusercontent.com/"
 DROPBOX = RAW + "dropbox/rust-alloc-no-stdlib/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
 SIMD = RAW + "Nugine/simd/d74c030d9dc4f3cae02146d1f497ff62726ef09a/LICENSE"
 WV2_RS = RAW + "wravery/webview2-rs/"
 WV2_LICENSE = "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73"
 SIMD_LICENSE = "71674605ec4c087fe9eb534e3e4f9e26eb2e4aabcd76a29fd156c6a844d44b3d"
+WINNOW_COPYRIGHT = RAW + "winnow-rs/winnow/21b3ab2535a675768a170a851efda83253b9eb21/COPYRIGHT"
 UPSTREAM_TEXTS = {
+    ("winnow", "1.0.5"): (WINNOW_COPYRIGHT, "472ecdadaee65c564f323a4fcb3f1ef21a23bd51dddb6d8d336f32122a680cd1"),
     ("alloc-stdlib", "0.3.0"): (DROPBOX, "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"),
     ("selectors", "0.41.0"): ("https://www.mozilla.org/MPL/2.0/index.txt",
                               "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"),
@@ -39,6 +40,34 @@ UPSTREAM_TEXTS = {
     ("webview2-com", "0.39.1"): (WV2_RS + "edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE", WV2_LICENSE),
     ("webview2-com-sys", "0.39.1"): (WV2_RS + "edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE", WV2_LICENSE),
     ("webview2-com-macros", "0.8.1"): (WV2_RS + "dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE", WV2_LICENSE),
+}
+# Standard grant texts named by the package. Their templates identify no holder.
+SPDX = RAW + "spdx/license-list-data/8a04f0303d95c4f932210b118588c662665bd383/text/"
+STANDARD_TEXTS = {
+    "MIT": (SPDX + "MIT.txt", "6d7c9e9d7d12c8d3753bdb24417b84819ba4d6c2f025c37948113d86dc81eef9"),
+    "MIT-0": (SPDX + "MIT-0.txt", "59746d6285ffa44bfc7ecada352aa5d6a20dc8eab418a60ce091cc739012c135"),
+    "Apache-2.0": ("https://www.apache.org/licenses/LICENSE-2.0.txt",
+                   "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
+}
+DECLARED_SUPPLEMENTS = {
+    ("brotli-decompressor", "6.4.2"): ("MIT",),
+    ("dunce", "1.0.5"): ("Apache-2.0", "MIT-0"),
+    ("ident_case", "1.0.1"): ("Apache-2.0",),
+}
+# The package identifies these inputs. Preserve the attribution at that scope.
+COMPONENT_NOTICES = {
+    ("unicode-general-category", "1.1.0"): ("Unicode 16.0.0 data used to generate the category tables",
+        "https://www.unicode.org/Public/16.0.0/ucd/ReadMe.txt",
+        "14cafa23788d3a20dd21d6b0cdcb8d6dab520781fcd9ad9392f3b88ea607e633"),
+    ("unicode-linebreak", "0.1.5"): ("Unicode 15.0.0 line-break data used to generate the tables",
+        "https://www.unicode.org/Public/15.0.0/ucd/ReadMe.txt",
+        "53672c0d0b5185e3cf04c8e970d544c3af81ae7c8eeba0b9cf6d355aa954ae1f"),
+    ("unsafe-libyaml", "0.2.11"): ("libyaml C sources translated to Rust, revision given in README.md",
+        RAW + "yaml/libyaml/2c891fc7a770e8ba2fec34fc6b545c672beb37e6/License",
+        "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29"),
+    ("zmij", "1.0.23"): ("zmij C++ implementation ported to Rust, revision given in README.md",
+        RAW + "vitaut/zmij/b32688a1849d1b8f092c1740c61a6b05ea4679ae/LICENSE",
+        "a69b36adb8d116376bcd580772fa45f08fffecc17833cb9822532f4e4f5ec372"),
 }
 # Look for the grant and the later conditions/disclaimer, including unnamed license files.
 # Unrecognized text is still included verbatim. A token without matching evidence goes in gaps.tsv.
@@ -197,8 +226,16 @@ def write_notices(repo, cache, output):
             extra = supplements(repo, key[:2], cache)
             for source, data in extra.items():
                 lines = owner_lines(data)
+                if source == WINNOW_COPYRIGHT:
+                    paragraphs = data.decode().strip().split("\n\n")
+                    lines = [" ".join(p.splitlines()) for p in paragraphs if "retain" in p]
                 if lines:
                     owners[source] = lines
+            scope = {}
+            for token in DECLARED_SUPPLEMENTS.get(key[:2], ()):
+                url, sha = STANDARD_TEXTS[token]
+                extra[url] = fetch_text_or_archive(cache, url, sha)
+                scope[url] = f"Standard {token} text for the manifest declaration (publisher template)"
             still_missing = sorted(set(missing) - set().union(*(recognized(data) for data in extra.values())))
             reasons = []
             if not primary:
@@ -209,6 +246,11 @@ def write_notices(repo, cache, output):
                 reasons.append("text not identified in crate for " + ", ".join(missing))
             if extra:
                 reasons.append("supplement supplied: " + ", ".join(sorted(extra)))
+            if key[:2] in COMPONENT_NOTICES:
+                part, url, sha = COMPONENT_NOTICES[key[:2]]
+                extra[url] = fetch_text_or_archive(cache, url, sha)
+                scope[url] = part
+                reasons.append(f"component attribution: {part}; see {url}")
             if still_missing:
                 reasons.append("text still unconfirmed: " + ", ".join(still_missing))
             if not owners:
@@ -225,8 +267,12 @@ def write_notices(repo, cache, output):
             sections = []
             for name, data in sorted((documents | extra).items()):
                 book.write(f"\n--- {name} ---\n".encode())
+                if name in scope:
+                    book.write((scope[name] + "\n").encode())
                 sections.append(dict(file=name, offset=book.tell(), bytes=len(data),
                                      sha256=digest(data), crate_level=name in primary, supplement=name in extra))
+                if name in scope:
+                    sections[-1]["scope"] = scope[name]
                 book.write(data + b"\n")
             rows.append(dict(name=p["name"], version=p["version"], source=p["source"],
                              checksum=checksum, source_archive=archive_url, binaries=sorted(roots[key]), license=declared,

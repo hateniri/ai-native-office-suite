@@ -1,0 +1,2237 @@
+{
+  "as_of_utc": "2026-12-10",
+  "base": "第90の Windows x64 通常依存索引。名前・版・許諾式を第92の331件と照合。",
+  "source_method": "static.crates.io を認証なしの GET で読み、両 lockfile の該当 checksum と照合。上流は公開時の .cargo_vcs_info.json のリビジョンを取得。git ls-remote --tags の実測から同じコミットを指すタグを記録（注釈タグは peeled 値と照合）。例外は unicode-linebreak の v0.1.5。各 URL の SHA-256 は展開・改行変換前のバイト列。member はそのアーカイブ内の相対パスと原バイトの SHA-256。",
+  "missing_texts": [
+    {
+      "crate": "brotli-decompressor",
+      "version": "6.4.2",
+      "license": "BSD-3-Clause/MIT",
+      "tags": {
+        "repository": "https://github.com/dropbox/rust-brotli-decompressor",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "cb1190a07e90dfc3a3cc51908bf6166275449c1cf3df897b9c2096380e896bbc",
+        "tags_pointing_to_packaged_revision": [
+          "6.4.2"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/brotli-decompressor/brotli-decompressor-6.4.2.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 308361,
+        "sha256": "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dropbox/rust-brotli-decompressor/tar.gz/e41b4179f5c500f1d7d4df8c38ac8d6d616fab4e",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 9702074,
+        "sha256": "fd7831989b76995e73f507f75b424a8e4afc8cd00329486fae107df0f67ac3fd"
+      },
+      "revision": "e41b4179f5c500f1d7d4df8c38ac8d6d616fab4e",
+      "path_in_vcs": ".",
+      "upstream_tag": "6.4.2",
+      "crate_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 2867,
+          "sha256": "5388a69a9156f73d3f7cc5349fb3eb872a8ff42521c14a463a3d86999d80c996"
+        },
+        "Cargo.toml.orig": {
+          "member": "Cargo.toml.orig",
+          "bytes": 2198,
+          "sha256": "b1c8c603fc0b05194443ee494ce904c659abb1e7f23edf402e7fb155c0df24ca"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 1483,
+          "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+        },
+        "src/context.rs": {
+          "member": "src/context.rs",
+          "bytes": 12521,
+          "sha256": "8fe7865962916fa7ce820b9fb407e6a2dd9b9c373191ad4a41c507b6be373e40"
+        }
+      },
+      "upstream_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 2198,
+          "sha256": "b1c8c603fc0b05194443ee494ce904c659abb1e7f23edf402e7fb155c0df24ca"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 1483,
+          "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
+        },
+        "src/context.rs": {
+          "member": "src/context.rs",
+          "bytes": 12521,
+          "sha256": "8fe7865962916fa7ce820b9fb407e6a2dd9b9c373191ad4a41c507b6be373e40"
+        }
+      },
+      "found_complete_text_in_both": [
+        "BSD-3-Clause"
+      ],
+      "declared_text_absent_in_both": [
+        "MIT"
+      ],
+      "template_supplements": [
+        {
+          "url": "https://raw.githubusercontent.com/spdx/license-list-data/8a04f0303d95c4f932210b118588c662665bd383/text/MIT.txt",
+          "retrieved_utc": "2026-12-10T16:36:44+00:00",
+          "status": 200,
+          "bytes": 1087,
+          "sha256": "6d7c9e9d7d12c8d3753bdb24417b84819ba4d6c2f025c37948113d86dc81eef9"
+        }
+      ],
+      "unconfirmed_text_after_supplement": [],
+      "finding": "該当タグと配布時リビジョンが一致。src/context.rs 5–8行に Google の表示と MIT 参照。両方のルート LICENSE は Dropbox の BSD-3-Clause。"
+    },
+    {
+      "crate": "dunce",
+      "version": "1.0.5",
+      "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+      "tags": {
+        "repository": "https://gitlab.com/kornelski/dunce",
+        "tag_listing_utc": "2026-12-10T16:55:58+00:00",
+        "ls_remote_tags_sha256": "a5f202ed9ef0021ae04031d4eaab2bd3eceefa9d486567718d71871b9892a285",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.5"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/dunce/dunce-1.0.5.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 8244,
+        "sha256": "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+      },
+      "upstream_archive": {
+        "url": "https://gitlab.com/kornelski/dunce/-/archive/1ee29a83526c9f4c3618e1335f0454c878a54dcf/dunce-1ee29a83526c9f4c3618e1335f0454c878a54dcf.tar.gz",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 7899,
+        "sha256": "6e3528b8078410b21072eed79d03e94282672765094d7ed22fb4d47aa286e613"
+      },
+      "revision": "1ee29a83526c9f4c3618e1335f0454c878a54dcf",
+      "path_in_vcs": ".",
+      "upstream_tag": "v1.0.5",
+      "crate_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 1379,
+          "sha256": "4c43171921da7db4e1a52c7eb43aa1f5321a7dee887d6b185d2adb6f3d4d3469"
+        },
+        "Cargo.toml.orig": {
+          "member": "Cargo.toml.orig",
+          "bytes": 756,
+          "sha256": "14e322002ad961edfdd3494b2094b379de39ee9efbc196dbafc1e0606bdb0e36"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 7048,
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        }
+      },
+      "upstream_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 756,
+          "sha256": "14e322002ad961edfdd3494b2094b379de39ee9efbc196dbafc1e0606bdb0e36"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 7048,
+          "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+        }
+      },
+      "found_complete_text_in_both": [
+        "CC0-1.0"
+      ],
+      "declared_text_absent_in_both": [
+        "Apache-2.0",
+        "MIT-0"
+      ],
+      "template_supplements": [
+        {
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "retrieved_utc": "2026-12-10T16:35:02+00:00",
+          "status": 200,
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "url": "https://raw.githubusercontent.com/spdx/license-list-data/8a04f0303d95c4f932210b118588c662665bd383/text/MIT-0.txt",
+          "retrieved_utc": "2026-12-10T16:36:45+00:00",
+          "status": 200,
+          "bytes": 915,
+          "sha256": "59746d6285ffa44bfc7ecada352aa5d6a20dc8eab418a60ce091cc739012c135"
+        }
+      ],
+      "unconfirmed_text_after_supplement": [],
+      "finding": "注釈タグ v1.0.5 の peeled commit が配布時リビジョンと一致。両方の LICENSE は CC0。残り2式の根拠は配布 manifest。"
+    },
+    {
+      "crate": "ident_case",
+      "version": "1.0.1",
+      "license": "MIT/Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/TedDriggs/ident_case",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "0c5caa98c4e52069b8df4787849674f10a6dffb92eb892c7b058394eb831e696",
+        "tags_pointing_to_packaged_revision": []
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/ident_case/ident_case-1.0.1.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 3492,
+        "sha256": "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/TedDriggs/ident_case/tar.gz/bf0d863e3006b40a0d923a81d7b2dd2db1136c2c",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 3154,
+        "sha256": "54e24a54f430433ad94a16cf671c175d6c201a703fb85b97e3ff4ca97eec8ce7"
+      },
+      "revision": "bf0d863e3006b40a0d923a81d7b2dd2db1136c2c",
+      "path_in_vcs": ".",
+      "upstream_tag": null,
+      "crate_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 900,
+          "sha256": "560eba8d5cf4f2c71cc06ef9145eb8f4c163a616cd6d08b031b1eae3448d8203"
+        },
+        "Cargo.toml.orig": {
+          "member": "Cargo.toml.orig",
+          "bytes": 382,
+          "sha256": "50fdb950c6ee5187abcbaea7622aaa016e1f9e53d5b35825cfdf7f880fdd1664"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 1036,
+          "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+        },
+        "src/lib.rs": {
+          "member": "src/lib.rs",
+          "bytes": 6166,
+          "sha256": "514f0c716fba1e8fbeefc118848655ceafa22fd24787ca28c0e7c2143d5c7175"
+        }
+      },
+      "upstream_files": {
+        "Cargo.toml": {
+          "member": "Cargo.toml",
+          "bytes": 382,
+          "sha256": "50fdb950c6ee5187abcbaea7622aaa016e1f9e53d5b35825cfdf7f880fdd1664"
+        },
+        "LICENSE": {
+          "member": "LICENSE",
+          "bytes": 1036,
+          "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1"
+        },
+        "src/lib.rs": {
+          "member": "src/lib.rs",
+          "bytes": 6166,
+          "sha256": "514f0c716fba1e8fbeefc118848655ceafa22fd24787ca28c0e7c2143d5c7175"
+        }
+      },
+      "found_complete_text_in_both": [
+        "MIT"
+      ],
+      "declared_text_absent_in_both": [
+        "Apache-2.0"
+      ],
+      "template_supplements": [
+        {
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "retrieved_utc": "2026-12-10T16:35:02+00:00",
+          "status": 200,
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ],
+      "unconfirmed_text_after_supplement": [],
+      "finding": "ls-remote --tags では v1.0.0 のみ。配布 .cargo_vcs_info.json のコミットを使い、上流 Cargo.toml と .crate の Cargo.toml.orig が一致。src/lib.rs 17–23行に Serde Developers、Apache-2.0 と MIT の参照。"
+    }
+  ],
+  "template_scope": "該当版に存在しない4本文は Apache Software Foundation の 2.0 原文と SPDX License List v3.26.0 の MIT / MIT-0 標準文。SPDX 版はリストの版で、crate の別版の本文を転用していない。元の許諾表現・存在する本文と著作権表示を保持し、テンプレートの氏名・年プレースホルダーはそのまま。",
+  "attribution_method": "配布 .crate の全 regular file と、同版上流の当該パッケージの subtree および祖先ディレクトリの許諾・著作権・README を検査。本文の copyright、©、(c)、SPDX、権利留保とその前後を読み、許諾例文・別部品・テストデータ・著者/保守者欄を区別。件数は調査範囲の明示表示。権利の有無や名簿の網羅性は判定しない。",
+  "attribution_counts": {
+    "reviewed": 45,
+    "package_level_identified_collectively": 1,
+    "package_level_unidentified": 44,
+    "of_unidentified_component_only": 4,
+    "of_unidentified_no_explicit_holder_found": 40
+  },
+  "attributions": [
+    {
+      "crate": "anyhow",
+      "version": "1.0.105",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/anyhow",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "bc7e92a2fafe3b382ea66242377ed35d61ba436bc1104bf5b289fef471449c09",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.105"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/anyhow/anyhow-1.0.105.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 49005,
+        "sha256": "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/anyhow/tar.gz/c89c9b82b155f701a20eb4a9d3609ad09df5a62f",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 46486,
+        "sha256": "1b37fe98da95b47354b64915d7285996f320fba76d9372f7fbe95e6b2ef5dd61"
+      },
+      "revision": "c89c9b82b155f701a20eb4a9d3609ad09df5a62f",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 54,
+      "upstream_regular_files_in_scope": 54,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "86f5b88c45b2b9b7eefa0ad66c11918a607319cad683f01123ff38db68b4a49b"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "cargo-platform",
+      "version": "0.3.3",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/rust-lang/cargo",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "8b8301040f6261d3fc9ea42fa65821a964b3915c242ca2f488a0c78fb35a8075",
+        "tags_pointing_to_packaged_revision": [
+          "0.96.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/cargo-platform/cargo-platform-0.3.3.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 13489,
+        "sha256": "dd0061da739915fae12ea00e16397555ed4371a6bb285431aab930f61b0aa4ba"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/rust-lang/cargo/tar.gz/f2d3ce0bd7f24a49f8f72d9000448f8838c4e850",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 4403909,
+        "sha256": "efa9415621ab226ec61a95cfd2c011d2af81cf3c4127c4a408ab196c406fd07b"
+      },
+      "revision": "f2d3ce0bd7f24a49f8f72d9000448f8838c4e850",
+      "path_in_vcs": "crates/cargo-platform",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 12,
+      "upstream_regular_files_in_scope": 11,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "8ada45cd9f843acf64e4722ae262c622a2b3b3007c7310ef36ac1061a30f6adb",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "23bb153e6c8585dfac13913a49606eacbb54a44afec4db95b6aafee9f51449dc"
+      },
+      "finding": "保守チーム名は README にある。Cargo ルートの LICENSE-THIRD-PARTY は依存ライブラリの表示を列挙している。",
+      "upstream_related_file": {
+        "member": "LICENSE-THIRD-PARTY",
+        "bytes": 68430,
+        "sha256": "cbc759b1f17a2ac38fe3eb9e9563b1a08ba0f900611c49faaf68b46907b6d898"
+      }
+    },
+    {
+      "crate": "cargo_metadata",
+      "version": "0.23.1",
+      "license": "MIT",
+      "tags": {
+        "repository": "https://github.com/oli-obk/cargo_metadata",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "382fe31c778206958025a973a93fc688b25aba8c249231980e72b7251a00e012",
+        "tags_pointing_to_packaged_revision": [
+          "0.23.1"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/cargo_metadata/cargo_metadata-0.23.1.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 30497,
+        "sha256": "ef987d17b0a113becdd19d3d0022d04d7ef41f9efe4f3fb63ac44ba61df3ade9"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/oli-obk/cargo_metadata/tar.gz/c08e66cdf534313085ef810ce6f2e0df8a83fc50",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 30899,
+        "sha256": "83bdb4e2c64fb518a23c242b5cb8d65df5f4364a956f4a69a1b971ed4f15724d"
+      },
+      "revision": "c08e66cdf534313085ef810ce6f2e0df8a83fc50",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 19,
+      "upstream_regular_files_in_scope": 47,
+      "crate_notice_sha256": {
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "6be7aaba23d8646b470a966eef2f00c9fa04cf4d1de25cfb71680cef562e1574"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "cssparser",
+      "version": "0.38.0",
+      "license": "MPL-2.0",
+      "tags": {
+        "repository": "https://github.com/servo/rust-cssparser",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "03cdd6974654385550b3179935247aa162ffbbb72e7c778b0a4a295e9422581b",
+        "tags_pointing_to_packaged_revision": [
+          "cssparser-color-v0.6.0",
+          "cssparser-macros-v0.7.1",
+          "v0.38.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/cssparser/cssparser-0.38.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 57272,
+        "sha256": "11119743ad110e8c1bdccd930d7f5c30c99e5fc76a7b63ec9807e84eef0c5f59"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/servo/rust-cssparser/tar.gz/d128a90e1203fc4afb959420d6dc5e24f77a3191",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 374856,
+        "sha256": "3b4c38b2e76205e8d8341614f46787f444f56bbf424436642167164ca63f5d5e"
+      },
+      "revision": "d128a90e1203fc4afb959420d6dc5e24f77a3191",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 24,
+      "upstream_regular_files_in_scope": 54,
+      "crate_notice_sha256": {
+        "LICENSE": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+        "README.md": "95e81e8f22062ba196eb8229a749327c063620ccf31ce1dd01b7ea0529840280"
+      },
+      "finding": "MPL の定義・例示またはソースの MPL ヘッダーを確認。個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "cssparser-macros",
+      "version": "0.7.1",
+      "license": "MPL-2.0",
+      "tags": {
+        "repository": "https://github.com/servo/rust-cssparser",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "03cdd6974654385550b3179935247aa162ffbbb72e7c778b0a4a295e9422581b",
+        "tags_pointing_to_packaged_revision": [
+          "cssparser-color-v0.6.0",
+          "cssparser-macros-v0.7.1",
+          "v0.38.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/cssparser-macros/cssparser-macros-0.7.1.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 8197,
+        "sha256": "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/servo/rust-cssparser/tar.gz/d128a90e1203fc4afb959420d6dc5e24f77a3191",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 374856,
+        "sha256": "3b4c38b2e76205e8d8341614f46787f444f56bbf424436642167164ca63f5d5e"
+      },
+      "revision": "d128a90e1203fc4afb959420d6dc5e24f77a3191",
+      "path_in_vcs": "macros",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 6,
+      "upstream_regular_files_in_scope": 4,
+      "crate_notice_sha256": {
+        "LICENSE": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+      },
+      "finding": "MPL の定義・例示またはソースの MPL ヘッダーを確認。個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "ctor",
+      "version": "1.0.14",
+      "license": "Apache-2.0 OR MIT",
+      "tags": {
+        "repository": "https://github.com/mmastrac/linktime",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "642a2fa69b9e17f395a72c63b26cf8d4602ed79397fa3957969573d9710a82b7",
+        "tags_pointing_to_packaged_revision": [
+          "ctor-1.0.14",
+          "dtor-1.0.7",
+          "link-section-0.19.4",
+          "linktime-0.19.1",
+          "scattered-collect-0.22.2"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/ctor/ctor-1.0.14.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 49218,
+        "sha256": "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/mmastrac/linktime/tar.gz/17fe9852baad6712ca0057d984435c1cc4874640",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 271224,
+        "sha256": "084f9790b85ff161df2d51d7c26f6b377e52d2df77b0d32308355f71eff73587"
+      },
+      "revision": "17fe9852baad6712ca0057d984435c1cc4874640",
+      "path_in_vcs": "ctor",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 27,
+      "upstream_regular_files_in_scope": 89,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "a8ad31b1c3f40dca5a84119351b8fa8ddc868edd77fad8a8ebf6d8f2d16fa4ae",
+        "LICENSE-MIT": "bccaa8b6c09f94e81f06696e179dbe058464bbdfbc823b6d49cada1d71e84ac3",
+        "README.md": "11b77eae1d72a127edd6545dd792c4b50fff865a1f27cfb6686cc1b978792f1e"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "displaydoc",
+      "version": "0.2.7",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/yaahc/displaydoc",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "1def6c850b45d7356845f26afcd4b5650556e607bfefb10709127ae281900a33",
+        "tags_pointing_to_packaged_revision": [
+          "v0.2.7"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/displaydoc/displaydoc-0.2.7.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 21343,
+        "sha256": "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/yaahc/displaydoc/tar.gz/20016487354a96b22a7b97974483ae4f51a1bddc",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 21148,
+        "sha256": "050f65aaff58788df49a1502a98c923eed06008eec59e3e079f98a6aa99455da"
+      },
+      "revision": "20016487354a96b22a7b97974483ae4f51a1bddc",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 25,
+      "upstream_regular_files_in_scope": 31,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "aaa74904643bb65ca8e4ef5170134eb5c4916e7844a84713dc2fd1efd7377287"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "dtoa-short",
+      "version": "0.3.5",
+      "license": "MPL-2.0",
+      "tags": {
+        "repository": "https://github.com/upsuper/dtoa-short",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tags_pointing_to_packaged_revision": []
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/dtoa-short/dtoa-short-0.3.5.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 8287,
+        "sha256": "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/upsuper/dtoa-short/tar.gz/2d905cdb8b2e08163dc0d015f529877fe657b4ef",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 9330,
+        "sha256": "4677b9a1342d13ff5eae35db906d2f2029cabf946d85e7fb011145f3edffe8ff"
+      },
+      "revision": "2d905cdb8b2e08163dc0d015f529877fe657b4ef",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 6,
+      "upstream_regular_files_in_scope": 7,
+      "crate_notice_sha256": {
+        "LICENSE": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+        "README.md": "e1b5c123e213af40f2fd6ae3e138208007827e6ad33bee7321ad8b58a436d0ad"
+      },
+      "finding": "MPL の定義・例示またはソースの MPL ヘッダーを確認。個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "dunce",
+      "version": "1.0.5",
+      "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+      "tags": {
+        "repository": "https://gitlab.com/kornelski/dunce",
+        "tag_listing_utc": "2026-12-10T16:55:58+00:00",
+        "ls_remote_tags_sha256": "a5f202ed9ef0021ae04031d4eaab2bd3eceefa9d486567718d71871b9892a285",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.5"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/dunce/dunce-1.0.5.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 8244,
+        "sha256": "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+      },
+      "upstream_archive": {
+        "url": "https://gitlab.com/kornelski/dunce/-/archive/1ee29a83526c9f4c3618e1335f0454c878a54dcf/dunce-1ee29a83526c9f4c3618e1335f0454c878a54dcf.tar.gz",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 7899,
+        "sha256": "6e3528b8078410b21072eed79d03e94282672765094d7ed22fb4d47aa286e613"
+      },
+      "revision": "1ee29a83526c9f4c3618e1335f0454c878a54dcf",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 9,
+      "upstream_regular_files_in_scope": 7,
+      "crate_notice_sha256": {
+        "LICENSE": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+        "README.md": "e52284cb0da023e63b6639bf313c6c9f287c398d73930b84b32e5d5901ad3b72"
+      },
+      "finding": "CC0 本文は Affirmer を定義。署名または個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "dyn-clone",
+      "version": "1.0.20",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/dyn-clone",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "b3ccd9c4341df75d5d360f736b2a9004c456ae65e8f9539c6e477ef79b43b127",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.20"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/dyn-clone/dyn-clone-1.0.20.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 13134,
+        "sha256": "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/dyn-clone/tar.gz/1d2d15c5d9d0d538c9da2141a75422d94c6be194",
+        "retrieved_utc": "2026-12-10T16:33:51+00:00",
+        "status": 200,
+        "bytes": 10281,
+        "sha256": "11c81cd34996732f5f7f000baf9380b6bb8a76b32029f49b95fd8b8f39caea21"
+      },
+      "revision": "1d2d15c5d9d0d538c9da2141a75422d94c6be194",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 18,
+      "upstream_regular_files_in_scope": 15,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "864fd84ec0dae30bc664133709c37a43f37a6af8912b756c6cb9663f5b38a082"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "erased-serde",
+      "version": "0.4.11",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/erased-serde",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "61cc867e721f0ad621d6ab0777f852144b5e7f9703f8b9e988956ab85d164334",
+        "tags_pointing_to_packaged_revision": [
+          "0.4.11"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/erased-serde/erased-serde-0.4.11.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 31449,
+        "sha256": "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/erased-serde/tar.gz/b902641e923f79ac8afe906d71fdfa5b8b344521",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 81240,
+        "sha256": "c4151dd8ef217c88a150a7c9028f422d0d2779d6eb6ab2e05b45f63663211f71"
+      },
+      "revision": "b902641e923f79ac8afe906d71fdfa5b8b344521",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 27,
+      "upstream_regular_files_in_scope": 31,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "a1cb529cbebaea0cfd4258796e7723e00eb8c6f3f8d5b2c47a49dc4febde7f36"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "fastrand",
+      "version": "2.5.0",
+      "license": "Apache-2.0 OR MIT",
+      "tags": {
+        "repository": "https://github.com/smol-rs/fastrand",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "c7f73a4716467fcaa2c6c737d8add893231eba32667b5ffdda09a1761ab92b1f",
+        "tags_pointing_to_packaged_revision": [
+          "v2.5.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/fastrand/fastrand-2.5.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 20782,
+        "sha256": "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/smol-rs/fastrand/tar.gz/7a1cc2c69ebde6cb3442809213db3fe19a2cb0ba",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 17709,
+        "sha256": "c5cac591896887c2ee82bf913f9aec993877cf4ebf11beed5272c3cf1ef77471"
+      },
+      "revision": "7a1cc2c69ebde6cb3442809213db3fe19a2cb0ba",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 13,
+      "upstream_regular_files_in_scope": 14,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "5f3d251d8bc1c793284f4cc720453b280c1c04f968a70b7b36b78d6c1e5c9973"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "fdeflate",
+      "version": "0.3.7",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/image-rs/fdeflate",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "3bf6fce775a37ca423e8d8647e03550320a73650bacdebce10248286e43b2cdc",
+        "tags_pointing_to_packaged_revision": [
+          "v0.3.7"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/fdeflate/fdeflate-0.3.7.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 27188,
+        "sha256": "1e6853b52649d4ac5c0bd02320cddc5ba956bdb407c4b75a2c6b75bf51500f8c"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/image-rs/fdeflate/tar.gz/c365c7e6ffa81feb2e1fb762eed7299f05c9b0ca",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 39739,
+        "sha256": "e974292b6baa57493977e75a266b262738ba78691312eeccd09a01ab68333120"
+      },
+      "revision": "c365c7e6ffa81feb2e1fb762eed7299f05c9b0ca",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 16,
+      "upstream_regular_files_in_scope": 94,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+        "LICENSE-MIT": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3",
+        "README.md": "9b8cbc0f3ad8d1eeeef7bb41134dc1d0cbef73e730da0fca8f56354bb5f14132"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "itoa",
+      "version": "1.0.19",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/itoa",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "ed051ff2f7127824862b7229731b827b241030f9da690e04160025a0422868d6",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.19"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/itoa/itoa-1.0.19.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 16014,
+        "sha256": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/itoa/tar.gz/9339ca99a43c550b5ee36e2afe524d1c90413461",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 305387,
+        "sha256": "4c7fa3bec34f3d13057336c0e628ce040061dbcc534fe659b6003f89a2a32cce"
+      },
+      "revision": "9339ca99a43c550b5ee36e2afe524d1c90413461",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 14,
+      "upstream_regular_files_in_scope": 16,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "1305bd79675db0194915d9bc91bd0b3cf9487bc1126e05bf46b48ab43edce44b"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "once_cell",
+      "version": "1.21.4",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/matklad/once_cell",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "f51353abe894b89f96668f88cb0de8d2642131e7b53af2e023480c8f8fecbe49",
+        "tags_pointing_to_packaged_revision": [
+          "v1.21.4"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/once_cell/once_cell-1.21.4.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 35010,
+        "sha256": "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/matklad/once_cell/tar.gz/80fe900b21f6d76c1a2ed74d3343e8a3a88c46d0",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 68569,
+        "sha256": "de901954453a58ea7195d02ccf6cf6d39538d20fce7d5cfe84260c9e63cc1929"
+      },
+      "revision": "80fe900b21f6d76c1a2ed74d3343e8a3a88c46d0",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 29,
+      "upstream_regular_files_in_scope": 34,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "2331182c8b5a6971fd0d04a0ca711d5839e93b3de6b2003108940a8c93850aaf"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "option-ext",
+      "version": "0.2.0",
+      "license": "MPL-2.0",
+      "tags": {
+        "repository": "https://github.com/soc/option-ext",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tags_pointing_to_packaged_revision": []
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 7345,
+        "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/soc/option-ext/tar.gz/272f22fc9ea1ac6b08f01704af52c4ac338df4e2",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 7179,
+        "sha256": "4dd319685aa56df683a162bc19360fe769d73b74f5919c40d537a49546e6952f"
+      },
+      "revision": "272f22fc9ea1ac6b08f01704af52c4ac338df4e2",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 8,
+      "upstream_regular_files_in_scope": 7,
+      "crate_notice_sha256": {
+        "LICENSE.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172",
+        "README.md": "4778f769203e879f816c7b8538f427dd542755fe2efde9ee2193815b199c8648"
+      },
+      "finding": "MPL の定義・例示またはソースの MPL ヘッダーを確認。個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "pastey",
+      "version": "0.2.3",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/as1100k/pastey",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "19e63c04ddfdf293b406bfd9828f89670677371e25877991b6ca1eaad0ba8f57",
+        "tags_pointing_to_packaged_revision": [
+          "v0.2.3"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/pastey/pastey-0.2.3.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 20361,
+        "sha256": "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/as1100k/pastey/tar.gz/c377d07c9d1a418e9922af59dc932736752a95cc",
+        "retrieved_utc": "2026-12-10T16:33:52+00:00",
+        "status": 200,
+        "bytes": 33598,
+        "sha256": "c9e119807acb427d44493e19dec02d07eb1135e6c9c4e8e9cad716180920da88"
+      },
+      "revision": "c377d07c9d1a418e9922af59dc932736752a95cc",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 13,
+      "upstream_regular_files_in_scope": 88,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "0255b6ac2213c61e86ebe182d4876b45094992612dac146c75b06838a37f54ef"
+      },
+      "finding": "README の fork 元・著者への言及から権利者は特定できず。"
+    },
+    {
+      "crate": "pdf-writer",
+      "version": "0.15.0",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/typst/pdf-writer",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "859c39955fcf1bf736133a31eadba59659ced1092e7193b401fffbf841b6a087",
+        "tags_pointing_to_packaged_revision": [
+          "v0.15.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/pdf-writer/pdf-writer-0.15.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 1949465,
+        "sha256": "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/typst/pdf-writer/tar.gz/639214e1745f2b1ff29ad0621da151807118d7bc",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 1948578,
+        "sha256": "2e78920cfe579d2234a06311c7e57513cea7b5630958783a9501e45cef96c3d0"
+      },
+      "revision": "639214e1745f2b1ff29ad0621da151807118d7bc",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 47,
+      "upstream_regular_files_in_scope": 45,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+        "README.md": "0f68293c6e4ed4c6eeb389a3a5a51998cea195a1b2f25af2272ac038cf34762e"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "pin-project-lite",
+      "version": "0.2.18",
+      "license": "Apache-2.0 OR MIT",
+      "tags": {
+        "repository": "https://github.com/taiki-e/pin-project-lite",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "a824e0fd56b0657771513068dbd5597faf40654604c8a6ccf6286eaeded9285f",
+        "tags_pointing_to_packaged_revision": [
+          "v0.2.18"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.18.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 31543,
+        "sha256": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/taiki-e/pin-project-lite/tar.gz/281af7d8b23d1a87c30f32af73b1596703f29d5f",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 40715,
+        "sha256": "56a30261525cce11c02596133601a97777c39e8959f20d9653fba5d40acfbd6c"
+      },
+      "revision": "281af7d8b23d1a87c30f32af73b1596703f29d5f",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 84,
+      "upstream_regular_files_in_scope": 108,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "a6221fce50cc09c13b03a7973fb1d4dbf59ce7f46ca06830bbd46d201ed3b2d8"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "proc-macro2",
+      "version": "1.0.107",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/proc-macro2",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "297bc24bf2b41da81c836029634ff8d3a9f4377d22d0badb4424e498b41f8149",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.107"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 59588,
+        "sha256": "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/proc-macro2/tar.gz/ed8a5497669cd63db33bf24646f261b012bbbc4a",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 60063,
+        "sha256": "4c08a84862c9ed28bdd262280e232262e067792a55fee2973f5a9660d1b708d3"
+      },
+      "revision": "ed8a5497669cd63db33bf24646f261b012bbbc4a",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 33,
+      "upstream_regular_files_in_scope": 41,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "8eebdcf2f9a5034693589a9982adf06c2aac5c9f078c07a44400d293ed5b4a8e"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "quote",
+      "version": "1.0.47",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/quote",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "64351de07614f9fdaf85acecbd3c49de62af04275403e07f4088310fad2a3853",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.47"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/quote/quote-1.0.47.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 31622,
+        "sha256": "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/quote/tar.gz/723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 33349,
+        "sha256": "bd85b94468225a6c4ec5c9d4eff5a3ab3b1b86af3e27496dcab40e6f11be530a"
+      },
+      "revision": "723dcb47d3f0ddc896e17287c8a8d3f2ea2317d5",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 35,
+      "upstream_regular_files_in_scope": 37,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "9d6af721967088b8263c0544c0c3c459206998252dd5632a3bdf87cb27ec92be"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "ref-cast",
+      "version": "1.0.27",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/ref-cast",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "ddea1c2b010bcd8daaceae4bf540bec9fbfe1043838f0794614739111be3e0e9",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.27"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/ref-cast/ref-cast-1.0.27.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 15335,
+        "sha256": "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/ref-cast/tar.gz/971b90557fc096216a52b2672a6ab5d39523162c",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 18067,
+        "sha256": "24d72dd515c495e449fb0328c730fec75eeea2024e85c0e7a46ba7c2e3661b47"
+      },
+      "revision": "971b90557fc096216a52b2672a6ab5d39523162c",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 43,
+      "upstream_regular_files_in_scope": 44,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "7892537462b658c038403cb1829476bd3d643e37c7997c52240329c9ccda50a7"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "ref-cast-impl",
+      "version": "1.0.27",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/ref-cast",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "ddea1c2b010bcd8daaceae4bf540bec9fbfe1043838f0794614739111be3e0e9",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.27"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/ref-cast-impl/ref-cast-impl-1.0.27.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 10194,
+        "sha256": "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/ref-cast/tar.gz/971b90557fc096216a52b2672a6ab5d39523162c",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 18067,
+        "sha256": "24d72dd515c495e449fb0328c730fec75eeea2024e85c0e7a46ba7c2e3661b47"
+      },
+      "revision": "971b90557fc096216a52b2672a6ab5d39523162c",
+      "path_in_vcs": "derive",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 7,
+      "upstream_regular_files_in_scope": 5,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "rustc-hash",
+      "version": "2.1.4",
+      "license": "Apache-2.0 OR MIT",
+      "tags": {
+        "repository": "https://github.com/rust-lang/rustc-hash",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "b72317f75224f813bedc9373855e3ae450044fe53f00e4e14f54298407315826",
+        "tags_pointing_to_packaged_revision": [
+          "v2.1.4"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.4.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 16168,
+        "sha256": "ca420ddf5554e546a707e0ecb8bd311d505ee00b40982a7064b8bdc48aa59336"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/rust-lang/rustc-hash/tar.gz/93e67625918674d0618cdccb664968eda1db6c48",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 14649,
+        "sha256": "b044676aa730cc7bb64273ae561012d2a4d0b7798edb197271c7a3c17fc6962d"
+      },
+      "revision": "93e67625918674d0618cdccb664968eda1db6c48",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 15,
+      "upstream_regular_files_in_scope": 12,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc",
+        "LICENSE-MIT": "30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652",
+        "README.md": "ccd7a15a2e2021dbbfd5b7f99a10666a64ac50f8d5d6926a858efdde724fb424"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "selectors",
+      "version": "0.41.0",
+      "license": "MPL-2.0",
+      "tags": {
+        "repository": "https://github.com/servo/stylo",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "028316610f98650fbb861409145bb125ee6dc01fcce55edb4ea427ee8ad3a8a2",
+        "tags_pointing_to_packaged_revision": [
+          "v0.22.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/selectors/selectors-0.41.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 69626,
+        "sha256": "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/servo/stylo/tar.gz/34d25f741765a0bdb894f8271852e633299352d8",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 1262420,
+        "sha256": "5b12198470ee83e03f3b02b3a7e93e838513b8d9a529e98ea2121ee34572800d"
+      },
+      "revision": "34d25f741765a0bdb894f8271852e633299352d8",
+      "path_in_vcs": "selectors",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 21,
+      "upstream_regular_files_in_scope": 19,
+      "crate_notice_sha256": {
+        "README.md": "74030a4dc8cf91e4c7d8eee9cfaff241860671724b70a346d74e3a997ebcf9ab",
+        "lib.rs": "d54c6e13e9e952dac17d209171df8657e3cae93beaddace4906150cdec8d02e9"
+      },
+      "finding": "MPL の定義・例示またはソースの MPL ヘッダーを確認。個別の権利者名を確認できず。"
+    },
+    {
+      "crate": "semver",
+      "version": "1.0.28",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/semver",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "b55d2496947208c1513984e679f81c00ec44501a4633729cad01aeb93ca31ce0",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.28"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/semver/semver-1.0.28.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 33064,
+        "sha256": "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/semver/tar.gz/7625c7aa3f0e8ba21e099d1765bcebcb72aa8816",
+        "retrieved_utc": "2026-12-10T16:33:53+00:00",
+        "status": 200,
+        "bytes": 30107,
+        "sha256": "071246867adb1eafe6b47d072d9c74b36516e7474269a45fe448633d41bb735a"
+      },
+      "revision": "7625c7aa3f0e8ba21e099d1765bcebcb72aa8816",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 25,
+      "upstream_regular_files_in_scope": 28,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "f1f736262db1f11353bca2fbdde906bfbb1d54e5eb7497dd110984f5eebb801e"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde",
+      "version": "1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/serde-rs/serde",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "ca46dc4fa4115e307cd22ca0f13525541d6f00d5e6e31fbc2527b3ea89095703",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.229"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde/serde-1.0.229.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 83669,
+        "sha256": "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/serde-rs/serde/tar.gz/7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 202647,
+        "sha256": "bf75f83a1020f0d37a70221b96bd7571fdf3ec7f24838bd739704d2870629108"
+      },
+      "revision": "7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+      "path_in_vcs": "serde",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 33,
+      "upstream_regular_files_in_scope": 10,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "0a33359b87747c0ae2437374c1dd4fc4d151ae3122b3931e2757b45d0ed519b8"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde-untagged",
+      "version": "0.1.9",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/serde-untagged",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "f3bbe978a47b96a27eda49f613bbbfbfd25f84437b22c458ec499f05467f5544",
+        "tags_pointing_to_packaged_revision": [
+          "0.1.9"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde-untagged/serde-untagged-0.1.9.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 17718,
+        "sha256": "f9faf48a4a2d2693be24c6289dbe26552776eb7737074e6722891fadbe6c5058"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/serde-untagged/tar.gz/3097fd8be3d5a6fc295c974cdf27c4d89143a693",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 15941,
+        "sha256": "eb2a27f8d12b334c76a788653ea355afc8315503be4cf4f96cdc680aa3d5139b"
+      },
+      "revision": "3097fd8be3d5a6fc295c974cdf27c4d89143a693",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 18,
+      "upstream_regular_files_in_scope": 18,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "23779f98bf7d4327abb3821d56410d41337e0f12a52958e0f9ef2ead3c4b8b96"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_core",
+      "version": "1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/serde-rs/serde",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "ca46dc4fa4115e307cd22ca0f13525541d6f00d5e6e31fbc2527b3ea89095703",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.229"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 63100,
+        "sha256": "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/serde-rs/serde/tar.gz/7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 202647,
+        "sha256": "bf75f83a1020f0d37a70221b96bd7571fdf3ec7f24838bd739704d2870629108"
+      },
+      "revision": "7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+      "path_in_vcs": "serde_core",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 27,
+      "upstream_regular_files_in_scope": 25,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "d9ca174c5818d7885265f0242d3193dd2963c2ee1da84aed8b938ec6a6990e58"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_derive",
+      "version": "1.0.229",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/serde-rs/serde",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "ca46dc4fa4115e307cd22ca0f13525541d6f00d5e6e31fbc2527b3ea89095703",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.229"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 59864,
+        "sha256": "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/serde-rs/serde/tar.gz/7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 202647,
+        "sha256": "bf75f83a1020f0d37a70221b96bd7571fdf3ec7f24838bd739704d2870629108"
+      },
+      "revision": "7fc3b4c30c94f73a96ebd1553f2b090d928fc3a8",
+      "path_in_vcs": "serde_derive",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 36,
+      "upstream_regular_files_in_scope": 33,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "0a33359b87747c0ae2437374c1dd4fc4d151ae3122b3931e2757b45d0ed519b8"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_derive_internals",
+      "version": "0.29.1",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/serde-rs/serde",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "ca46dc4fa4115e307cd22ca0f13525541d6f00d5e6e31fbc2527b3ea89095703",
+        "tags_pointing_to_packaged_revision": []
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_derive_internals/serde_derive_internals-0.29.1.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 26189,
+        "sha256": "18d26a20a969b9e3fdf2fc2d9f21eda6c40e2de84c9408bb5d3b05d499aae711"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/serde-rs/serde/tar.gz/87f635e54d5359fa0eb94b1ef0a684ee3d24cb85",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 181403,
+        "sha256": "4d57852737ed42a8ebc8c98e72bb8a12d86941d89795fd209c5e300d10a4d1b3"
+      },
+      "revision": "87f635e54d5359fa0eb94b1ef0a684ee3d24cb85",
+      "path_in_vcs": "serde_derive_internals",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 15,
+      "upstream_regular_files_in_scope": 6,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_derive_internals",
+      "version": "0.30.0",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/serde-rs/serde",
+        "tag_listing_utc": "2026-12-10T16:55:56+00:00",
+        "ls_remote_tags_sha256": "ca46dc4fa4115e307cd22ca0f13525541d6f00d5e6e31fbc2527b3ea89095703",
+        "tags_pointing_to_packaged_revision": []
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_derive_internals/serde_derive_internals-0.30.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 27140,
+        "sha256": "f852137cce035d6a4df67ccce505ff6b3e9fd3a10e3e52b24dc71e650bb1a9bd"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/serde-rs/serde/tar.gz/747814f7d5fbab872df3b02f070c165b91bde062",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 202651,
+        "sha256": "af1c4d1b6a94c7589a9357f84b13c7860c9bafbf4d654e622fa4d37a740a4253"
+      },
+      "revision": "747814f7d5fbab872df3b02f070c165b91bde062",
+      "path_in_vcs": "serde_derive_internals",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 17,
+      "upstream_regular_files_in_scope": 6,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_path_to_error",
+      "version": "0.1.20",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/path-to-error",
+        "tag_listing_utc": "2026-12-10T16:55:53+00:00",
+        "ls_remote_tags_sha256": "62c1689a7c2190ffbb5bdbc738d9d24a83530c8069bd2a8eefbc0e87859207fb",
+        "tags_pointing_to_packaged_revision": [
+          "0.1.20"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_path_to_error/serde_path_to_error-0.1.20.crate",
+        "retrieved_utc": "2026-12-10T16:33:49+00:00",
+        "status": 200,
+        "bytes": 18046,
+        "sha256": "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/path-to-error/tar.gz/097ed8772815ab6a676ebf3998b6de4770af090d",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 16857,
+        "sha256": "1edf348f84e1bdab56e611d29a2d1a6eceaec150e19433db346ce37b6295753d"
+      },
+      "revision": "097ed8772815ab6a676ebf3998b6de4770af090d",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 17,
+      "upstream_regular_files_in_scope": 14,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "a85a795381a723c0cc19c2a75a62b309b0a01a12618da605d6166a7a5e207201"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "serde_repr",
+      "version": "0.1.21",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/serde-repr",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "ea65727820389d3253f570d90efb3edba9468270ee96f7b4d9af15a9302e22f3",
+        "tags_pointing_to_packaged_revision": [
+          "0.1.21"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/serde_repr/serde_repr-0.1.21.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 12412,
+        "sha256": "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/serde-repr/tar.gz/205ce23cf7c55981be8c1e02ac87695c57a13ee0",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 9931,
+        "sha256": "93c2653e583d5cece4a96fd9a09e9a26e0158cdea64c133ce345775e5f4516c8"
+      },
+      "revision": "205ce23cf7c55981be8c1e02ac87695c57a13ee0",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 26,
+      "upstream_regular_files_in_scope": 23,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "eeaecee94e896222307c54e647a2ca546e3f7a778f5a37f9a33300c9a3260324"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "syn",
+      "version": "2.0.119",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/syn",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "65f34f261467d9bc18930b7ef7f41904577380b0aef549532667438a4b4eb355",
+        "tags_pointing_to_packaged_revision": [
+          "2.0.119"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/syn/syn-2.0.119.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 307407,
+        "sha256": "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/syn/tar.gz/3295f9e9841785ac88a5e558c884854d5fb7d67f",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 341377,
+        "sha256": "48bcbb33e88a5cfe21b40456f63848a0e064df0e66773d2e7fa2c2eae260216a"
+      },
+      "revision": "3295f9e9841785ac88a5e558c884854d5fb7d67f",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 105,
+      "upstream_regular_files_in_scope": 165,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "4a050aa3ee831ad3d27ab15d9b612bb32712f86517fa2e6be0b1cac37137ebe5"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "syn",
+      "version": "3.0.10",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/syn",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "65f34f261467d9bc18930b7ef7f41904577380b0aef549532667438a4b4eb355",
+        "tags_pointing_to_packaged_revision": [
+          "3.0.10"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/syn/syn-3.0.10.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 314214,
+        "sha256": "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/syn/tar.gz/97ec37dda8a893a460066da694fd1eb7cb30538a",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 348521,
+        "sha256": "7902101df4375fa5e5e4a1c660cfc664746707c2134d37de827557c4355853b1"
+      },
+      "revision": "97ec37dda8a893a460066da694fd1eb7cb30538a",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 104,
+      "upstream_regular_files_in_scope": 167,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "a00f270c7f468863f28b9984547872efb57c7db1b9beb6e685852dc24de6846e"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "thiserror",
+      "version": "2.0.21",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/thiserror",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "409471fdf5b435d732d8697190c64eb585b0949496fa111fff0816f8593fe3c2",
+        "tags_pointing_to_packaged_revision": [
+          "2.0.21"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/thiserror/thiserror-2.0.21.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 29021,
+        "sha256": "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/thiserror/tar.gz/b1827ee06f81a7d7f954e676771e19a97f9f8e3b",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 45016,
+        "sha256": "34558996f08ced5a55d74db783701cf389222ea5aa3229f81a07cb167b39437f"
+      },
+      "revision": "b1827ee06f81a7d7f954e676771e19a97f9f8e3b",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 105,
+      "upstream_regular_files_in_scope": 116,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "96da8e4001dbd51bdc135de6deb4c954889624beb9f0c177ed0fdcd7e9ff41a2"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "thiserror-impl",
+      "version": "2.0.21",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/thiserror",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "409471fdf5b435d732d8697190c64eb585b0949496fa111fff0816f8593fe3c2",
+        "tags_pointing_to_packaged_revision": [
+          "2.0.21"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/thiserror-impl/thiserror-impl-2.0.21.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 21637,
+        "sha256": "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/thiserror/tar.gz/b1827ee06f81a7d7f954e676771e19a97f9f8e3b",
+        "retrieved_utc": "2026-12-10T16:33:54+00:00",
+        "status": 200,
+        "bytes": 45016,
+        "sha256": "34558996f08ced5a55d74db783701cf389222ea5aa3229f81a07cb167b39437f"
+      },
+      "revision": "b1827ee06f81a7d7f954e676771e19a97f9f8e3b",
+      "path_in_vcs": "impl",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 17,
+      "upstream_regular_files_in_scope": 15,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "typeid",
+      "version": "1.0.3",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/dtolnay/typeid",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "40bded8e25acb73456c9a6fa1df0a821f30cf65b6d7dcbdd97925c3a7d7331f8",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.3"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/typeid/typeid-1.0.3.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 9006,
+        "sha256": "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/typeid/tar.gz/b06a3c08a0eaccc7df6091ade1ae4e3fb53609d5",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 8657,
+        "sha256": "73d32d7cbd7c2f8fe02b5712025b31a714bf013fc81585133614d28fc2c1d38c"
+      },
+      "revision": "b06a3c08a0eaccc7df6091ade1ae4e3fb53609d5",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 13,
+      "upstream_regular_files_in_scope": 10,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "51280285faf5c10009380fab5c955c764b22ca896178e2fbbb8d9f089f8634a9"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "unicode-general-category",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/yeslogic/unicode-general-category",
+        "tag_listing_utc": "2026-12-10T16:55:58+00:00",
+        "ls_remote_tags_sha256": "16099912d2c9f1a11d9c8c11754774f103be55f12c8dd37d589789658ddde538",
+        "tags_pointing_to_packaged_revision": [
+          "1.1.0"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/unicode-general-category/unicode-general-category-1.1.0.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 36486,
+        "sha256": "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/yeslogic/unicode-general-category/tar.gz/cb2d8a62f035c33d6971b99322aae65f3cea7c88",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 37951,
+        "sha256": "829259e3a91ec5e1e0fbd438e4b3872b439a89038edd06152780689eb444dc5a"
+      },
+      "revision": "cb2d8a62f035c33d6971b99322aae65f3cea7c88",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 13,
+      "upstream_regular_files_in_scope": 10,
+      "crate_notice_sha256": {
+        "LICENSE": "b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1",
+        "README.md": "e128f341c11f06b8b070219a357545e1fcc23b575f26ec6603dd25659a4d3231"
+      },
+      "component_attribution": {
+        "scope": "生成済み一般カテゴリ表の入力 Unicode Character Database 16.0.0",
+        "holders_as_printed": [
+          "Unicode®, Inc."
+        ],
+        "file_identifying_input": {
+          "member": "src/tables.rs",
+          "bytes": 210035,
+          "sha256": "9a06bcac89a552d169aec1411438ab948391a218cbfef8c71bf186cd39ec5268"
+        },
+        "notice": {
+          "url": "https://www.unicode.org/Public/16.0.0/ucd/ReadMe.txt",
+          "retrieved_utc": "2026-12-10T16:36:45+00:00",
+          "status": 200,
+          "bytes": 693,
+          "sha256": "14cafa23788d3a20dd21d6b0cdcb8d6dab520781fcd9ad9392f3b88ea607e633"
+        },
+        "build_recipe": {
+          "member": "Makefile",
+          "bytes": 145,
+          "sha256": "5da891dfc50798f687d4fd7548468e206717641200170298d2a11f184b3cb957"
+        }
+      }
+    },
+    {
+      "crate": "unicode-linebreak",
+      "version": "0.1.5",
+      "license": "Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/axelf4/unicode-linebreak",
+        "tag_listing_utc": "2026-12-10T16:55:52+00:00",
+        "ls_remote_tags_sha256": "b62d5e646caf41de5b5770e3369ac8227bffca73cca6bc2c6b96760f1bb1635a",
+        "tags_pointing_to_packaged_revision": [
+          "v0.1.5"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/unicode-linebreak/unicode-linebreak-0.1.5.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 15324,
+        "sha256": "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/axelf4/unicode-linebreak/tar.gz/829adeed3c07ed160c1c721b61806eb902a4c1f0",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 145703,
+        "sha256": "723a023e61c55427365f96ea712b959b6ee2d1758e5df5c494469bbc2739d59f"
+      },
+      "revision": "829adeed3c07ed160c1c721b61806eb902a4c1f0",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 7,
+      "upstream_regular_files_in_scope": 14,
+      "crate_notice_sha256": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "2ab14f3b536c493ee5d23f6d87256b702e06176544455d486e532e84297586f2"
+      },
+      "component_attribution": {
+        "scope": "生成済み改行表の入力 Unicode Character Database 15.0.0",
+        "holders_as_printed": [
+          "Unicode®, Inc."
+        ],
+        "file_identifying_input": {
+          "member": "src/lib.rs",
+          "bytes": 5931,
+          "sha256": "ef4f143f99e9ef4f17dab02e1b80ed3ac484ae58e0bb64164920720e0ca9425f"
+        },
+        "notice": {
+          "url": "https://www.unicode.org/Public/15.0.0/ucd/ReadMe.txt",
+          "retrieved_utc": "2026-12-10T16:37:44+00:00",
+          "status": 200,
+          "bytes": 635,
+          "sha256": "53672c0d0b5185e3cf04c8e970d544c3af81ae7c8eeba0b9cf6d355aa954ae1f"
+        },
+        "upstream_input": {
+          "member": "LineBreak.txt",
+          "bytes": 248086,
+          "sha256": "012bca868e2c4e59a5a10a7546baf0c6fb1b2ef458c277f054915c8a49d292bf"
+        },
+        "publisher_input": {
+          "url": "https://www.unicode.org/Public/15.0.0/ucd/LineBreak.txt",
+          "retrieved_utc": "2026-12-10T16:36:46+00:00",
+          "status": 200,
+          "bytes": 248086,
+          "sha256": "012bca868e2c4e59a5a10a7546baf0c6fb1b2ef458c277f054915c8a49d292bf"
+        },
+        "generator": {
+          "member": "gen-tables/src/main.rs",
+          "bytes": 34081,
+          "sha256": "9efcbe417304a82696211487aaf435831d2832f1393d440f444e9b5fd1878704"
+        }
+      },
+      "upstream_revision_basis": ".crate に VCS 情報なし。上流 v0.1.5 の指す版を使用し、src/lib.rs は .crate と全バイト一致。上流では入力表と生成器、.crate では生成済み表を確認。"
+    },
+    {
+      "crate": "unsafe-libyaml",
+      "version": "0.2.11",
+      "license": "MIT",
+      "tags": {
+        "repository": "https://github.com/dtolnay/unsafe-libyaml",
+        "tag_listing_utc": "2026-12-10T16:55:54+00:00",
+        "ls_remote_tags_sha256": "c2e8a36bb49292ae71a48a1e9c5829fd2eb67e3d77b5b8f63304d561c6848f2d",
+        "tags_pointing_to_packaged_revision": [
+          "0.2.11"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/unsafe-libyaml/unsafe-libyaml-0.2.11.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 62101,
+        "sha256": "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/unsafe-libyaml/tar.gz/a7b8d1fbd93aefbca3003dcb5fcc6a9c2297e968",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 65569,
+        "sha256": "f5cfc08a5a2d0afd2744784cc184a0fca233b816acf6445347ff19b6de81b450"
+      },
+      "revision": "a7b8d1fbd93aefbca3003dcb5fcc6a9c2297e968",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 32,
+      "upstream_regular_files_in_scope": 38,
+      "crate_notice_sha256": {
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "ad60144882a003bb1f20a3bf286e518c8335f0301e7d06c101ef1bd5668e11dd"
+      },
+      "component_attribution": {
+        "scope": "README がリビジョンを指定する移植元 libyaml の C 実装",
+        "holders_as_printed": [
+          "Ingy döt Net",
+          "Kirill Simonov"
+        ],
+        "file_identifying_input": {
+          "member": "README.md",
+          "bytes": 1216,
+          "sha256": "ad60144882a003bb1f20a3bf286e518c8335f0301e7d06c101ef1bd5668e11dd"
+        },
+        "notice": {
+          "url": "https://raw.githubusercontent.com/yaml/libyaml/2c891fc7a770e8ba2fec34fc6b545c672beb37e6/License",
+          "retrieved_utc": "2026-12-10T16:36:45+00:00",
+          "status": 200,
+          "bytes": 1101,
+          "sha256": "c40112449f254b9753045925248313e9270efa36d226b22d82d4cc6c43c57f29"
+        }
+      }
+    },
+    {
+      "crate": "winnow",
+      "version": "1.0.5",
+      "license": "MIT",
+      "tags": {
+        "repository": "https://github.com/winnow-rs/winnow",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "645e24941d5c26e645a6ed43dca35912441edbbc0443a991d001763a5891a8a5",
+        "tags_pointing_to_packaged_revision": [
+          "v1.0.5"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/winnow/winnow-1.0.5.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 188758,
+        "sha256": "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/winnow-rs/winnow/tar.gz/21b3ab2535a675768a170a851efda83253b9eb21",
+        "retrieved_utc": "2026-12-10T16:33:56+00:00",
+        "status": 200,
+        "bytes": 6284140,
+        "sha256": "1068bfb76cb7c6234716b1ad625ebfacc76d18aac5bea062210fb1a1c7af41d2"
+      },
+      "revision": "21b3ab2535a675768a170a851efda83253b9eb21",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "contributors_retain_their_respective_rights",
+      "crate_regular_files": 107,
+      "upstream_regular_files_in_scope": 159,
+      "crate_notice_sha256": {
+        "LICENSE-MIT": "cb5aedb296c5246d1f22e9099f925a65146f9f0d6b4eebba97fd27a6cdbbab2d",
+        "README.md": "589c0c83344fad178dafd45e05d87e463e12cbe5b3602352b8d524fb376dff6b"
+      },
+      "finding": "各寄与者が寄与分を保持。nom からの寄与には Geal と他の nom 寄与者を明記。個人名の全員分の列挙はない。",
+      "upstream_attribution": {
+        "url": "https://raw.githubusercontent.com/winnow-rs/winnow/21b3ab2535a675768a170a851efda83253b9eb21/COPYRIGHT",
+        "retrieved_utc": "2026-12-10T16:45:45+00:00",
+        "status": 200,
+        "bytes": 495,
+        "sha256": "472ecdadaee65c564f323a4fcb3f1ef21a23bd51dddb6d8d336f32122a680cd1"
+      }
+    },
+    {
+      "crate": "xmp-writer",
+      "version": "0.3.3",
+      "license": "MIT OR Apache-2.0",
+      "tags": {
+        "repository": "https://github.com/typst/xmp-writer",
+        "tag_listing_utc": "2026-12-10T16:55:57+00:00",
+        "ls_remote_tags_sha256": "b4278a9f5b45fbb7308046c21d066059fd2310c7a32cdbcb7363bdda58ac9b74",
+        "tags_pointing_to_packaged_revision": [
+          "v0.3.3"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/xmp-writer/xmp-writer-0.3.3.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 22294,
+        "sha256": "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/typst/xmp-writer/tar.gz/cf5a2c562676a2002c9ccb2d26e0a457294e4d29",
+        "retrieved_utc": "2026-12-10T16:33:55+00:00",
+        "status": 200,
+        "bytes": 21994,
+        "sha256": "af1e5f6653900366637f1fc2992b667a902c4ad68a700162bc750266c85f09f5"
+      },
+      "revision": "cf5a2c562676a2002c9ccb2d26e0a457294e4d29",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 13,
+      "upstream_regular_files_in_scope": 11,
+      "crate_notice_sha256": {
+        "LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+        "LICENSE-MIT": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+        "README.md": "94f9397ba12821cd1b5a3ea2f5d50886e53532e7faa4c7d9f406345e4428243c"
+      },
+      "finding": "対象版の許諾文・README・ソースに、当該 crate の権利者を明記する表示を確認できず。"
+    },
+    {
+      "crate": "zmij",
+      "version": "1.0.23",
+      "license": "MIT",
+      "tags": {
+        "repository": "https://github.com/dtolnay/zmij",
+        "tag_listing_utc": "2026-12-10T16:55:55+00:00",
+        "ls_remote_tags_sha256": "deac930ad1e79b50cf30f764930f37790e495ffb625f84761854045c6061b49e",
+        "tags_pointing_to_packaged_revision": [
+          "1.0.23"
+        ]
+      },
+      "archive": {
+        "url": "https://static.crates.io/crates/zmij/zmij-1.0.23.crate",
+        "retrieved_utc": "2026-12-10T16:33:50+00:00",
+        "status": 200,
+        "bytes": 28612,
+        "sha256": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+      },
+      "upstream_archive": {
+        "url": "https://codeload.github.com/dtolnay/zmij/tar.gz/7b7cc48b58028e8af7be87e94c0c1c8936f1a57c",
+        "retrieved_utc": "2026-12-10T16:33:56+00:00",
+        "status": 200,
+        "bytes": 406796,
+        "sha256": "d5163c9ea35acce680b0534aa3ed393e22aed91b6948da539305427585eb4be7"
+      },
+      "revision": "7b7cc48b58028e8af7be87e94c0c1c8936f1a57c",
+      "path_in_vcs": ".",
+      "crate_explicit_holder": false,
+      "package_attribution": "unidentified",
+      "crate_regular_files": 17,
+      "upstream_regular_files_in_scope": 19,
+      "crate_notice_sha256": {
+        "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+        "README.md": "2ea276e5dbe105bd56dfdcf400746d07a70a20cf5f47e76d544054a78cd7e6a6"
+      },
+      "component_attribution": {
+        "scope": "README がリビジョンを指定する移植元 zmij の C++ 実装",
+        "holders_as_printed": [
+          "Victor Zverovich"
+        ],
+        "file_identifying_input": {
+          "member": "README.md",
+          "bytes": 1744,
+          "sha256": "2ea276e5dbe105bd56dfdcf400746d07a70a20cf5f47e76d544054a78cd7e6a6"
+        },
+        "notice": {
+          "url": "https://raw.githubusercontent.com/vitaut/zmij/b32688a1849d1b8f092c1740c61a6b05ea4679ae/LICENSE",
+          "retrieved_utc": "2026-12-10T16:36:45+00:00",
+          "status": 200,
+          "bytes": 1073,
+          "sha256": "a69b36adb8d116376bcd580772fa45f08fffecc17833cb9822532f4e4f5ec372"
+        }
+      }
+    }
+  ],
+  "mpl": {
+    "license_text": {
+      "url": "https://www.mozilla.org/MPL/2.0/index.txt",
+      "retrieved_utc": "2026-12-10T16:35:02+00:00",
+      "status": 200,
+      "bytes": 16726,
+      "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04"
+    },
+    "checks": [
+      {
+        "name": "cssparser",
+        "version": "0.38.0",
+        "binaries": [
+          "office-desktop"
+        ],
+        "license": "MPL-2.0",
+        "download": {
+          "url": "https://static.crates.io/crates/cssparser/cssparser-0.38.0.crate",
+          "final_url": "https://static.crates.io/crates/cssparser/cssparser-0.38.0.crate",
+          "status": 200,
+          "bytes": 57272,
+          "sha256": "11119743ad110e8c1bdccd930d7f5c30c99e5fc76a7b63ec9807e84eef0c5f59",
+          "retrieved_utc": "2026-12-10T16:33:49+00:00"
+        },
+        "source_entry": "src/lib.rs",
+        "entry_sha256": "ad211858902bcfe10ece16af08d35300e91032152aec9b491f82b1fdbc1316f5",
+        "batch89_registry_files_byte_equal": 24,
+        "registry_cache_only_files": [
+          ".cargo-ok"
+        ]
+      },
+      {
+        "name": "cssparser-macros",
+        "version": "0.7.1",
+        "binaries": [
+          "office-desktop"
+        ],
+        "license": "MPL-2.0",
+        "download": {
+          "url": "https://static.crates.io/crates/cssparser-macros/cssparser-macros-0.7.1.crate",
+          "final_url": "https://static.crates.io/crates/cssparser-macros/cssparser-macros-0.7.1.crate",
+          "status": 200,
+          "bytes": 8197,
+          "sha256": "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a",
+          "retrieved_utc": "2026-12-10T16:33:49+00:00"
+        },
+        "source_entry": "lib.rs",
+        "entry_sha256": "aacf2da94ecee820621cae6ec166dcd6b949de06658de7b45648e7a078ab5481",
+        "batch89_registry_files_byte_equal": 6,
+        "registry_cache_only_files": [
+          ".cargo-ok"
+        ]
+      },
+      {
+        "name": "dtoa-short",
+        "version": "0.3.5",
+        "binaries": [
+          "office-desktop"
+        ],
+        "license": "MPL-2.0",
+        "download": {
+          "url": "https://static.crates.io/crates/dtoa-short/dtoa-short-0.3.5.crate",
+          "final_url": "https://static.crates.io/crates/dtoa-short/dtoa-short-0.3.5.crate",
+          "status": 200,
+          "bytes": 8287,
+          "sha256": "cd1511a7b6a56299bd043a9c167a6d2bfb37bf84a6dfceaba651168adfb43c87",
+          "retrieved_utc": "2026-12-10T16:33:49+00:00"
+        },
+        "source_entry": "src/lib.rs",
+        "entry_sha256": "3ab8d9a808725e9bc1972cc385be659ebf786bb17c45f7ad2c3b63fd3973b39d",
+        "batch89_registry_files_byte_equal": 6,
+        "registry_cache_only_files": [
+          ".cargo-ok"
+        ]
+      },
+      {
+        "name": "option-ext",
+        "version": "0.2.0",
+        "binaries": [
+          "office-desktop"
+        ],
+        "license": "MPL-2.0",
+        "download": {
+          "url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
+          "final_url": "https://static.crates.io/crates/option-ext/option-ext-0.2.0.crate",
+          "status": 200,
+          "bytes": 7345,
+          "sha256": "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d",
+          "retrieved_utc": "2026-12-10T16:33:49+00:00"
+        },
+        "source_entry": "src/lib.rs",
+        "entry_sha256": "5a0a1fb2ca896a06bcbc32024c8fe64be682170585be6313ba3ff2a87672d1fc",
+        "batch89_registry_files_byte_equal": 8,
+        "registry_cache_only_files": [
+          ".cargo-ok"
+        ]
+      },
+      {
+        "name": "selectors",
+        "version": "0.41.0",
+        "binaries": [
+          "office-desktop"
+        ],
+        "license": "MPL-2.0",
+        "download": {
+          "url": "https://static.crates.io/crates/selectors/selectors-0.41.0.crate",
+          "final_url": "https://static.crates.io/crates/selectors/selectors-0.41.0.crate",
+          "status": 200,
+          "bytes": 69626,
+          "sha256": "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6",
+          "retrieved_utc": "2026-12-10T16:33:49+00:00"
+        },
+        "source_entry": "lib.rs",
+        "entry_sha256": "d54c6e13e9e952dac17d209171df8657e3cae93beaddace4906150cdec8d02e9",
+        "batch89_registry_files_byte_equal": 21,
+        "registry_cache_only_files": [
+          ".cargo-ok"
+        ]
+      }
+    ],
+    "finding": "表示索引の5 URL は取得時 HTTP 200。manifest の名前・版、ライブラリの入口、65の全ファイルを第89で使った registry 展開物と照合。余分は Cargo の .cargo-ok のみ。全件 GUI の通常依存木（マクロを含む）。",
+    "before_sending": "最終送付物でも索引から対象版を取得できるか、受領者への案内、差し替えや変更の有無、あれば対応する変更ソースの提供方法を担当者が確認する（MPL 2.0 §§3.1–3.2）。"
+  }
+}

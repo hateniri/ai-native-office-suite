@@ -1,0 +1,1055 @@
+{
+  "date_utc": "2026-12-10",
+  "local_record_paths_relative_to": "target/batch92/",
+  "binaries": {
+    "office-desktop.exe": "07fc5d74b3a416dca3a9afdf0486853949025aac71f8bd0a84a9f718d19c460e",
+    "office-inspect.exe": "24d07e85dc34d7321600122e2c7b289b09d17778b7f93966947c10816f6fad7f",
+    "office-mcp.exe": "cd4d433b09d23f4976a23c12269c2dc51bba5308e7595723c6113276bdb0b4a6",
+    "office-web.exe": "7702f7b6791bcf9ed06e97e8d084e11a445dfb6c434f4a7c32815aeacacddae6"
+  },
+  "method": "第89の EXE を検査。公的 deb を再取得して第89保存版と SHA-256 一致を確認し、展開した archive member と PE の定義済み外部関数を対応付けた。シンボルから .text 先頭を計算し、COFF セクション補助記録の長さで、再配置フィールドを除く全バイトを実アドレスで比較。import thunk を除外。空の comparisons は対象の定義を確認できなかった範囲を示す。同一バイトの別 archive 名は識別できず、マクロ・インライン・最適化・データ専用の全経路を網羅するものではない。",
+  "toolchain_packages": [
+    {
+      "package": "gcc-mingw-w64-x86-64-posix-runtime",
+      "version": "13.2.0-6ubuntu1+26.1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix-runtime_13.2.0-6ubuntu1+26.1_amd64.deb",
+      "sha256": "aca6b438e0b55b11cedcf1170a1ee26e7979e34192e34f6e6389e560908a5bfc",
+      "bytes": 14036962,
+      "retrieved_utc": "2026-12-10T16:37:53+00:00"
+    },
+    {
+      "package": "gcc-mingw-w64-x86-64-posix",
+      "version": "13.2.0-6ubuntu1+26.1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix_13.2.0-6ubuntu1+26.1_amd64.deb",
+      "sha256": "0855fa1d4a618550faac3a3e4352aa3226833b28184ad3c3b496a68a22c4eda2",
+      "bytes": 35401298,
+      "retrieved_utc": "2026-12-10T16:38:00+00:00"
+    },
+    {
+      "package": "mingw-w64-common",
+      "version": "13.0.0-2ubuntu1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64-common_13.0.0-2ubuntu1_all.deb",
+      "sha256": "da9b2cb14134ca0ef3a31302df50295a2dd6fee7aa4fd888b11c6f72f8ab939e",
+      "bytes": 6143818,
+      "retrieved_utc": "2026-12-10T16:38:03+00:00"
+    },
+    {
+      "package": "mingw-w64-x86-64-dev",
+      "version": "13.0.0-2ubuntu1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64-x86-64-dev_13.0.0-2ubuntu1_all.deb",
+      "sha256": "da40b9e2ae89d98d44b547a9e4fd01862858edb176bade9f12ad143e7ae7efe4",
+      "bytes": 5292150,
+      "retrieved_utc": "2026-12-10T16:38:09+00:00"
+    },
+    {
+      "package": "gcc-mingw-w64-base",
+      "version": "13.2.0-6ubuntu1+26.1",
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64-base_13.2.0-6ubuntu1+26.1_amd64.deb",
+      "sha256": "a30c07e807e9874ea93909448c5d6d37f9569ebe60ad32de8e490aad198538a3",
+      "bytes": 188046,
+      "retrieved_utc": "2026-12-10T17:02:42+00:00"
+    }
+  ],
+  "archives": [
+    {
+      "path": "usr/x86_64-w64-mingw32/lib/libmingw32.a",
+      "sha256": "be28400ebd0b83952a5049a1d451408c835377704f16cc9cf996a9877307faf0",
+      "members_with_external_text": 20,
+      "deb_package": "mingw-w64-x86-64-dev"
+    },
+    {
+      "path": "usr/x86_64-w64-mingw32/lib/libmingwex.a",
+      "sha256": "cf164fc27ec1a21af2e41a2be1a09e339a14379b046421c9aea49f5f31336c25",
+      "members_with_external_text": 279,
+      "deb_package": "mingw-w64-x86-64-dev"
+    },
+    {
+      "path": "usr/x86_64-w64-mingw32/lib/libmsvcrt.a",
+      "sha256": "3fcb987a0f7740e33b58b4fa684e895be40f92a9b98c10236f4627e37ec3f393",
+      "members_with_external_text": 1572,
+      "deb_package": "mingw-w64-x86-64-dev"
+    },
+    {
+      "path": "usr/lib/gcc/x86_64-w64-mingw32/13-posix/libgcc.a",
+      "sha256": "6dbb62ccecc0011e71cb258ed84adb7f5b6078ef4fa6b21b66fcd4375af004af",
+      "members_with_external_text": 246,
+      "deb_package": "gcc-mingw-w64-x86-64-posix"
+    },
+    {
+      "path": "usr/lib/gcc/x86_64-w64-mingw32/13-posix/libgcc_eh.a",
+      "sha256": "df7345dd6c17ec84d1f9585ac5942ab026864f25195bb85f55e830209d525a14",
+      "members_with_external_text": 3,
+      "deb_package": "gcc-mingw-w64-x86-64-posix"
+    },
+    {
+      "path": "usr/x86_64-w64-mingw32/lib/libdelayimp.a",
+      "sha256": "f0a17a43c74d2fe5474fa2fd29c8f14799e777d7d75a2cc4d11c20a6e7b161c5",
+      "members_with_external_text": 0,
+      "deb_package": "mingw-w64-x86-64-dev"
+    }
+  ],
+  "debian_notice_members": [
+    {
+      "lookup_package": "mingw-w64-common",
+      "deb_containing_file": "mingw-w64-common",
+      "member": "usr/share/doc/mingw-w64-common/copyright",
+      "sha256": "43270e85280a76674fc840781d9863289b1565463d41696dabf61131a87ce710"
+    },
+    {
+      "lookup_package": "gcc-mingw-w64-x86-64-posix-runtime",
+      "deb_containing_file": "gcc-mingw-w64-base",
+      "member": "usr/share/doc/gcc-mingw-w64-base/copyright",
+      "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a"
+    }
+  ],
+  "mingw_sources": {
+    "tag": {
+      "url": "https://codeload.github.com/mingw-w64/mingw-w64/tar.gz/refs/tags/v13.0.0",
+      "bytes": 15256061,
+      "sha256": "1a910473313a329316025fa4563160deae378884e4b8ee573d1d03ac006b2e61",
+      "retrieved_utc": "2026-12-10T16:32:47+00:00"
+    },
+    "ubuntu_dsc": {
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64_13.0.0-2ubuntu1.dsc",
+      "retrieved_utc": "2026-12-10T16:42:11+00:00",
+      "bytes": 2796,
+      "sha256": "88e019a0cc74f8433c0b2bdaed7f0930a2fdc5d8295836b601d57dd806d0b49d"
+    },
+    "ubuntu_orig": {
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64_13.0.0.orig.tar.bz2",
+      "retrieved_utc": "2026-12-10T16:42:16+00:00",
+      "bytes": 10868704,
+      "sha256": "5afe822af5c4edbf67daaf45eec61d538f49eef6b19524de64897c6b95828caf"
+    },
+    "ubuntu_packaging": {
+      "url": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64_13.0.0-2ubuntu1.debian.tar.xz",
+      "retrieved_utc": "2026-12-10T16:42:12+00:00",
+      "bytes": 162772,
+      "sha256": "df18ed4bd79c3e716a5868c25dcb044ea5caa1933399d87d29d42287b090068d"
+    },
+    "compared_source_files": [
+      {
+        "path": "COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt",
+        "bytes": 10936,
+        "sha256": "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd"
+      },
+      {
+        "path": "mingw-w64-crt/Makefile.am",
+        "bytes": 171872,
+        "sha256": "ee189a000283dabb5c089dd0c26db836fe1968777b8fb6674e0baeba6424a6bf"
+      },
+      {
+        "path": "mingw-w64-crt/crt/crt_handler.c",
+        "bytes": 8004,
+        "sha256": "6322535b9663888af59ee65daf104a577952d9c4ba89b274cf69e8e49110fb1a"
+      },
+      {
+        "path": "mingw-w64-crt/crt/dllargv.c",
+        "bytes": 332,
+        "sha256": "98a1bf05b8a037d68ba1ea98ae40a2230a4e734196879fee4bd215c5c3283112"
+      },
+      {
+        "path": "mingw-w64-crt/crt/gccmain.c",
+        "bytes": 1065,
+        "sha256": "58e42fa2fee5d1e7cf8ac01dd484af28f9b415cecb27bd627d8b4b8f84a8b796"
+      },
+      {
+        "path": "mingw-w64-crt/crt/pesect.c",
+        "bytes": 5494,
+        "sha256": "445b26d25d9fe5c3270df3341cbe8af6da07ae3a82d7e9bbcef548f5893eaefd"
+      },
+      {
+        "path": "mingw-w64-crt/crt/pseudo-reloc.c",
+        "bytes": 15934,
+        "sha256": "75b1807a391176d60b220c6bf988e4ef19f70d7d7c58ce59d62a8aae1485e8a7"
+      },
+      {
+        "path": "mingw-w64-crt/math/cbrt.c",
+        "bytes": 1959,
+        "sha256": "9838a2299a495c6d9a41942c38ac34f0730458e3f2f41bd6d82f53c49ca269d0"
+      },
+      {
+        "path": "mingw-w64-crt/math/cbrtf.c",
+        "bytes": 1380,
+        "sha256": "e2e152c4369fd115aa3071a00e81b08e075ddb756ba6bc88483ddd299c42672d"
+      },
+      {
+        "path": "mingw-w64-crt/math/cbrtl.c",
+        "bytes": 1692,
+        "sha256": "9968e63f3d196ac2ea161f05f415a3920b094316e175d41870280721a74ed797"
+      },
+      {
+        "path": "mingw-w64-crt/math/cephes_mconf.h",
+        "bytes": 8501,
+        "sha256": "3b8bebd3f273b0ffc2cc77d5ffab8508f6648c8ee0a244105b31b843c5ee2148"
+      },
+      {
+        "path": "mingw-w64-crt/math/coshl.c",
+        "bytes": 1010,
+        "sha256": "f0ab1cb5f03889b43bb3b90337298a9e1b5acaf89c91ffce60cf43ae2af40e46"
+      },
+      {
+        "path": "mingw-w64-crt/math/erfl.c",
+        "bytes": 7220,
+        "sha256": "254bf4ddbe3e8b0ddbb2571528c9d096dae89a2b8fd969031d886ac2335f7744"
+      },
+      {
+        "path": "mingw-w64-crt/math/hypotl.c",
+        "bytes": 1946,
+        "sha256": "30d42b33d9aa545f949d087a2b4ee1e648bece0f94adb4b9166c94c4c1c74707"
+      },
+      {
+        "path": "mingw-w64-crt/math/lgamma.c",
+        "bytes": 6207,
+        "sha256": "d455e18b73b293c98ef3cfd2e2b8a6c32d513ec1123ae0553d168465c86b3c30"
+      },
+      {
+        "path": "mingw-w64-crt/math/lgammaf.c",
+        "bytes": 3176,
+        "sha256": "7b1840942c8827797e256380a5e966d764495e70147afd5dd7babcd834f2e83d"
+      },
+      {
+        "path": "mingw-w64-crt/math/lgammal.c",
+        "bytes": 9194,
+        "sha256": "8baa89361a33d42bb3f53e11e6e578aa1a4d3c5aa372d2cd44126b578602afa5"
+      },
+      {
+        "path": "mingw-w64-crt/math/sinhl.c",
+        "bytes": 2655,
+        "sha256": "edc0900fef84f966791c762bef52dc45640a70a7f8a96643b760451e39abac5f"
+      },
+      {
+        "path": "mingw-w64-crt/math/tanhl.c",
+        "bytes": 2159,
+        "sha256": "5e139e734ad7a4eb526b1d2acd40e1679d929197d39f87a27000f6a6ad5b6f1b"
+      },
+      {
+        "path": "mingw-w64-crt/math/tgamma.c",
+        "bytes": 5458,
+        "sha256": "177af84dd99b06644cc1633c61a2f3eed92b1d2550f865a1e75765cbb4210925"
+      },
+      {
+        "path": "mingw-w64-crt/math/tgammaf.c",
+        "bytes": 3123,
+        "sha256": "62d7209168a7a41b84f19f9e331bf73ddf0629522fe44c48b3816f09fd79effd"
+      },
+      {
+        "path": "mingw-w64-crt/math/tgammal.c",
+        "bytes": 10606,
+        "sha256": "88d74e9d9a838d8a44840b5cee6e0aab3cc5fb5d7bdb0fcb41549f0de5a6b2eb"
+      },
+      {
+        "path": "mingw-w64-crt/misc/invalid_parameter_handler.c",
+        "bytes": 1112,
+        "sha256": "e9cb84fae7997e2bc533eaa1ed38c41fc11fb37f6d8699f56951c5180eba71e3"
+      },
+      {
+        "path": "mingw-w64-headers/include/dinput.h",
+        "bytes": 126952,
+        "sha256": "2c282f07c2867c65a74ba3bf3d837931b190f558cdd89ff221572eaf3c428f60"
+      },
+      {
+        "path": "mingw-w64-headers/include/msxml.h",
+        "bytes": 436210,
+        "sha256": "69ef5d264bd24d1f37cb4a70be7041c092b3a52442c31b12388384cbf0239ded"
+      },
+      {
+        "path": "mingw-w64-headers/include/msxml.idl",
+        "bytes": 9211,
+        "sha256": "38440c197039c5b4242a3cb602b51e7ce6692b14d2cd1e33bc9225f60218b7ad"
+      }
+    ],
+    "all_equal_in_ubuntu_orig": true,
+    "debian_patch_headers_inspected": 6,
+    "compared_paths_named_in_patch_headers": [
+      "mingw-w64-crt/Makefile.am"
+    ],
+    "patch": {
+      "path": "debian/patches/buildflags.patch",
+      "sha256": "c35d6d17ab40356c17dfd082a9f694a9e3e1cf2d87610c2b40f9ed547b07264b",
+      "change": "CRT の AM_CFLAGS から -std=gnu99 を除く。比較した .c/.h/.idl や Cephes 一括表示への差分ヘッダーはなかった。"
+    }
+  },
+  "cephes": {
+    "observed": "math/cbrt.c が cephes_mconf.h を include し、ファイル先頭は public domain。Netlib の cbrt.c (Release 2.8, June 2000) と近似式の係数5個が同順・同値。Netlib 版に Stephen L. Moshier の1984・1991・2000年表示。MinGW 集約表示は1984–1998年および FIXME と記す。",
+    "objects": [
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-coshl.o",
+        "sha256": "1183c635da5188b447db6885234c2893f2243e65edcc7f9cb4095513bfa233f3",
+        "text_bytes": 285,
+        "compared_bytes": 245,
+        "comparisons": {},
+        "defined_external_functions": [
+          "coshl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-hypotl.o",
+        "sha256": "d1eb2ff348f0a893eaea4adfddf5f3d10a7cfbf8fa75cad1e8cb76d6737ad6a6",
+        "text_bytes": 727,
+        "compared_bytes": 679,
+        "comparisons": {},
+        "defined_external_functions": [
+          "hypotl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-lgamma.o",
+        "sha256": "91eb50aacf289b8a6f19b40e63b7586d637a3c674d641654e5410ca74d2a9f1c",
+        "text_bytes": 1084,
+        "compared_bytes": 924,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__lgamma_r",
+          "lgamma"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-lgammaf.o",
+        "sha256": "f4639d128d4f999c41594b30e671c4b8197d5746b4d415a50740898d0706fad2",
+        "text_bytes": 1276,
+        "compared_bytes": 1072,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__lgammaf_r",
+          "lgammaf"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-lgammal.o",
+        "sha256": "7dd540d7ba359b0431b37eafe482f240140af5723f693555212cae3889f75781",
+        "text_bytes": 1382,
+        "compared_bytes": 1246,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__lgammal_r",
+          "lgammal"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-sinhl.o",
+        "sha256": "b8dfab92b9d7f8a5eada1df0d6871a7fc9abc8e1821aef6224ec3bf852ee8daf",
+        "text_bytes": 563,
+        "compared_bytes": 503,
+        "comparisons": {},
+        "defined_external_functions": [
+          "sinhl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-tanhl.o",
+        "sha256": "8ccfe55772e669598300b178aadec67c153b0873cb6d25f085f0a1348f9451fe",
+        "text_bytes": 398,
+        "compared_bytes": 354,
+        "comparisons": {},
+        "defined_external_functions": [
+          "tanhl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-cbrtl.o",
+        "sha256": "468b09d4892fcb0642770efd8efdd2420c9e8d773e1a326cbb3ee7de0f39c9cc",
+        "text_bytes": 453,
+        "compared_bytes": 401,
+        "comparisons": {},
+        "defined_external_functions": [
+          "cbrtl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-erfl.o",
+        "sha256": "0cbe8da115d3344d5021ea920525f4f1d21b07977dcb8fa6bf647d0dcf9f2817",
+        "text_bytes": 1092,
+        "compared_bytes": 984,
+        "comparisons": {},
+        "defined_external_functions": [
+          "erfcl",
+          "erfl"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmingwex.a",
+        "member": "lib64_libmingwex_a-tgammal.o",
+        "sha256": "cd9b22294baf7db93f274aa02f51b2f400b363f2e4b6066d97093a7c679a21da",
+        "text_bytes": 1788,
+        "compared_bytes": 1600,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__tgammal_r",
+          "tgammal"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmsvcrt.a",
+        "member": "lib64_libmsvcrt_common_a-tgammaf.o",
+        "sha256": "55f3a862157145b75c88d8c2afd57bba8e6df6ebb46862ccc089c733d005ccc5",
+        "text_bytes": 1006,
+        "compared_bytes": 866,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__tgammaf_r",
+          "tgammaf"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmsvcrt.a",
+        "member": "lib64_libmsvcrt_common_a-tgamma.o",
+        "sha256": "16335ea2659f77bc77280704b76fa675b09d6e434b4a152661bb40b2c46fd05d",
+        "text_bytes": 1246,
+        "compared_bytes": 1082,
+        "comparisons": {},
+        "defined_external_functions": [
+          "__tgamma_r",
+          "tgamma"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmsvcrt.a",
+        "member": "lib64_libmsvcrt_common_a-cbrtf.o",
+        "sha256": "eff0e5f2aed41241491b87b21c829fec50a32d0222c80b95ac301b9c0840e9de",
+        "text_bytes": 429,
+        "compared_bytes": 373,
+        "comparisons": {},
+        "defined_external_functions": [
+          "cbrtf"
+        ],
+        "executables_with_matching_symbol": []
+      },
+      {
+        "archive": "libmsvcrt.a",
+        "member": "lib64_libmsvcrt_common_a-cbrt.o",
+        "sha256": "99ed5ed208de13f772bc36ec0d03110b7f93ed09dc13eb2f7699686bd1a7edb1",
+        "text_bytes": 493,
+        "compared_bytes": 437,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e55180",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x14067f810",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bb4a0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b5360",
+            "mismatches": 0
+          }
+        },
+        "defined_external_functions": [
+          "cbrt"
+        ],
+        "executables_with_matching_symbol": [
+          "office-desktop",
+          "office-inspect",
+          "office-mcp",
+          "office-web"
+        ]
+      }
+    ],
+    "netlib_archive": {
+      "url": "https://www.netlib.org/cephes/cmath.tgz",
+      "retrieved_utc": "2026-12-10T16:42:04+00:00",
+      "bytes": 70870,
+      "sha256": "edd158659ecf529ccc5d5eb22c1ef2792ad9204cd1e6823bf082b3c05b3be421"
+    },
+    "netlib_member": {
+      "path": "./cbrt.c",
+      "sha256": "469549cdb8eb34dd2e6b49334f8b3101cc3eda103a9fd5031296b237c5d5333f"
+    },
+    "netlib_general_note": {
+      "url": "https://www.netlib.org/cephes/readme",
+      "retrieved_utc": "2026-12-10T16:42:10+00:00",
+      "bytes": 542,
+      "sha256": "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2"
+    },
+    "source_differences": "Netlib 2.8 の cbrt.c は mconf.h を include し K&R 形式で引数を宣言する。MinGW 13.0.0 は cephes_mconf.h、型付き引数、定数の const 化と __MINGW32__ 用の有限性判定を持つ。著作権・許諾の冒頭も異なる。配布した100 B は Netlib 版の表示と明示し、MinGW 版のファイルには転記していない。",
+    "shared_coefficients": [
+      "-1.3466110473359520655053e-1",
+      "5.4664601366395524503440e-1",
+      "9.5438224771509446525043e-1",
+      "1.1399983354717293273738e0",
+      "4.0238979564544752126924e-1"
+    ],
+    "before_sending": "2つの実装は同一ファイルではない。MinGW の PD 表記、Netlib の利用説明および MinGW の FIXME を踏まえ、cbrt 部分の表示・再配布条件について担当者が判断する。残る候補は定義シンボルの検査範囲に限る。"
+  },
+  "wine": {
+    "wine_comparison": {
+      "url": "https://raw.githubusercontent.com/wine-mirror/wine/wine-10.8/include/msxml.idl",
+      "retrieved_utc": "2026-12-10T16:46:38+00:00",
+      "bytes": 9211,
+      "sha256": "38440c197039c5b4242a3cb602b51e7ce6692b14d2cd1e33bc9225f60218b7ad"
+    },
+    "mingw_idl_equals_wine_10_8": true,
+    "checked_headers_and_idls_by_notice": 284,
+    "objects_with_matching_text_and_debug_sources": 53,
+    "matching_debug_file_entries_with_wine_or_lgpl_header": 0,
+    "translation_units_preprocessed": 40,
+    "preprocessor_succeeded": 40,
+    "command": "x86_64-w64-mingw32-gcc -M -m64 -fno-builtin -D_CRTBLD -D_WIN32_WINNT=0x0f00 -D__MSVCRT_VERSION__=0x600 -D__USE_MINGW_ANSI_STDIO=0 [libmingw32: -D_SYSCRT=1, libmsvcrt: -D__LIBMSVCRT__] -I<tag>/mingw-w64-crt/include -I<tag>/mingw-w64-crt/crt <translation_unit>",
+    "preprocessor_matches": [
+      {
+        "archive": "libmingw32.a",
+        "member": "lib64_libmingw32_a-gccmain.o",
+        "sha256": "30a82e7cf3688d5375c63733e7d9c07deb53f13c9c31e9547af7a4c06b388911",
+        "text_bytes": 255,
+        "compared_bytes": 227,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e55b70",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x140680130",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bbee0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b5c70",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/crt/gccmain.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/crt/gccmain.c",
+          "/usr/x86_64-w64-mingw32/include/combaseapi.h",
+          "/usr/x86_64-w64-mingw32/include/corecrt.h",
+          "/usr/x86_64-w64-mingw32/include/stdlib.h",
+          "/usr/x86_64-w64-mingw32/include/winnt.h",
+          "/usr/x86_64-w64-mingw32/include/wtypes.h"
+        ]
+      },
+      {
+        "archive": "libmingw32.a",
+        "member": "lib64_libmingw32_a-dllargv.o",
+        "sha256": "93b1b5688070682700056b706649303b6ea6f5d507e033c505509e460cda1700",
+        "text_bytes": 3,
+        "compared_bytes": 3,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e55c70",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x140680230",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bbfe0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b5d70",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/crt/dllargv.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/crt/dllargv.c"
+        ]
+      },
+      {
+        "archive": "libmingw32.a",
+        "member": "lib64_libmingw32_a-pesect.o",
+        "sha256": "7d597fbdf26ec8b242dc4f6817517ee991996506a0ec21d5048e92f415d1a357",
+        "text_bytes": 1014,
+        "compared_bytes": 978,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e56870",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x140680e30",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bcbf0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b6970",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/crt/pesect.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/crt/pesect.c",
+          "/usr/x86_64-w64-mingw32/include/basetsd.h",
+          "/usr/x86_64-w64-mingw32/include/corecrt.h",
+          "/usr/x86_64-w64-mingw32/include/minwindef.h",
+          "/usr/x86_64-w64-mingw32/include/string.h",
+          "/usr/x86_64-w64-mingw32/include/winnt.h"
+        ]
+      },
+      {
+        "archive": "libmingw32.a",
+        "member": "lib64_libmingw32_a-pseudo-reloc.o",
+        "sha256": "7f3352ee006e01efc9a5bc51a36b56cd552d7e29b6e9dbdd7290af1f4f1816e8",
+        "text_bytes": 1376,
+        "compared_bytes": 1204,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e55e30",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x1406803f0",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bc1a0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b5f30",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/crt/pseudo-reloc.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/crt/pseudo-reloc.c",
+          "/usr/x86_64-w64-mingw32/include/basetsd.h",
+          "/usr/x86_64-w64-mingw32/include/combaseapi.h",
+          "/usr/x86_64-w64-mingw32/include/corecrt.h",
+          "/usr/x86_64-w64-mingw32/include/errhandlingapi.h",
+          "/usr/x86_64-w64-mingw32/include/memoryapi.h",
+          "/usr/x86_64-w64-mingw32/include/minwindef.h",
+          "/usr/x86_64-w64-mingw32/include/stdio.h",
+          "/usr/x86_64-w64-mingw32/include/stdlib.h",
+          "/usr/x86_64-w64-mingw32/include/string.h",
+          "/usr/x86_64-w64-mingw32/include/vadefs.h",
+          "/usr/x86_64-w64-mingw32/include/winnt.h",
+          "/usr/x86_64-w64-mingw32/include/wtypes.h"
+        ]
+      },
+      {
+        "archive": "libmingw32.a",
+        "member": "lib64_libmingw32_a-crt_handler.o",
+        "sha256": "adae356bcf4ac4a88b83b3f8dcea784bf090026ba49529f5155d573dccd29b11",
+        "text_bytes": 445,
+        "compared_bytes": 401,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e563e0",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x1406809a0",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410bc750",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b64e0",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/crt/crt_handler.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/crt/crt_handler.c",
+          "/usr/x86_64-w64-mingw32/include/basetsd.h",
+          "/usr/x86_64-w64-mingw32/include/combaseapi.h",
+          "/usr/x86_64-w64-mingw32/include/errhandlingapi.h",
+          "/usr/x86_64-w64-mingw32/include/minwindef.h",
+          "/usr/x86_64-w64-mingw32/include/signal.h",
+          "/usr/x86_64-w64-mingw32/include/winnt.h",
+          "/usr/x86_64-w64-mingw32/include/wtypes.h"
+        ]
+      },
+      {
+        "archive": "libmsvcrt.a",
+        "member": "lib64_libmsvcrt_extra_a-invalid_parameter_handler.o",
+        "sha256": "228ccaffd0b58080e4a9a235a53909aa81ca65bc4487baa484aae49b295608e0",
+        "text_bytes": 27,
+        "compared_bytes": 19,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e54240",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x14067ea10",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410b9ed0",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b4560",
+            "mismatches": 0
+          }
+        },
+        "translation_unit": "mingw-w64-crt/misc/invalid_parameter_handler.c",
+        "preprocess_marked": [
+          "msxml.h (IDL name match)"
+        ],
+        "archived_object_debug_file_table": [
+          "/usr/src/mingw-w64-13.0.0-2ubuntu1/mingw-w64-crt/misc/invalid_parameter_handler.c",
+          "/usr/x86_64-w64-mingw32/include/combaseapi.h",
+          "/usr/x86_64-w64-mingw32/include/corecrt.h",
+          "/usr/x86_64-w64-mingw32/include/psdk_inc/intrin-impl.h",
+          "/usr/x86_64-w64-mingw32/include/stdlib.h",
+          "/usr/x86_64-w64-mingw32/include/winnt.h",
+          "/usr/x86_64-w64-mingw32/include/wtypes.h"
+        ]
+      }
+    ],
+    "observed": "v13.0.0 の msxml.h は WIDL 10.8 による msxml.idl からの生成を明記。IDL は Wine 10.8 の同名原文とバイト一致（取り込み元コミット自体は未確定）。Ubuntu の copyright と IDL に Mike McCormack / Vijay Kiran Kamuju、LGPL-2.1-or-later の表示。dinput.h は Wine project を明記。再現した依存列挙で6翻訳単位に msxml.h が現れ、該当オブジェクトの .text は PE と一致。",
+    "before_sending": "-M は同版ソースと使用ツールによる再調査。配布 deb コンパイル時の全フラグや、宣言・マクロ・インラインのどのバイトが残ったかは復元できていない。デバッグ行表や DLL 名だけで Wine 由来部分の採否は決められない。実際の入力と表示・ソース提供要否を担当者が確認する。"
+  },
+  "gcc": {
+    "built_using": "gcc-13 (= 13.2.0-6ubuntu1), gcc-mingw-w64 (26.1)。静的 libgcc.a と libgcc_eh.a は -posix deb に収録。-posix-runtime deb は別物。",
+    "source_revision": "releases/gcc-13.2.0",
+    "ubuntu_source": {
+      "dsc": {
+        "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0-6ubuntu1.dsc",
+        "retrieved_utc": "2026-12-10T16:50:37+00:00",
+        "bytes": 27688,
+        "sha256": "49a7446a379bfa3efeafcbf7fd6fd812d7319f516aceba1806777d9c53bf4472"
+      },
+      "orig": {
+        "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0.orig.tar.gz",
+        "retrieved_utc": "2026-12-10T16:53:04+00:00",
+        "bytes": 92596024,
+        "sha256": "84d4bbded73e549b2af0411691cbd7bea6a86e15796881a92518fb741cdaad2f"
+      },
+      "packaging": {
+        "url": "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-13/13.2.0-6ubuntu1/gcc-13_13.2.0-6ubuntu1.debian.tar.xz",
+        "retrieved_utc": "2026-12-10T16:50:42+00:00",
+        "bytes": 1654360,
+        "sha256": "03d3cd0699bf75c3629af27e17b0799b933a9031e14863a08e7f31a5897634bf"
+      },
+      "cross_dsc": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64_26.1.dsc",
+        "sha256": "9cc5a84101b1c1641c001b43e457ea710619c5c8301151f0080a917e9fe64272",
+        "bytes": 6777,
+        "retrieved_utc": "2026-12-10T16:47:24+00:00"
+      },
+      "cross_packaging": {
+        "url": "https://archive.ubuntu.com/ubuntu/pool/universe/g/gcc-mingw-w64/gcc-mingw-w64_26.1.tar.xz",
+        "retrieved_utc": "2026-12-10T16:49:28+00:00",
+        "bytes": 34428,
+        "sha256": "57ad0cef766683b97b37de82a16a5b69f81a28c1469512832f557bca2506c8ef"
+      },
+      "equal_files": {
+        "libgcc/config/i386/cygwin.S": "08f4780e84f819d6ef60cca1c03dd7f8af5d129b9a4b4c75ab81517542d50a65",
+        "libgcc/unwind-seh.c": "444dc28ec1b583c5ee67a9a44b0fbcf52d54a971c468af9564a5b95d84469b27",
+        "COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+      },
+      "inner_member": "gcc-13-13.2.0/gcc-13.2.0.tar.xz",
+      "inner_sha256": "e275e76442a6067341a27f04c5c6b83d8613144004c0413528863dc6b5c743da",
+      "packaging_patch_checks": {
+        "gcc-debian": {
+          "files_inspected": 112,
+          "diff_headers_naming_compared_files": {}
+        },
+        "gcc-mingw-packaging": {
+          "files_inspected": 9,
+          "diff_headers_naming_compared_files": {}
+        }
+      }
+    },
+    "exception": {
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-13.2.0/COPYING.RUNTIME",
+      "retrieved_utc": "2026-12-10T16:35:03+00:00",
+      "bytes": 3324,
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    },
+    "unwind_source": {
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-13.2.0/libgcc/unwind-seh.c",
+      "retrieved_utc": "2026-12-10T16:37:44+00:00",
+      "bytes": 15173,
+      "sha256": "444dc28ec1b583c5ee67a9a44b0fbcf52d54a971c468af9564a5b95d84469b27"
+    },
+    "stack_probe_source": {
+      "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-13.2.0/libgcc/config/i386/cygwin.S",
+      "retrieved_utc": "2026-12-10T16:37:44+00:00",
+      "bytes": 4899,
+      "sha256": "08f4780e84f819d6ef60cca1c03dd7f8af5d129b9a4b4c75ab81517542d50a65"
+    },
+    "objects_with_name_overlap": [
+      {
+        "archive": "libgcc.a",
+        "member": "_chkstk_ms.o",
+        "sha256": "ab6455ad10958f4cace2eec3a769ee72fec6dd8eabb86514d27a73d9b378dbb8",
+        "text_bytes": 64,
+        "compared_bytes": 64,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e53520",
+            "mismatches": 39
+          },
+          "office-inspect": {
+            "start": "0x14067dd70",
+            "mismatches": 35
+          },
+          "office-mcp": {
+            "start": "0x1410b9220",
+            "mismatches": 39
+          },
+          "office-web": {
+            "start": "0x1406b38c0",
+            "mismatches": 35
+          }
+        },
+        "matching_external_names": [
+          "___chkstk_ms"
+        ]
+      },
+      {
+        "archive": "libgcc.a",
+        "member": "__main.o",
+        "sha256": "2492817ee1b421de7f3759de27cdc64df96bb31810db02c7c1ba299b948b7d8f",
+        "text_bytes": 207,
+        "compared_bytes": 179,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e55ba0",
+            "mismatches": 139
+          },
+          "office-inspect": {
+            "start": "0x140680160",
+            "mismatches": 139
+          },
+          "office-mcp": {
+            "start": "0x1410bbf10",
+            "mismatches": 139
+          },
+          "office-web": {
+            "start": "0x1406b5ca0",
+            "mismatches": 139
+          }
+        },
+        "matching_external_names": [
+          "__do_global_ctors",
+          "__do_global_dtors",
+          "__main"
+        ]
+      },
+      {
+        "archive": "libgcc.a",
+        "member": "_floatdidf.o",
+        "sha256": "5de0b812169d16d16ba9cf70c55b8e88463cfdda974f25b437c9740798dd76b6",
+        "text_bytes": 336,
+        "compared_bytes": 320,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e533e0",
+            "mismatches": 303
+          },
+          "office-mcp": {
+            "start": "0x1410b9000",
+            "mismatches": 306
+          }
+        },
+        "matching_external_names": [
+          "__floattidf"
+        ]
+      },
+      {
+        "archive": "libgcc.a",
+        "member": "_divdi3.o",
+        "sha256": "7cd4ec233a7659244660babe5103092c8b4304fd78b459410c51039add2afcaf",
+        "text_bytes": 372,
+        "compared_bytes": 372,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e53490",
+            "mismatches": 356
+          },
+          "office-mcp": {
+            "start": "0x1410b9190",
+            "mismatches": 356
+          }
+        },
+        "matching_external_names": [
+          "__divti3"
+        ]
+      },
+      {
+        "archive": "libgcc.a",
+        "member": "_udivdi3.o",
+        "sha256": "e887736ba300c8b1e4904f566dbe85b8a23376e44c82a1e0aef554164ba40211",
+        "text_bytes": 292,
+        "compared_bytes": 292,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e53300",
+            "mismatches": 280
+          },
+          "office-inspect": {
+            "start": "0x14067dc90",
+            "mismatches": 280
+          },
+          "office-mcp": {
+            "start": "0x1410b8f20",
+            "mismatches": 280
+          },
+          "office-web": {
+            "start": "0x1406b37e0",
+            "mismatches": 280
+          }
+        },
+        "matching_external_names": [
+          "__udivti3"
+        ]
+      },
+      {
+        "archive": "libgcc.a",
+        "member": "_umoddi3.o",
+        "sha256": "f59d1a3bc2306d7cac78c28ffb133f77d3243e77f115bb92d9a3c7b71f637d49",
+        "text_bytes": 382,
+        "compared_bytes": 382,
+        "comparisons": {
+          "office-mcp": {
+            "start": "0x1410b90b0",
+            "mismatches": 372
+          }
+        },
+        "matching_external_names": [
+          "__umodti3"
+        ]
+      },
+      {
+        "archive": "libgcc_eh.a",
+        "member": "unwind-seh.o",
+        "sha256": "79875c7670fe5c43edf90866dc533dd31055d8315c3c484453da93fff6b17776",
+        "text_bytes": 1607,
+        "compared_bytes": 1531,
+        "comparisons": {
+          "office-desktop": {
+            "start": "0x140e53b70",
+            "mismatches": 0
+          },
+          "office-inspect": {
+            "start": "0x14067e340",
+            "mismatches": 0
+          },
+          "office-mcp": {
+            "start": "0x1410b9800",
+            "mismatches": 0
+          },
+          "office-web": {
+            "start": "0x1406b3e90",
+            "mismatches": 0
+          }
+        },
+        "matching_external_names": [
+          "_GCC_specific_handler",
+          "_Unwind_Backtrace",
+          "_Unwind_DeleteException",
+          "_Unwind_FindEnclosingFunction",
+          "_Unwind_ForcedUnwind",
+          "_Unwind_GetCFA",
+          "_Unwind_GetDataRelBase",
+          "_Unwind_GetGR",
+          "_Unwind_GetIP",
+          "_Unwind_GetIPInfo",
+          "_Unwind_GetLanguageSpecificData",
+          "_Unwind_GetRegionStart",
+          "_Unwind_GetTextRelBase",
+          "_Unwind_RaiseException",
+          "_Unwind_Resume",
+          "_Unwind_Resume_or_Rethrow",
+          "_Unwind_SetGR",
+          "_Unwind_SetIP"
+        ]
+      }
+    ],
+    "control": {
+      "distribution": {
+        "url": "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-x86_64-pc-windows-gnu.tar.xz",
+        "retrieved_utc": "2026-12-10T16:42:37+00:00",
+        "bytes": 28155148,
+        "sha256": "f96259e34f86f270d75944cfd870b40003c9601678269a2751708e5a0000ab06"
+      },
+      "rlib": "libcompiler_builtins-361d9253e271bd9c.rlib",
+      "rlib_sha256": "8f5d51a005f7b9f2e6fa3b679a90014be9bec5352f15630c7bd3d2176415f77d",
+      "member": "compiler_builtins-361d9253e271bd9c.compiler_builtins.cee65bc3a5d9f8a5-cgu.217.rcgu.o",
+      "member_sha256": "5eee9c7d8d84021169c22373da207e6f7ab27cb41382b48673b804277c957d33",
+      "text_sha256": "62ac21c4a91b55a4f194cd46cca49791acb861eb253b8302a14bab12bfeda24e",
+      "pe": {
+        "office-web.exe": {
+          "start": "0x1406b38c0",
+          "bytes_equal": 48
+        },
+        "office-desktop.exe": {
+          "start": "0x140e53520",
+          "bytes_equal": 48
+        },
+        "office-mcp.exe": {
+          "start": "0x1410b9220",
+          "bytes_equal": 48
+        },
+        "office-inspect.exe": {
+          "start": "0x14067dd70",
+          "bytes_equal": 48
+        }
+      }
+    },
+    "observed": "libgcc_eh.a の unwind-seh.o は4本とも再配置を除いた1531 B が一致。_Unwind_Resume を定義する GCC ソースの冒頭に GPLv3 以降と Runtime Library Exception 3.1 の明示がある。___chkstk_ms は GCC 同名オブジェクトに差分があり、配布 Rust compiler_builtins の48 B と4本とも全バイト一致。__main は MinGW の gccmain.o に一致。",
+    "conditions": "COPYING.RUNTIME 前文と第0–1項。例外の明記がある各 Runtime Library file、実行上の依存・インターフェース利用以外ではそのライブラリに基づかない Independent Modules、すべての Target Code の Eligible Compilation Processes が条件。GCC 単独または GPL 互換ソフトと使う工程、あるいは GCC に基づく作業物を使わない工程。非互換ソフトによる GCC の中間表現最適化は本文の反例。許諾の選択は独立モジュールの条件と整合する必要がある。",
+    "batch89_build_records": [
+      {
+        "path": "../batch89/cross-build.sh",
+        "sha256": "c1e1e357e4d79e96f38b982a4a54bc8c4fb89a88bd8f5e06c5f98b39a2634896"
+      },
+      {
+        "path": "../batch89/cross-env.sh",
+        "sha256": "8d53eda66a094f45ce5a9c1c3623124b3588e038c4bdef4a034de29692e9b9a0"
+      },
+      {
+        "path": "../batch89/cross/x86_64-pc-windows-gnu/release/build/libsqlite3-sys/3017f9a8eb9c400b/run/stdout",
+        "sha256": "4c42bb8e3dd7bcc8d9dade9fa1db85cc88abf78e7dbc3957d4744e042c13f1fb"
+      }
+    ],
+    "recorded_build": "Rust 1.100.0 / LLVM 23.1.5、Windows GNU、Rust リンカー設定と SQLite の CC は x86_64-w64-mingw32-gcc。SQLite のビルド出力は cc、ar、static=sqlite3 を記録。",
+    "before_sending": "全モジュールの独立性、事前ビルドした Rust std・CRT・SDK を含む Target Code の全生成工程・ツール・プラグインの条件は、これらのログでは確定しない。実際の配布構成について担当者が適用範囲を判断する。"
+  }
+}

@@ -1,0 +1,495 @@
+{
+  "verified_utc_date": "2026-12-10",
+  "target": "x86_64-pc-windows-gnu",
+  "baseline_artifacts": "BATCH90_ARTIFACTS.json",
+  "lockfiles": {
+    "Cargo.lock": "a83d4f78dd00db9006f2bcd8c69e86f8e5963fc3d65b6797a84ef4e7e52eee86",
+    "crates/office-desktop/Cargo.lock": "f5657968b9bdd38eb137fc8466ec564bd3173ad31ce5af28bfeff94b1cae8fe0"
+  },
+  "packages": 331,
+  "per_binary": {
+    "office-desktop": 286,
+    "office-inspect": 126,
+    "office-mcp": 194,
+    "office-web": 126
+  },
+  "archives_verified": 331,
+  "package_texts": {
+    "previous": 613,
+    "verified_ranges": 622,
+    "added": 9,
+    "substantively_changed_packages": [
+      "brotli-decompressor 6.4.2",
+      "dunce 1.0.5",
+      "ident_case 1.0.1",
+      "unicode-general-category 1.1.0",
+      "unicode-linebreak 0.1.5",
+      "unsafe-libyaml 0.2.11",
+      "winnow 1.0.5",
+      "zmij 1.0.23"
+    ],
+    "other_packages_with_offset_changes_only": 304,
+    "unconfirmed_tokens": 0,
+    "packages_with_missing_text_inside_crate": 11,
+    "still_without_package_attribution": 44
+  },
+  "generated": {
+    "independent_empty_cargo_and_blob_caches": 2,
+    "runs_per_cache": 2,
+    "byte_identical_across_four_runs": 15,
+    "files": [
+      {
+        "path": "crates/THIRD-PARTY-NOTICES.txt",
+        "bytes": 3081412,
+        "sha256": "cf7e8cb946ec7ef24804e249af22e636d0cfc61b8f113c1bbae11747eb1a2aaa"
+      },
+      {
+        "path": "crates/gaps.tsv",
+        "bytes": 8263,
+        "sha256": "6a4f9b7bd363c312fd938e9eb3951d0861f8dc629a8b39c21feca97e7963aa78"
+      },
+      {
+        "path": "crates/index.json",
+        "bytes": 470581,
+        "sha256": "ceece4560b66c9d8c7a8e8b5c8052e00b2ea9bca3d4652071fbfba22c8515b58"
+      },
+      {
+        "path": "native/WebView2-SDK-LICENSE.txt",
+        "bytes": 1487,
+        "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55"
+      },
+      {
+        "path": "native/WebView2-SDK-NOTICE.txt",
+        "bytes": 3894,
+        "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90"
+      },
+      {
+        "path": "native/cephes-cbrt-notice.txt",
+        "bytes": 100,
+        "sha256": "89ca226cdafa86eb76d4876e1be6c845876a1e3fbf7a8b838346c3b510084d5e"
+      },
+      {
+        "path": "native/cephes-readme.txt",
+        "bytes": 542,
+        "sha256": "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2"
+      },
+      {
+        "path": "native/gcc-COPYING.RUNTIME",
+        "bytes": 3324,
+        "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+      },
+      {
+        "path": "native/gcc-COPYING3",
+        "bytes": 35147,
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      },
+      {
+        "path": "native/gcc-mingw-w64-x86-64-posix-runtime-copyright.txt",
+        "bytes": 75729,
+        "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a"
+      },
+      {
+        "path": "native/mingw-COPYING",
+        "bytes": 2326,
+        "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f"
+      },
+      {
+        "path": "native/mingw-COPYING.MinGW-w64-runtime.txt",
+        "bytes": 10936,
+        "sha256": "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd"
+      },
+      {
+        "path": "native/mingw-COPYING.MinGW-w64.txt",
+        "bytes": 5905,
+        "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+      },
+      {
+        "path": "native/mingw-w64-common-copyright.txt",
+        "bytes": 43797,
+        "sha256": "43270e85280a76674fc840781d9863289b1565463d41696dabf61131a87ce710"
+      },
+      {
+        "path": "native/sources.json",
+        "bytes": 3082,
+        "sha256": "93d9d65a99ceae1952ba9f84637e4ac9d9e3acb462da3371d70b7312b1e3b6a2"
+      }
+    ]
+  },
+  "zip": {
+    "file": "batch92-windows-x64-unsigned.zip",
+    "bytes": 106147634,
+    "sha256": "b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b",
+    "original_batch89_files_byte_identical": 13,
+    "entries": 28,
+    "unpacked_bytes": 196058175,
+    "crc_and_extraction_verified": true,
+    "delta_from_batch90": {
+      "added": [
+        "licenses/native/cephes-cbrt-notice.txt",
+        "licenses/native/cephes-readme.txt"
+      ],
+      "removed": [],
+      "changed": [
+        "licenses/crates/THIRD-PARTY-NOTICES.txt",
+        "licenses/crates/gaps.tsv",
+        "licenses/crates/index.json",
+        "licenses/native/sources.json"
+      ],
+      "unchanged": 22
+    },
+    "members": [
+      {
+        "path": "WebView2Loader.dll",
+        "bytes": 160880,
+        "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
+        "crc32": "51314bec"
+      },
+      {
+        "path": "licenses/CC0-1.0.txt",
+        "bytes": 6552,
+        "sha256": "469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9",
+        "crc32": "78cb7eed"
+      },
+      {
+        "path": "licenses/LICENSE",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "crc32": "86e2b4b4"
+      },
+      {
+        "path": "licenses/OFL-1.1.txt",
+        "bytes": 4301,
+        "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+        "crc32": "898314c0"
+      },
+      {
+        "path": "licenses/PDF-ASSETS.md",
+        "bytes": 2630,
+        "sha256": "74939ad7266ab0b370d61af055e4e211cc6113141ae295dddcea6391927400cf",
+        "crc32": "af9ec75d"
+      },
+      {
+        "path": "licenses/crates/THIRD-PARTY-NOTICES.txt",
+        "bytes": 3081412,
+        "sha256": "cf7e8cb946ec7ef24804e249af22e636d0cfc61b8f113c1bbae11747eb1a2aaa",
+        "crc32": "51e5e0c3"
+      },
+      {
+        "path": "licenses/crates/gaps.tsv",
+        "bytes": 8263,
+        "sha256": "6a4f9b7bd363c312fd938e9eb3951d0861f8dc629a8b39c21feca97e7963aa78",
+        "crc32": "54660ec1"
+      },
+      {
+        "path": "licenses/crates/index.json",
+        "bytes": 470581,
+        "sha256": "ceece4560b66c9d8c7a8e8b5c8052e00b2ea9bca3d4652071fbfba22c8515b58",
+        "crc32": "2663c2a4"
+      },
+      {
+        "path": "licenses/font-copyright.txt",
+        "bytes": 343,
+        "sha256": "a6203e59d3631217b78293a635fd018abc11ec3ac18a713943c8e84790ad0ac5",
+        "crc32": "f6ee212c"
+      },
+      {
+        "path": "licenses/krilla-LICENSE-APACHE.txt",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "crc32": "86e2b4b4"
+      },
+      {
+        "path": "licenses/krilla-LICENSE-MIT.txt",
+        "bytes": 1071,
+        "sha256": "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f",
+        "crc32": "4b6a7c6d"
+      },
+      {
+        "path": "licenses/krilla-NOTICE.md",
+        "bytes": 1366,
+        "sha256": "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976",
+        "crc32": "cdf1903c"
+      },
+      {
+        "path": "licenses/native/WebView2-SDK-LICENSE.txt",
+        "bytes": 1487,
+        "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
+        "crc32": "a6a017b9"
+      },
+      {
+        "path": "licenses/native/WebView2-SDK-NOTICE.txt",
+        "bytes": 3894,
+        "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
+        "crc32": "32758ac6"
+      },
+      {
+        "path": "licenses/native/cephes-cbrt-notice.txt",
+        "bytes": 100,
+        "sha256": "89ca226cdafa86eb76d4876e1be6c845876a1e3fbf7a8b838346c3b510084d5e",
+        "crc32": "ceee2212"
+      },
+      {
+        "path": "licenses/native/cephes-readme.txt",
+        "bytes": 542,
+        "sha256": "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2",
+        "crc32": "ddb9163c"
+      },
+      {
+        "path": "licenses/native/gcc-COPYING.RUNTIME",
+        "bytes": 3324,
+        "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+        "crc32": "c646b047"
+      },
+      {
+        "path": "licenses/native/gcc-COPYING3",
+        "bytes": 35147,
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+        "crc32": "6677f57c"
+      },
+      {
+        "path": "licenses/native/gcc-mingw-w64-x86-64-posix-runtime-copyright.txt",
+        "bytes": 75729,
+        "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a",
+        "crc32": "1faec2f5"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING",
+        "bytes": 2326,
+        "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+        "crc32": "d352001a"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING.MinGW-w64-runtime.txt",
+        "bytes": 10936,
+        "sha256": "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd",
+        "crc32": "10cf0979"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING.MinGW-w64.txt",
+        "bytes": 5905,
+        "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+        "crc32": "01bc64b7"
+      },
+      {
+        "path": "licenses/native/mingw-w64-common-copyright.txt",
+        "bytes": 43797,
+        "sha256": "43270e85280a76674fc840781d9863289b1565463d41696dabf61131a87ce710",
+        "crc32": "7a4bc5eb"
+      },
+      {
+        "path": "licenses/native/sources.json",
+        "bytes": 3082,
+        "sha256": "93d9d65a99ceae1952ba9f84637e4ac9d9e3acb462da3371d70b7312b1e3b6a2",
+        "crc32": "c8525a6e"
+      },
+      {
+        "path": "office-desktop.exe",
+        "bytes": 34150123,
+        "sha256": "07fc5d74b3a416dca3a9afdf0486853949025aac71f8bd0a84a9f718d19c460e",
+        "crc32": "8e8ee7b5"
+      },
+      {
+        "path": "office-inspect.exe",
+        "bytes": 16479500,
+        "sha256": "24d07e85dc34d7321600122e2c7b289b09d17778b7f93966947c10816f6fad7f",
+        "crc32": "3de480a3"
+      },
+      {
+        "path": "office-mcp.exe",
+        "bytes": 124494744,
+        "sha256": "cd4d433b09d23f4976a23c12269c2dc51bba5308e7595723c6113276bdb0b4a6",
+        "crc32": "56aa658a"
+      },
+      {
+        "path": "office-web.exe",
+        "bytes": 16987424,
+        "sha256": "7702f7b6791bcf9ed06e97e8d084e11a445dfb6c434f4a7c32815aeacacddae6",
+        "crc32": "b65e39da"
+      }
+    ]
+  },
+  "nsis": {
+    "file": "Office Editor_0.1.0_x64-setup.exe",
+    "bytes": 7127645,
+    "sha256": "0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392",
+    "entries": 31,
+    "unpacked_bytes": 38413305,
+    "unsigned_stub_certificate_directory": [
+      0,
+      0
+    ],
+    "delta_from_batch90": {
+      "added": [
+        "licenses/native/cephes-cbrt-notice.txt",
+        "licenses/native/cephes-readme.txt"
+      ],
+      "removed": [],
+      "changed": [
+        "licenses/crates/THIRD-PARTY-NOTICES.txt",
+        "licenses/crates/gaps.tsv",
+        "licenses/crates/index.json",
+        "licenses/native/sources.json"
+      ],
+      "unchanged": 25
+    },
+    "all_installed_notices_byte_identical": 23,
+    "standalone_desktop_restored": true,
+    "members": [
+      {
+        "path": "$PLUGINSDIR/NSISdl.dll",
+        "bytes": 205312,
+        "sha256": "f78ad921d68fc960de4eb9cc7816f415f92f6b5f8bc7e54f14e8723759fcda8b"
+      },
+      {
+        "path": "$PLUGINSDIR/StartMenu.dll",
+        "bytes": 12288,
+        "sha256": "4c1a55b246515e1e3fc47c9ba036bb92870e0be1cd1b1c26cf458f66abb37976"
+      },
+      {
+        "path": "$PLUGINSDIR/System.dll",
+        "bytes": 29184,
+        "sha256": "db6b3d7276c551221d55520dfc94acc175d2dcd7370ade38a667bf0fdf6a9cfa"
+      },
+      {
+        "path": "$PLUGINSDIR/modern-wizard.bmp",
+        "bytes": 26494,
+        "sha256": "3ad2dc318056d0a2024af1804ea741146cfc18cc404649a44610cbf8b2056cf2"
+      },
+      {
+        "path": "$PLUGINSDIR/nsDialogs.dll",
+        "bytes": 14336,
+        "sha256": "5683357273097ca8641a98e3590e4e7b75c972e1063299a1429abdee2d2b18d5"
+      },
+      {
+        "path": "$PLUGINSDIR/nsis_tauri_utils.dll",
+        "bytes": 29184,
+        "sha256": "fc918620b9b0cf5166bf2d341e961c60a10b27161f668225e6bff41e5371a8b9"
+      },
+      {
+        "path": "WebView2Loader.dll",
+        "bytes": 160880,
+        "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
+      },
+      {
+        "path": "licenses/CC0-1.0.txt",
+        "bytes": 6552,
+        "sha256": "469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9"
+      },
+      {
+        "path": "licenses/LICENSE",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "licenses/OFL-1.1.txt",
+        "bytes": 4301,
+        "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+      },
+      {
+        "path": "licenses/PDF-ASSETS.md",
+        "bytes": 2630,
+        "sha256": "74939ad7266ab0b370d61af055e4e211cc6113141ae295dddcea6391927400cf"
+      },
+      {
+        "path": "licenses/crates/THIRD-PARTY-NOTICES.txt",
+        "bytes": 3081412,
+        "sha256": "cf7e8cb946ec7ef24804e249af22e636d0cfc61b8f113c1bbae11747eb1a2aaa"
+      },
+      {
+        "path": "licenses/crates/gaps.tsv",
+        "bytes": 8263,
+        "sha256": "6a4f9b7bd363c312fd938e9eb3951d0861f8dc629a8b39c21feca97e7963aa78"
+      },
+      {
+        "path": "licenses/crates/index.json",
+        "bytes": 470581,
+        "sha256": "ceece4560b66c9d8c7a8e8b5c8052e00b2ea9bca3d4652071fbfba22c8515b58"
+      },
+      {
+        "path": "licenses/font-copyright.txt",
+        "bytes": 343,
+        "sha256": "a6203e59d3631217b78293a635fd018abc11ec3ac18a713943c8e84790ad0ac5"
+      },
+      {
+        "path": "licenses/krilla-LICENSE-APACHE.txt",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "licenses/krilla-LICENSE-MIT.txt",
+        "bytes": 1071,
+        "sha256": "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f"
+      },
+      {
+        "path": "licenses/krilla-NOTICE.md",
+        "bytes": 1366,
+        "sha256": "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976"
+      },
+      {
+        "path": "licenses/native/WebView2-SDK-LICENSE.txt",
+        "bytes": 1487,
+        "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55"
+      },
+      {
+        "path": "licenses/native/WebView2-SDK-NOTICE.txt",
+        "bytes": 3894,
+        "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90"
+      },
+      {
+        "path": "licenses/native/cephes-cbrt-notice.txt",
+        "bytes": 100,
+        "sha256": "89ca226cdafa86eb76d4876e1be6c845876a1e3fbf7a8b838346c3b510084d5e"
+      },
+      {
+        "path": "licenses/native/cephes-readme.txt",
+        "bytes": 542,
+        "sha256": "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2"
+      },
+      {
+        "path": "licenses/native/gcc-COPYING.RUNTIME",
+        "bytes": 3324,
+        "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+      },
+      {
+        "path": "licenses/native/gcc-COPYING3",
+        "bytes": 35147,
+        "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+      },
+      {
+        "path": "licenses/native/gcc-mingw-w64-x86-64-posix-runtime-copyright.txt",
+        "bytes": 75729,
+        "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING",
+        "bytes": 2326,
+        "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING.MinGW-w64-runtime.txt",
+        "bytes": 10936,
+        "sha256": "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd"
+      },
+      {
+        "path": "licenses/native/mingw-COPYING.MinGW-w64.txt",
+        "bytes": 5905,
+        "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1"
+      },
+      {
+        "path": "licenses/native/mingw-w64-common-copyright.txt",
+        "bytes": 43797,
+        "sha256": "43270e85280a76674fc840781d9863289b1565463d41696dabf61131a87ce710"
+      },
+      {
+        "path": "licenses/native/sources.json",
+        "bytes": 3082,
+        "sha256": "93d9d65a99ceae1952ba9f84637e4ac9d9e3acb462da3371d70b7312b1e3b6a2"
+      },
+      {
+        "path": "office-desktop.exe",
+        "bytes": 34150123,
+        "sha256": "0e93ce34b9ba056ae6f5183164854ccd769c520b4b4ab86d2b09ceca5943ed95"
+      }
+    ]
+  }
+}

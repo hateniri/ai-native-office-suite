@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -17,7 +18,12 @@ SDK_SHA256 = "56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db"
 MINGW = "https://raw.githubusercontent.com/mingw-w64/mingw-w64/v13.0.0/"
 GCC = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-13.2.0/"
 
+CEPHES = "https://www.netlib.org/cephes/cmath.tgz"
+CEPHES_SHA256 = "edd158659ecf529ccc5d5eb22c1ef2792ad9204cd1e6823bf082b3c05b3be421"
+
 UPSTREAM = {
+    "cephes-readme.txt": ("https://www.netlib.org/cephes/readme",
+                          "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2"),
     "mingw-COPYING": (MINGW + "COPYING", "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f"),
     "mingw-COPYING.MinGW-w64-runtime.txt": (MINGW + "COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt",
                                            "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd"),
@@ -83,6 +89,13 @@ def collect(cache, mingw, loader, output):
         for item in ("LICENSE", "NOTICE"):
             name = item + ".txt"
             documents["WebView2-SDK-" + name] = (SDK + "#" + name, z.read(name))
+    cmath = fetch_text_or_archive(cache, CEPHES, CEPHES_SHA256)
+    with tarfile.open(fileobj=io.BytesIO(cmath), mode="r:gz") as archive:
+        source_cbrt = archive.extractfile("./cbrt.c").read()
+    # Preserve the release/copyright comment of the compared Netlib implementation.
+    start = source_cbrt.index(b"/*\nCephes Math Library Release")
+    end = source_cbrt.index(b"*/\n", start) + 3
+    documents["cephes-cbrt-notice.txt"] = (CEPHES + "#./cbrt.c", source_cbrt[start:end])
     for name, (url, sha) in UPSTREAM.items():
         documents[name] = (url, fetch_text_or_archive(cache, url, sha))
     for package, sha in DEBIAN_COPYRIGHT.items():
@@ -92,6 +105,8 @@ def collect(cache, mingw, loader, output):
     for name, (source, data) in sorted(documents.items()):
         (output / name).write_bytes(data)
         sources[name] = dict(source=source, sha256=hashlib.sha256(data).hexdigest())
+    sources["cephes-cbrt-notice.txt"].update(archive_sha256=CEPHES_SHA256,
+        member_sha256=hashlib.sha256(source_cbrt).hexdigest(), offset=start, bytes=end - start)
     index = dict(sdk=SDK, sdk_sha256=SDK_SHA256, loader_member=member,
                  loader_sha256=hashlib.sha256(loader.read_bytes()).hexdigest(), documents=sources)
     (output / "sources.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")

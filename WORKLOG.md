@@ -7070,3 +7070,72 @@ Windows クロスビルド手順書のブロック8で、ルートと `crates/of
 再開環境では試験した別クローンの `.git` が読み取り専用だったため、GitHub の main から `delivery-clone/` を作成した。実装 push の照合票 `target/batch91/push-verification.json` に、試験した4ファイルとのバイト照合、GitHub の `ls-remote`・fetch 後の `origin/main`・この別クローンの HEAD を記録する。第90節までの1,060,833 B の SHA-256 は `e2ab8a9e416d985612ae385e1126e4bc0795736e26492e0b763be3638b5f83a6`。
 
 **第91バッチの D-013 独立判定（第90 NG の再判定を含む）は監督側の手配待ち。**
+
+## 第92バッチ　未署名 Windows ベータの第三者表示（D-013）
+
+2026-12-10 UTC。第91は独立判定 OK（`d71818c`、実装 `ea4b233`）。GitHub の main から別クローンを作り、監督側原本と同一の [第92指示書](docs/BATCH92_INSTRUCTIONS.md) だけを先行コミット `2b6a0de` として push した。原本・作業ファイル・fetch 後の Git blob の SHA-256 は `c1c1c03c08c1ad277f559a7e8869662bfacf8d8e9d9e0e23b5d37f0a2e100713`。着手前の3参照の一致を `target/batch92/instructions-push.json` に記録した。Cargo workspace の外に置いた別クローンの実体パスは `/tank/userdata/codex-tmp/batch92-source`。
+
+### 配布元の許諾本文・著作権表示
+
+第90の331件と名前・版・許諾式・対象バイナリ・両 lockfile のハッシュが全件一致した。3件の該当版でルートの許諾文を突き合わせた結果は次のとおり。標準原文は出典・SHA-256 を固定して同梱し、著作権者の欄は補筆していない。[取得日・原文ハッシュ・ファイル別台帳](docs/BATCH92_NOTICE_AUDIT.json)
+
+| crate | 配布版で確認した原文・宣言 | 補完した原文 |
+| --- | --- | --- |
+| brotli-decompressor 6.4.2 | crate と同名タグの LICENSE は BSD-3-Clause。src/context.rs は Google の表示と MIT を明記 | SPDX の MIT |
+| dunce 1.0.5 | crate と v1.0.5 の LICENSE は CC0。manifest に3選択肢を併記 | Apache Software Foundation の Apache-2.0 と SPDX の MIT-0 |
+| ident_case 1.0.1 | 該当版タグなし。crate の VCS リビジョンと元 manifest・LICENSE・src/lib.rs が一致。LICENSE は MIT、src/lib.rs は Serde Developers と Apache/MIT を明記 | Apache Software Foundation の Apache-2.0 |
+
+第90で著作権者未特定だった45件は全件、配布 `.crate` の全ファイルと配布版の上流を再調査した。`winnow 1.0.5` の上流 `COPYRIGHT` は、各寄与者が寄与分の権利を保持し、nom 由来部分に Geal と他の nom 寄与者がいることを明記する。全文を同梱した。残る44件のうち、次の4件では構成部分の範囲で権利者表示を確認して同梱した。ほか40件の調査範囲では該当する明示表示を特定できなかった。manifest の著者・保守者、許諾書の例示、他のライブラリの表示を根拠に権利者を推定していない。
+
+| crate | 原資料で確認した対象と権利者 |
+| --- | --- |
+| unicode-general-category 1.1.0 | 一般カテゴリ表を生成した UCD 16.0.0。© 2024 Unicode®, Inc. |
+| unicode-linebreak 0.1.5 | 上流 v0.1.5 の LineBreak.txt は UCD 15.0.0 の公開データとバイト一致。© 2022 Unicode®, Inc. |
+| unsafe-libyaml 0.2.11 | README がコミットを指定する C 移植元。Ingy döt Net と Kirill Simonov |
+| zmij 1.0.23 | README がコミットを指定する C++ 移植元。Victor Zverovich |
+
+### MPL の提供先と静的ランタイム
+
+GUI の通常依存木で MPL-2.0 を宣言する5件の版固定 URL に、認証なしで GET を行った。5件とも HTTP 200、索引・lockfile の SHA-256 と一致。各 crate の manifest とライブラリ入口を開き、cssparser 24ファイル、cssparser-macros 6、dtoa-short 6、option-ext 8、selectors 21の全65ファイルが、第89ビルド時の registry 展開物とバイト一致した。送付時の到達性、最終品に対応したソースと受領者への案内は、その時点で確認する。[MPL 各版の取得記録](docs/BATCH92_NOTICE_AUDIT.json)
+
+- MinGW-w64 13.0.0 の Cephes または Moshier を参照する math の C ファイル14本を同版の x64 archive member と対応させた。`libmsvcrt.a(lib64_libmsvcrt_common_a-cbrt.o)` の .text は4本の PE と再配置を除く437 B が一致した。他13候補の外部関数定義は4本の PE の調査範囲で検出0。MinGW の cbrt.c は先頭に PD 表記があり、cephes_mconf.h を取り込む。Netlib の Release 2.8 の cbrt.c と係数5個が一致した。出典をたどれる形で原著作者の表示100 B と Netlib の利用説明542 B を同梱した。上流一括表示の FIXME とファイル別条件の対応は送付前に人が判断する。[Cephes の原文・オブジェクト照合](docs/BATCH92_NATIVE_AUDIT.json)
+- Wine 10.8 と MinGW の msxml.idl は全バイト一致。IDL と使用 deb の copyright は Mike McCormack、Vijay Kiran Kamuju、LGPL-2.1 以降を明記する。PE と再配置以外が一致したオブジェクトのうち、DWARF から同定した C 翻訳単位40件に同版のヘッダー・ビルド定義を与えると、6件の依存一覧に生成ヘッダー msxml.h が現れた。オブジェクトのデバッグ行表と再プリプロセスだけでは、宣言やインライン実装が実際に生成したバイトを確定できず、採否・表示・ソース提供要否を残す。[6オブジェクト・IDL・比較範囲](docs/BATCH92_NATIVE_AUDIT.json)
+- GCC 13.2.0 の `libgcc_eh.a(unwind-seh.o)` は、4本の PE で再配置を除く1,531 B が一致。Ubuntu deb の Built-Using、対応するソースパッケージと GCC タグから、同一の unwind-seh.c と例外3.1の原文を確認した。一方 `___chkstk_ms` で一致した48 B は Rust 標準ライブラリ配布物の compiler_builtins のものだった。例外の対象ファイル、結合モジュールの独立性、事前ビルド分を含む全 Target Code の適格な生成工程は最終構成で確認する。第89の Rust/LLVM、MinGW GCC、SQLite の静的リンク記録を紐付けた。[GCC の一次資料・PE 照合・条件](docs/BATCH92_NATIVE_AUDIT.json)
+
+### 表示の再現と同梱結果
+
+第89の検査済み ZIP の13件を基に、今回の表示をステージした。独立した2組の空の Cargo・補完キャッシュで手順書の両 manifest を fetch し、各組2回生成した。4回とも crate 3ファイルと native 12ファイルがバイト一致。331件すべての `.crate` を再照合し、622原文区間の位置・長さ・ハッシュ・内容が配布原文と一致した。第90比は8 crate に9区間追加（標準文4、winnow 1、構成部分4）。未確認の許諾本文は0件。304 crate は索引の位置だけが移動した。MIT-0 と Cephes のキャッシュをそれぞれ破損させた検査では、SHA-256 不一致で停止し、部分的な出力先は生じなかった。[表示と同梱品の照合表](docs/BATCH92_ARTIFACTS.json)
+
+| 保管個体（`target/batch92/packaging/`） | バイト | SHA-256 | 展開後 |
+| --- | ---: | --- | --- |
+| batch92-windows-x64-unsigned.zip | 106,147,634 | `b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b` | 28件。第90と一致22、表示更新4、追加2 |
+| Office Editor_0.1.0_x64-setup.exe | 7,127,645 | `0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392` | 31件。第90と一致25、表示更新4、追加2 |
+
+ZIP の CRC・全28件を検査し、7-Zip による展開がステージと一致した。両形式の `licenses/` 全23件が一致。NSIS の GUI・ローダー・補助6件は第90の展開後と一致し、バンドル後に復元された単体 GUI も第89とバイト一致した。署名なしのスタブの証明書表は0。Linux 版 makensis の `-OUTPUTCHARSET` に対する警告5202を記録した（梱包終了0）。一次資料の再取得と照合は `target/batch92/evidence/`、再生成ログは `target/batch92/logs/` に保管した。
+
+### 全回帰・送付前の要確認
+
+製品コード、依存関係、ビルド設定の変更は0件。更新したのは表示生成用 Python 2本と文書・照合表。今回はベータ同梱品を更新するため、第91の試験集合を省略せず再実行した。常設試験の追加は0件。第91の試験名と今回の成功名を比較し、製品は `cargo test -- --list` と成功名も照合した。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+製品、デスクトップ、共同編集の fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモークの4文書も成功した。集計は `target/batch92/regression-summary.json`、名前の照合は `product-coverage.json`、各回の標準出力・終了値・負荷は `regression/logs/` にある。
+
+ホストは dev-01。回帰の Cargo ジョブは1呼び出しあたり2、`RUST_TEST_THREADS=2`。開始直前に1分負荷が16以下かを確認し、記録値は 8.10～15.96。初回の Cargo fetch は共有ツリー配下のシンボリックリンク経由で desktop manifest の workspace 判定が停止したため、別クローンの実体パスで再実行した。最終の空キャッシュ2組は初めから実体パスを使用した。サービス39件の初回成功後、実行中に更新したローカル実行用シェルが構文エラーで終了した。構文確認済みの手順を起動し直して39件を再実行し、最終集計には再実行分を用いた。
+
+追加インストールは0件・0 B。既設の Rust、MinGW、NSIS、7-Zip 等を再利用した。照合用の複製として取得した同版 deb は5本・61,062,274 B（ランタイム deb が参照する gcc-mingw-w64-base の copyright を含む）、利用者領域への検査用展開は410,968,311 B（`du -sb`）。公式 Rust std の比較用アーカイブは28,155,148 B。各 URL・取得日・SHA-256 は台帳に記録した。新規生成物・キャッシュは `/tank` に置き、`TMPDIR=/tank/userdata/codex-tmp` を使用した。
+
+残る送付前の確認は、許諾の選択・44件の全体帰属と追加表示、送付時の MPL ソース提供、Cephes と Wine の取り込み範囲・条件、GCC 例外の全工程にわたる適用条件。製品名・識別子・版番号は担当者の判断待ち。第三者の代理同意、署名、ベータ送付、Windows 実機確認は行っていない。[送付前の要対応と実機確認](docs/WINDOWS_CROSS_BUILD.md#送付前の要対応と実機確認)
+
+第91節までの1,077,774 B は SHA-256 `ae7f12ef5539b16a35a16f2bfff839bdb7ba9a53f2fe66c6f1525dd96afc79d3` のまま保存した。実装 push の GitHub `ls-remote`、fetch 後の `origin/main`、別クローン `HEAD` の照合票は `target/batch92/push-verification.json`。
+
+**第92バッチの D-013 独立判定は監督側の手配待ち。**
