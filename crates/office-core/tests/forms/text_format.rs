@@ -14,12 +14,27 @@ fn formats_numbers_with_exact_rounding_grouping_yen_and_percent() {
             (r#"TEXT(-2.5,"0")"#, json!("-3")),
             (r#"text(7,"0.000")"#, json!("7.000")),
             (r#"TEXT(-9.99995,"¥#,##0.00%")"#, json!("-¥1,000.00%")),
-            (r#"TEXT(-0.004,"¥0.00")"#, json!("-¥0.00")),
             (r#"TEXT(0,"0.00%")"#, json!("0.00%")),
             (
                 r##"TEXT(9007199254740993.125,"#,##0.00")"##,
                 json!("9,007,199,254,740,993.13"),
             ),
+        ],
+    );
+}
+
+#[test]
+fn uses_the_sign_of_the_rounded_number() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[
+            (r#"TEXT(-0.4,"0")"#, json!("0")),
+            (r#"TEXT(-0.5,"0")"#, json!("-1")),
+            (r#"TEXT(-0.004,"¥0.00")"#, json!("¥0.00")),
+            (r#"TEXT(-0.005,"¥0.00")"#, json!("-¥0.01")),
+            (r#"TEXT(-0.00005,"0.0%")"#, json!("0.0%")),
+            (r#"TEXT(-0.0005,"0.0%")"#, json!("-0.1%")),
         ],
     );
 }
@@ -33,11 +48,28 @@ fn formatting_a_reference_rounds_only_the_result_string() {
         &mut book,
         &[(r#"AND(TEXT(B8,B6)="0.33",B8*3=1)"#, json!(true))],
     );
-    let places = 4097;
-    let expr = format!(r#"TEXT(2/3,"0.{}")"#, "0".repeat(places));
-    assert_eq!(
-        eval(&mut book, &expr).unwrap(),
-        format!("0.{}7", "6".repeat(places - 1))
+}
+
+#[test]
+fn accepts_4096_fractional_places_and_preserves_longer_formats() {
+    let mut book = model();
+    let fraction = "0".repeat(4096);
+    check(
+        &mut book,
+        &[
+            (
+                &format!(r#"TEXT(2/3,"0.{fraction}")"#),
+                json!(format!("0.{}7", "6".repeat(4095))),
+            ),
+            (
+                &format!(r#"TEXT(0.125,"¥#,##0.{fraction}%")"#),
+                json!(format!("¥12.5{}%", "0".repeat(4095))),
+            ),
+        ],
+    );
+    check_unevaluated_roundtrip(
+        &format!(r#"= IFERROR(TEXT(2/3,"0.{fraction}0"), 42)"#),
+        &format!(r#"= TEXT(数量,"¥#,##0.{fraction}0%")"#),
     );
 }
 
@@ -102,13 +134,6 @@ fn distinguishes_wrong_types_and_dates_and_propagates_argument_errors() {
                 &[(&format!(r#"TEXT({value},"{pattern}")"#), "type_mismatch")],
             );
         }
-        errors(
-            &mut book,
-            &[(
-                &format!(r#"TEXT("2026-02-30","{pattern}")"#),
-                "invalid_date",
-            )],
-        );
     }
     errors(
         &mut book,
@@ -123,7 +148,25 @@ fn distinguishes_wrong_types_and_dates_and_propagates_argument_errors() {
             (r#"TEXT(1/0,"0")"#, "div_by_zero"),
             ("TEXT(1,1/0)", "div_by_zero"),
             ("TEXT(1,不存在.A1)", "unresolved_reference"),
+            (r#"TEXT("2026-02-30","yyyy/mm/dd")"#, "invalid_date"),
             (r#"TEXT("1900-02-29","yyyy-mm-dd")"#, "invalid_date"),
         ],
     );
+}
+
+#[test]
+fn checks_format_membership_before_type_and_date_validity_before_format_kind() {
+    let mut book = model();
+    for expr in [
+        r#"TEXT("abc","hh:mm")"#,
+        r#"TEXT(true,"hh:mm")"#,
+        r#"TEXT("2026-02-30","hh:mm")"#,
+    ] {
+        assert_eq!(
+            eval(&mut book, expr).unwrap_err().code,
+            "unsupported",
+            "{expr}"
+        );
+    }
+    errors(&mut book, &[(r#"TEXT("2026-02-30","0")"#, "invalid_date")]);
 }

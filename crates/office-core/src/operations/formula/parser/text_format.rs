@@ -1,3 +1,4 @@
+use super::decimal::MAX_DECIMAL_DIGITS;
 use super::scalar::calendar_date;
 use super::{BigInt, BigRational, Problem, Result, Rounding, Scalar, Signed, Value, mismatch};
 
@@ -32,7 +33,8 @@ impl NumberFormat {
         let body = number.strip_suffix('%').unwrap_or(number);
         let (integer, places) = match body.split_once('.') {
             Some((integer, fraction))
-                if !fraction.is_empty() && fraction.bytes().all(|b| b == b'0') =>
+                if (1..=MAX_DECIMAL_DIGITS).contains(&fraction.len())
+                    && fraction.bytes().all(|b| b == b'0') =>
             {
                 (integer, fraction.len())
             }
@@ -54,11 +56,12 @@ impl NumberFormat {
 
     fn render(&self, value: BigRational) -> String {
         let scale = self.places + if self.percent { 2 } else { 0 };
-        let magnitude = value.abs() * num_traits::pow(BigInt::from(10u8), scale);
-        let digits = Rounding::Nearest.integer(&magnitude).to_string();
+        let scaled = value * num_traits::pow(BigInt::from(10u8), scale);
+        let rounded = Rounding::Nearest.integer(&scaled);
+        let digits = rounded.abs().to_string();
         let (whole, fraction) = digits.split_at(digits.len().saturating_sub(self.places));
         let mut output = String::new();
-        if value.is_negative() {
+        if rounded.is_negative() {
             output.push('-');
         }
         if self.yen {
