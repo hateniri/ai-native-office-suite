@@ -1,6 +1,6 @@
 # dev-01 で未署名の Windows x64 ビルドを再現する
 
-第89バッチでは、dev-01 から `x86_64-pc-windows-gnu` の release ビルドで製品3本と Tauri GUI を生成した。未署名 NSIS は makensis の SIGBUS で停止し、代替 ZIP の内容を Linux 上で照合した。Windows での起動・インストール・操作は実機確認待ち。以下の実測ログの基点は共有ツリーの `target/batch89/`。
+dev-01 では、Windows x64 用の4本の単体 EXE、デスクトップ用の未署名 NSIS インストーラー、4本をまとめた ZIP を生成できる。第90バッチでは第89の EXE を再利用し、両形式に第三者表示を同梱した。Windows 実機での起動・インストール・操作は未実施。送付前の要対応は末尾に記す。第89のビルド記録は共有ツリーの `target/batch89/`、第90の試行・展開・照合記録は `target/batch90/` にある。[第90のファイル別検査値](BATCH90_ARTIFACTS.json)
 
 ## dev-01 の前提
 
@@ -8,9 +8,10 @@
 | --- | --- |
 | ホスト | `yokohama-dev-01`、Ubuntu 26.04.1 LTS、Linux 7.0.0-44-generic、x86_64 |
 | Rust | rustup 1.29.3、stable rustc 1.100.0 (`0ef1bc386`、LLVM 23.1.5)、Cargo 1.100.0。既定の rustup home の導入済みターゲットは `x86_64-unknown-linux-gnu` と `wasm32-unknown-unknown` |
+| コマンドの所在 | `rustc`・`rustup`・`cargo` は `/tank/apps/tools/cargo/bin`。Tauri の npm CLI は起動時に `env node` を使う。Node.js v22.23.4 は `/tank/userdata/.nvm/versions/node/v22.23.4/bin/node` |
 | コンパイラ・リンカ | ホスト GCC 15.2.0、GNU ld/objdump 2.46、clang / clang-cl / llvm-rc-21 21.1.8。PATH 上に x86_64 MinGW の gcc・ld・windres、lld-link はなかった。Rust 同梱の rust-lld は 23.1.5（GNU / link フレーバー） |
 | インストーラーと CLI | PATH 上に makensis、WiX、7z、cargo-tauri、cargo-xwin、xwin はなかった。`cargo tauri --version` は「no such command」を返した。既設 npm 版の絶対パスで `tauri-cli 2.13.0` を確認 |
-| 照合道具 | file 5.46、GNU objdump 2.46、Python 3.14.4。7-Zip 26.00 はパッケージの検査用に後から利用者領域へ追加 |
+| 照合道具 | file 5.46、GNU objdump 2.46、Python 3.14.4、Git、ripgrep、strace。7-Zip 26.00 はパッケージの検査用に後から利用者領域へ追加 |
 
 ### ビルドに入る依存
 
@@ -21,23 +22,27 @@
 
 ## 利用者領域に道具を用意する
 
-以下は dev-01 用の Bash 手順。第89で使ったパスを示す。別の日に再現するときは、空の作業用ディレクトリと同じソース版の別クローンを用意して `B89` と `B89_CLONE` を読み替える。`TMPDIR`、Cargo・rustup・バンドラーの出力とキャッシュはすべて `/tank` に置く。
+以下は dev-01 の Bash 手順。新規ビルドでは下記の未使用パスを使う。第90で道具を再利用する場合は、`B89=/tank/userdata/projects/ai-native-office-suite/target/batch89` として既設の道具を参照する。既存のビルドやキャッシュを上書きする準備手順は不要。`TMPDIR`、Cargo・rustup・バンドラーの出力とキャッシュはすべて `/tank` に置く。
 
 ソース用の別クローン・作業ツリーは既存の Cargo workspace の外に置く。Linux 回帰の準備で共有リポジトリの `target/batch89/` の下にソースを置いたところ、専用 manifest の `cargo metadata` が `current package believes it's in a workspace when it's not` で止まった。`/tank/userdata/codex-tmp/` 直下へ移して解消した。
 
 ```bash
-export B89=/tank/userdata/projects/ai-native-office-suite/target/batch89
-export B89_CLONE=/tank/userdata/codex-tmp/batch89-implementation
+export B89=/tank/userdata/codex-tmp/windows-x64-tools
+export B89_CLONE=/tank/userdata/codex-tmp/windows-x64-src
+export PATH="/tank/apps/tools/cargo/bin:/tank/userdata/.nvm/versions/node/v22.23.4/bin:$PATH"
+command -v rustup rustc cargo node
+node --version
 export TMPDIR=/tank/userdata/codex-tmp
 export CARGO_HOME="$B89/tools/cargo-home" RUSTUP_HOME="$B89/tools/rustup"
 export CARGO_TARGET_DIR="$B89/cross" XDG_CACHE_HOME="$B89/cache"
 export CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
 mkdir -p "$B89"/{tools/debs,tools/mingw,logs} "$CARGO_HOME"
 
-# 新しい別クローンを用意する場合。第89を再現するソース版はこの手順書を追加したコミット。
+# 新しい別クローンには、この手順書と tools/windows_notices.py のある版を使う。
 if [ ! -e "$B89_CLONE" ]; then
   git clone --branch main --single-branch https://github.com/hateniri/ai-native-office-suite.git "$B89_CLONE"
-  revision=$(git -C "$B89_CLONE" log -1 --diff-filter=A --format=%H -- docs/WINDOWS_CROSS_BUILD.md)
+  # 第90を再現する場合の版。別版の新規ビルドはそのリビジョンを選ぶ。
+  revision=$(git -C "$B89_CLONE" log -1 --diff-filter=A --format=%H -- docs/BATCH90_ARTIFACTS.json)
   git -C "$B89_CLONE" switch --detach "$revision"
 fi
 
@@ -65,9 +70,11 @@ export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
 x86_64-w64-mingw32-gcc --version
 x86_64-w64-mingw32-windres --version
 makensis -VERSION
+export seven="$B89/tools/mingw/usr/lib/7zip/7z"
+"$seven" i | head -n 4
 ```
 
-`apt-get download` はパッケージを取得し、`dpkg-deb -x` は指定したディレクトリに展開する。システムにパッケージを登録せず、sudo も使わない。展開では alternatives が作られないため、上記の gcc のリンクを同じディレクトリに置いた。
+`apt-get download` はパッケージを取得し、`dpkg-deb -x` は指定したディレクトリに展開する。システムにパッケージを登録せず、sudo も使わない。deb の `usr/bin/7z` は絶対パス `/usr/lib/7zip/7z` を呼ぶラッパーなので、上の `seven` で展開先の実行ファイルを起動する。展開では alternatives が作られないため、上記の gcc のリンクを同じディレクトリに置いた。
 
 | 追加したもの | 版・内容 | 保存先（`$B89/` から） | サイズ |
 | --- | --- | --- | ---: |
@@ -131,93 +138,171 @@ cargo clippy --release --locked --target x86_64-pc-windows-gnu \
 - **静的リンク**は SQLite で確認した。libsqlite3-sys のビルド出力に `cargo:rustc-link-lib=static=sqlite3` と `libsqlite3.a` があり、4本の PE に `sqlite3_open_v2` 等の定義がある。`sqlite3.dll` と MinGW の追加ランタイム DLL は上記の直接インポート一覧に現れなかった。DLL 表は `objdump -p` と `llvm-readobj-21 --coff-imports` で照合した。
 - GUI の隣に置く `WebView2Loader.dll` は x86-64 PE32+、160,880 B、SHA-256 `86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5`。lockfile にある webview2-com-sys 0.39.1 の `x64/WebView2Loader.dll` とバイト一致し、`KERNEL32.dll` を直接、`ADVAPI32.dll` と `ole32.dll` を遅延インポートする。元の証明書テーブル（10,352 B）もそのままコピーされている。署名の新規付与・信頼性の検証は行っていない。
 
-## 未署名 NSIS の試行で止まった箇所
+## 梱包する単体 EXE と既存の表示をそろえる
 
-専用の作業ツリーで実行した。下の `tauri_cli` は dev-01 に既設の npm 版 CLI 2.13.0 の絶対パス。バンドラーはここで使う manifest の tauri・tauri-build 依存に空の `features` を追記し、`CARGO_TARGET_DIR` にある EXE に NSIS の種別を埋め込む。単体 EXE と取り違えないよう、試行後はデスクトップを再リンクした。
-
-```bash
-bundle_tree=/tank/userdata/codex-tmp/batch89-bundle
-tauri_cli=/tank/userdata/projects/ai-native-office-suite/target/checker68/tools/tauri-cli/node_modules/.bin/tauri
-git -C "$B89_CLONE" worktree add --detach "$bundle_tree" HEAD
-cd "$bundle_tree/crates/office-desktop"
-export XDG_CONFIG_HOME="$B89/bundle-config" XDG_DATA_HOME="$B89/bundle-data" XDG_STATE_HOME="$B89/bundle-state"
-"$tauri_cli" bundle \
-  --target x86_64-pc-windows-gnu --bundles nsis --ci --no-sign
-```
-
-CLI は x64 を選び、nsis_tauri_utils 0.6.1 をダウンロードしてハッシュを照合した。追加のキャッシュは `$B89/cache/tauri/NSIS-plugins/nsis_tauri_utils-0.6.1/`、104,474 B。生成された `release/nsis/x64/installer.nsi` には GUI 本体、ローダー DLL、WebView2 の `downloadBootstrapper` 設定がある。CLI は終了1、`release/bundle/nsis/` は空だった。
-
-```text
-Error failed to bundle project: `Failed to bundle app with makensis`
-```
-
-不足の別は **道具の実行環境（makensis の一時ファイル処理）**。同じ生成スクリプトを `makensis -V4 installer.nsi` で読ませると、最後の行は `File: "office-desktop.exe"`。終了135（SIGBUS）だった。`TMPDIR`・`TMP`・`TEMP` をすべて `/tank/userdata/codex-tmp` にしても同じだった。システムコール記録の末尾に次の原文がある。
-
-```text
-+++ killed by SIGBUS (core dumped) +++
-```
-
-makensis は `openat(..., "/tmp", O_RDWR|O_EXCL|O_TMPFILE, 0600)` で匿名ファイルを開き、そのファイルの `MAP_SHARED` 領域内で `BUS_ADRERR` を受けた。SIGBUS の根本原因までは特定していない。`/tmp` は RAM 上の tmpfs、OS ドライブは ext4、`/tank` は ZFS。成果物・キャッシュの保存先はすべて `/tank`。この匿名ファイルは TMPDIR の指定に従わなかった。私有ディレクトリをプロセス内の `/tmp` に割り当てる利用者権限の確認も `bwrap: No permissions to create a new namespace` で止まった。sudo、システム設定の変更、別版 NSIS の追加は行っていない。
-
-原本は `logs/tauri-bundle.log`、`logs/makensis-verbose.log`、`logs/makensis-io.trace`、`logs/nsis-tmp-bind.log` と各終了コード。インストーラーの次の候補は、利用者領域の一時ファイルで makensis を動かせるビルド環境、または必要な道具と承認がそろった Windows 実機である。
-
-## 代替 ZIP の作成と検査
-
-代替ファイルは `$B89/packaging/batch89-windows-x64-unsigned.zip`、105,887,421 B、SHA-256 `9c92781a9c1c345961d68823434f671425f241f9873c9b331956bf1808a15494`。全13メンバーの CRC を検査し、解凍して読んだ全バイトの SHA-256 とサイズを元ファイルと照合した。7-Zip 26.00 で独立に展開した13件でも全ハッシュが一致した（展開後合計 192,311,650 B）。個別値は `logs/zip-verification.json`、別展開の結果は `logs/zip-7z-sha256-check.txt` にある。
-
-4本の EXE と `WebView2Loader.dll` は ZIP の直下に置き、同じ場所に展開する。ほかのメンバーは `licenses/` 内の `LICENSE`、`OFL-1.1.txt`、`CC0-1.0.txt`、`krilla-LICENSE-APACHE.txt`、`krilla-LICENSE-MIT.txt`、`krilla-NOTICE.md`、`PDF-ASSETS.md`、`font-copyright.txt`。GUI を試す候補は **WebView2 Runtime 導入済みの Windows x64**。ZIP は Runtime の導入を行わない。
-
-第89では NSIS 試行後に次のコマンドで新しい単体 GUI を作り、Python 標準ライブラリで梱包した。ソースの更新時刻を変えて Cargo に再リンクさせた。Rust ソースの内容は同一である。
+以降は新規の `B90` の下に作成する。下の既定値は第89で展開した道具と、第90の生成スクリプトを含む別クローンを指す。新規ビルドでは、そのときの `B89` と `B89_CLONE` を引き継ぐ。
 
 ```bash
-cd "$B89_CLONE"
-touch -m crates/office-desktop/src/main.rs
-cargo build --release --locked --target x86_64-pc-windows-gnu \
-  --manifest-path crates/office-desktop/Cargo.toml --bin office-desktop
+set -eu
+export TMPDIR=/tank/userdata/codex-tmp
+export PATH="/tank/apps/tools/cargo/bin:/tank/userdata/.nvm/versions/node/v22.23.4/bin:$PATH"
+export B90=/tank/userdata/codex-tmp/windows-x64-package
+export B89="${B89:-/tank/userdata/projects/ai-native-office-suite/target/batch89}"
+export B89_CLONE="${B89_CLONE:-/tank/userdata/codex-tmp/windows-x64-src}"
+export seven="$B89/tools/mingw/usr/lib/7zip/7z"
+mkdir "$B90"
+export stage="$B90/stage"
+```
 
-python3 - <<'PY'
-import hashlib, os, zipfile
+**第90の出荷物を再現する場合**は、第89の EXE と今回のソースの対応を確認して、判定済み ZIP の13件を取り出す。
+
+```bash
+git -C "$B89_CLONE" diff --exit-code c47bf30895ae5a670af2af90a6ae54d863939c49 -- Cargo.toml Cargo.lock crates
+prior=/tank/userdata/projects/ai-native-office-suite/target/batch89/packaging/batch89-windows-x64-unsigned.zip
+echo "9c92781a9c1c345961d68823434f671425f241f9873c9b331956bf1808a15494  $prior" | sha256sum -c -
+"$seven" x -y "-o$stage" "$prior"
+```
+
+**4本を新たに個別ビルドした場合**は、新しい空の `stage` を次のように組み立てる。`release` と `assets` はその4本を作ったときの出力先とソースを指す。第90では4本とも再リンクせず、第89 ZIP と同じ単体品を使った。
+
+```bash
+release="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release"
+assets="$B89_CLONE/crates/office-pdf/assets"
+mkdir -p "$stage/licenses"
+cp "$release"/{office-mcp.exe,office-web.exe,office-inspect.exe,office-desktop.exe,WebView2Loader.dll} "$stage/"
+cp "$B89_CLONE/LICENSE" "$stage/licenses/"
+cp "$assets"/{OFL-1.1.txt,CC0-1.0.txt,krilla-LICENSE-APACHE.txt,krilla-LICENSE-MIT.txt,krilla-NOTICE.md} "$stage/licenses/"
+cp "$assets/README.md" "$stage/licenses/PDF-ASSETS.md"
+python3 - "$assets" "$stage/licenses/font-copyright.txt" <<'PY'
 from pathlib import Path
-
-b, repo = Path(os.environ["B89"]), Path(os.environ["B89_CLONE"])
-release = b / "cross/x86_64-pc-windows-gnu/release"
-assets = repo / "crates/office-pdf/assets"
-out = b / "packaging/batch89-windows-x64-unsigned.zip"
-out.parent.mkdir(exist_ok=True)
-names = ("office-mcp.exe", "office-inspect.exe", "office-web.exe", "office-desktop.exe", "WebView2Loader.dll")
-files = {name: release / name for name in names}
-files["licenses/LICENSE"] = repo / "LICENSE"
-for name in ("OFL-1.1.txt", "CC0-1.0.txt", "krilla-LICENSE-APACHE.txt", "krilla-LICENSE-MIT.txt", "krilla-NOTICE.md"):
-    files["licenses/" + name] = assets / name
-files["licenses/PDF-ASSETS.md"] = assets / "README.md"
+import sys
+assets, dest = map(Path, sys.argv[1:])
 notices = ["© 2014-2021 Adobe (http://www.adobe.com/).", "© 2017-2024 Adobe (http://www.adobe.com/)."]
-lines = []
+rows = []
 for font in sorted(assets.glob("*.otf")):
     data = font.read_bytes()
-    matches = [v for v in notices if v.encode("utf-16-be") in data]
-    assert len(matches) == 1
-    lines.append(f"{font.name}\t{matches[0]}")
-assert len(lines) == 5
-copyrights = out.parent / "font-copyright.txt"
-copyrights.write_text("\n".join(lines) + "\n")
-files["licenses/font-copyright.txt"] = copyrights
-with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
-    for name, path in files.items():
-        z.write(path, name)
-with zipfile.ZipFile(out) as z:
-    assert z.testzip() is None and z.namelist() == list(files)
-    for name, path in files.items():
-        with z.open(name) as entry, path.open("rb") as src:
-            assert hashlib.file_digest(entry, "sha256").digest() == hashlib.file_digest(src, "sha256").digest()
-with out.open("rb") as stream:
-    print(out.stat().st_size, hashlib.file_digest(stream, "sha256").hexdigest())
+    notice, = (n for n in notices if n.encode("utf-16-be") in data)
+    rows.append(f"{font.name}\t{notice}")
+assert len(rows) == 5
+dest.write_text("\n".join(rows) + "\n", encoding="utf-8")
 PY
 ```
 
-表と ZIP の SHA-256 は今回保管したファイルの照合値。再リンク時の PE と ZIP のメンバー時刻が変わり得るため、再作成した ZIP はその回の元ファイルと突き合わせる。
+## lockfile から第三者表示を生成する
 
-## 判断待ちと実機確認
+Python 3.11 以降と Cargo を使う。入力はルートと `crates/office-desktop` の `Cargo.toml`・`Cargo.lock`、4本のソース、ロックされた公開 `.crate`、第89の MinGW 展開先、同梱するローダー DLL。補完に使う上流の許諾文と Microsoft の SDK パッケージは URL と SHA-256 をスクリプトに固定した。初回は HTTPS で読み、2回目からは `blobs` の内容を再照合して使う。SDK は ZIP として読み取る。
 
-- MSVC 用 SDK / CRT を `cargo-xwin` / `xwin` で取得する経路は、利用条件への同意を伴う。第89では道具の起動・SDK の取得・同意指定を行わず、監督側・Shota の判断待ちとした。Tauri が公式に案内する Windows ターゲットは MSVC である。[Tauri の Windows インストーラー手順](https://v2.tauri.app/distribute/windows-installer/#build-windows-apps-on-linux-and-macos)・[cargo-xwin の利用条件](https://github.com/rust-cross/cargo-xwin#cargo-xwin)
-- `tauri.conf.json` の `productName = "Office Editor"`、`identifier = "org.example.office-editor"`、`version = "0.1.0"` は仮置きで、配布前の要確認事項。Azure Artifact Signing は Shota の組織認証手続き待ち。第89で行ったのは未署名ビルドまでで、証明書・鍵・トークンの取り扱いやベータの送付は行っていない。
-- Windows 実機を手配した時点で、対象機のアーキテクチャ、DLL の解決、3製品の起動、WebView2 Runtime のある環境での GUI 起動、インストール・アンインストールを確認する。GitHub Actions の利用再開は課金問題の解消後の候補となる。
+```bash
+export RUSTUP_HOME="$B89/tools/rustup"
+export PATH="$B89/tools/mingw/usr/bin:$PATH"
+export PYTHONDONTWRITEBYTECODE=1
+# 第89の温まったキャッシュを使う場合は、自分の出力先に複写する。
+export CARGO_HOME="$B90/cargo"
+cp -a --reflink=auto "$B89/tools/cargo-home" "$CARGO_HOME"
+# 空の CARGO_HOME を使う場合は上の cp に代えて次の2行を実行する。
+# cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "$B89_CLONE/Cargo.toml"
+# cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "$B89_CLONE/crates/office-desktop/Cargo.toml"
+
+for out in "$stage/licenses" "$B90/repeat"; do
+  python3 "$B89_CLONE/tools/windows_notices.py" "$B89_CLONE" "$B90/blobs" "$out/crates"
+  python3 "$B89_CLONE/tools/windows_native_notices.py" "$B90/blobs" \
+    "$B89/tools/mingw" "$stage/WebView2Loader.dll" "$out/native"
+done
+diff -r "$stage/licenses/crates" "$B90/repeat/crates"
+diff -r "$stage/licenses/native" "$B90/repeat/native"
+```
+
+- `windows_notices.py` が両 manifest に `cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-pc-windows-gnu` を実行する。各バイナリから通常依存の辺をたどり、通過する自前 crate を除いた配布元・名前・版の和集合を取る。第90では MCP 194、inspect 126、web 126、GUI 286、重複を除いて **331件**。第89判定の331件と名前・版・許諾式が全件一致した。各 `.crate` は対応する lockfile の SHA-256 で照合した。
+- `licenses/crates/THIRD-PARTY-NOTICES.txt` に crate ごとの原文・出典・著作権表示を収める。`index.json` は配布元のソースアーカイブ、対象バイナリ、manifest の許諾式、本文の位置・長さ・SHA-256、著作権表示の出所を引ける。著者欄は独立した参考情報として保持する。ファイル名・宣言済み許諾ファイル・許諾ディレクトリに加え、許諾本文のある README とソース先頭の表示も調べる。原文の識別は既知の条文に基づく機械判定で、識別できなかった条項も記録する。
+- `gaps.tsv` に crate 内で特定できなかった本文・補完元・残件を載せる。宣言に含まれる本文の一部または全部が crate 内で見つからなかったのは11件。8件は上流原文または同じ版の既存の krilla 資産で補った。残る3件は `brotli-decompressor 6.4.2` の MIT、`dunce 1.0.5` の Apache-2.0 と MIT-0、`ident_case 1.0.1` の Apache-2.0。これら3件にはそれぞれ BSD-3-Clause、CC0-1.0、MIT の原文が入っている。明示の著作権者を特定できなかった45件も個別に列挙した。2回の生成結果は全ファイルでバイト一致し、原文613区間の SHA-256 が索引と一致した。[件数・欠けの全リスト](BATCH90_ARTIFACTS.json)
+
+### ローダー DLL と MinGW の再配布条件
+
+- `WebView2Loader.dll` のファイル版は `1.0.3800.47`。Microsoft が NuGet で公開した同版の `runtimes/win-x64/native/WebView2Loader.dll` と全バイトが一致した。SDK の `LICENSE.txt` はバイナリとともに著作権表示・条件・免責を文書等に再掲すること、無断で Microsoft や寄与者の名を推奨・宣伝に使わないことを定める。`licenses/native/WebView2-SDK-LICENSE.txt` と `WebView2-SDK-NOTICE.txt` に原文を同梱した。NuGet の `requireLicenseAcceptance` は `false`。WebView2 Runtime は別途必要で、今回の ZIP と NSIS に Runtime 本体は入れていない。[Microsoft の版指定 SDK と許諾文](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License)・[Microsoft のローダー配布手順](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#files-to-ship-with-the-app)
+- MinGW-w64 13.0.0 は、静的ランタイムの一部についてバイナリ配布時にも著作権・条件・免責の添付を求め、上流は一括表示 `COPYING.MinGW-w64-runtime.txt` の同梱を案内している。4本の PE に `__mingw_setusermatherr`、`___chkstk_ms`、`_Unwind_Resume` 等の定義を確認した。`licenses/native` に上流のランタイム表示全文（gdtoa 等を含む）、全体の COPYING、MinGW の他の部分との適用区分、使用 deb の copyright を収めた。[MinGW-w64 13.0.0 のランタイム表示](https://github.com/mingw-w64/mingw-w64/blob/v13.0.0/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt)・[上流の適用区分](https://github.com/mingw-w64/mingw-w64/blob/v13.0.0/COPYING.MinGW-w64/COPYING.MinGW-w64.txt)
+- GCC 13.2 の libgcc 等には対象ファイルごとに GPLv3 と GCC Runtime Library Exception 3.1 が適用される。例外第1項は独立したモジュールとの結合、対象コードの全生成工程が適格であることを条件に、その結合物を当該モジュールと両立する条件で配布できるとする。GPLv3、例外全文、使用したランタイム deb の copyright を同梱した。DLL インポート一覧だけでは個々の静的オブジェクトの由来・例外適用は確定しない。`licenses/native/sources.json` が配布元と同梱原文のハッシュを結ぶ。[GCC 13.2 の例外本文](https://github.com/gcc-mirror/gcc/blob/releases/gcc-13.2.0/COPYING.RUNTIME)
+
+## 未署名 NSIS を生成する
+
+Tauri CLI 2.13.0 が作業用 manifest を調整し、一時的に GUI のバンドル種別を `UNK` から `NSS` に置き換える。単体品を保存した `stage` と別の worktree・ターゲット出力先を使う。`resources.json` は許諾ファイルとインストール先の相対パスだけを追加する。製品リポジトリの `tauri.conf.json` を編集する必要はない。
+
+```bash
+bundle_tree="$B90/bundle-src"
+git -C "$B89_CLONE" worktree add --detach "$bundle_tree" HEAD
+tauri_cli=/tank/userdata/projects/ai-native-office-suite/target/checker68/tools/tauri-cli/node_modules/.bin/tauri
+export NSISDIR="$B89/tools/mingw/usr/share/nsis"
+export CARGO_TARGET_DIR="$B90/nsis-target"
+export XDG_CACHE_HOME="$B90/cache" XDG_CONFIG_HOME="$B90/config" XDG_DATA_HOME="$B90/data" XDG_STATE_HOME="$B90/state"
+release="$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release"
+mkdir -p "$release" "$XDG_CACHE_HOME"
+# 既取得の nsis_tauri_utils 0.6.1 があればコピーする。空なら CLI が取得・照合する。
+if [ -d "$B89/cache/tauri" ]; then cp -a "$B89/cache/tauri" "$XDG_CACHE_HOME/"; fi
+cp "$stage"/{office-desktop.exe,WebView2Loader.dll} "$release/"
+python3 - "$stage" "$B90/resources.json" <<'PY'
+import json, sys
+from pathlib import Path
+stage, dest = map(Path, sys.argv[1:])
+resources = {str(p.resolve()): p.relative_to(stage).as_posix()
+             for p in sorted((stage / "licenses").rglob("*")) if p.is_file()}
+dest.write_text(json.dumps({"bundle": {"resources": resources}}), encoding="utf-8")
+PY
+cd "$bundle_tree/crates/office-desktop"
+ulimit -c 0
+"$tauri_cli" bundle --target x86_64-pc-windows-gnu --bundles nsis --ci --no-sign --config "$B90/resources.json"
+cmp "$release/office-desktop.exe" "$stage/office-desktop.exe"
+installer="$release/bundle/nsis/Office Editor_0.1.0_x64-setup.exe"
+file "$installer"
+objdump -p "$installer" | rg 'Security Directory'
+stat -c %s "$installer"
+sha256sum "$installer"
+"$seven" l -slt "$installer"
+"$seven" x -y "-o$B90/nsis-extracted" "$installer"
+diff -rq "$stage/licenses" "$B90/nsis-extracted/licenses"
+(cd "$B90/nsis-extracted" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+```
+
+第90では旧失敗スクリプト＋当時の EXE の複写、上の CLI コマンドの `--config` を省いた元手順、表示同梱手順を各2回実行し、**6回とも終了0**。元手順は各8件、表示同梱版は各29件を展開した。6本のスタブはいずれも PE32 / Intel i386、証明書表の位置・長さは0。ペイロードの GUI とローダーは x64。CLI 成功時は元 EXE が復元され、単体品との `cmp` が通る。第89のように失敗してハッシュが変わった場合だけ、保存した単体品で作業用コピーを復元する。単体品の控えがない場合は同じ manifest と設定で GUI を再リンクする。
+
+表示同梱版の2回目は **7,124,429 B**、SHA-256 `5b315a2f30f264c53c7cf4ba787ac29fe2ffc51cd72caa9cfff5fc90866eb1dc`。デスクトップ、ローダー、NSIS の補助ファイル6件、`licenses/` の21件が入った。第90の保管先は `target/batch90/packaging/Office Editor_0.1.0_x64-setup.exe`。各回の時刻・負荷・空き容量、サイズ・SHA-256 と、各構成の全ファイル名・サイズ・SHA-256 を照合表に記録した。同じ構成の2回は展開後の全件が一致した。照合表の各 `trial` にある `member_set` が `member_sets` の一覧を指す。各回のコマンド・生ログ・展開物は `target/batch90/nsis/trial.sh` と同階層の `raw-1`、`raw-2`、`cli-1`、`cli-2`、`with-notices-1`、`with-notices-2` にある。[NSIS 各回の照合表](BATCH90_ARTIFACTS.json)
+
+第89の 07:11〜07:14 UTC は CLI が終了1、同じ入力 `eed17d1b…` を処理した `makensis` が3回とも終了135。`/tmp` の匿名ファイルを `MAP_SHARED` した箇所で `SIGBUS / BUS_ADRERR` を記録した。今回再現しなかった一時的失敗で、原因は未確定。当時のトレースには `write`・`ftruncate`・`fallocate` と当時の空き容量がなく、tmpfs の空きやメモリ状態との関係は推測にとどまる。`makensis` 3.10 は `TMPDIR` の指定下でも RAM 上の `/tmp` に `O_TMPFILE` を開き、終了時に解放する。成果物・キャッシュは `/tank` に残す。再発時は、再実行の前後で `date -u`・`cat /proc/loadavg`・`df -B1 /tmp` と終了コードを採り、生成先の `nsis/x64` の複写で `strace -f -e trace=openat,lseek,write,writev,pwrite64,ftruncate,fallocate,mmap,munmap -o "$B90/nsis-io.trace" makensis -V4 installer.nsi` を実行する。[第89判定の一次証拠と再現条件](REVIEW_BATCH89.md)
+
+## 4本を格納する ZIP の作成と検査
+
+同じ `stage` を使う。ZIP は CLI 3本も必要な場合や、インストーラーを使わずに展開する場合の選択肢。GUI は WebView2 Runtime 導入済みの Windows x64 が対象で、ZIP を展開しても Runtime は導入されない。NSIS は GUI 用で、Runtime 不在時にブートストラッパーを取得する `downloadBootstrapper` 設定を含む。いずれも配布候補とするには末尾の条件確認が必要である。
+
+```bash
+archive="$B90/batch90-windows-x64-unsigned.zip"
+python3 - "$stage" "$archive" <<'PY'
+from pathlib import Path
+from shutil import copyfileobj
+from zipfile import ZipFile, ZIP_DEFLATED, ZipInfo
+import sys
+
+stage, dest = map(Path, sys.argv[1:])
+with ZipFile(dest, "x") as archive:
+    for path in sorted(p for p in stage.rglob("*") if p.is_file()):
+        entry = ZipInfo(path.relative_to(stage).as_posix(), (1980, 1, 1, 0, 0, 0))
+        entry.compress_type = ZIP_DEFLATED
+        entry.external_attr = 0o100644 << 16
+        with path.open("rb") as src, archive.open(entry, "w") as dst:
+            copyfileobj(src, dst, 1024 * 1024)
+with ZipFile(dest) as archive:
+    assert archive.testzip() is None
+PY
+stat -c %s "$archive"
+sha256sum "$archive"
+"$seven" t "$archive"
+"$seven" x -y "-o$B90/zip-extracted" "$archive"
+diff -rq "$stage" "$B90/zip-extracted"
+(cd "$stage" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$B90/stage.sha256"
+(cd "$B90/zip-extracted" && sha256sum -c "$B90/stage.sha256")
+```
+
+第90の `target/batch90/packaging/batch90-windows-x64-unsigned.zip` は **26件、106,141,716 B**、SHA-256 `a4761e20d90a351c740a045bde88f264d5ffba8500ba78086256cdd981a325c9`。展開後は 196,019,431 B。元の13件は第89と全バイト一致し、追加した13件は crate 表示3件とネイティブ部品の表示・出典10件。全件について CRC-32、サイズ、SHA-256 を調べ、7-Zip による別展開も元ファイルと照合した。[ZIP 各メンバーの CRC・SHA-256](BATCH90_ARTIFACTS.json)
+
+## 送付前の要対応と実機確認
+
+- `licenses/crates/gaps.tsv` の未確認本文3件と著作権者未特定45件を確認し、適用する許諾と追加表示の要否を決める。MPL-2.0 の適用部分については、受領者が `index.json` の版固定 URL から対応するソースを取得できること、変更があればそのソースの提供方法も確認する。[MPL-2.0 第3.2項](https://www.mozilla.org/en-US/MPL/2.0/)
+- MinGW の上流一括表示を両形式に同梱した。上流が個別に扱う Cephes・Wine 由来部分の採否、および実際に静的に取り込んだ GCC ランタイムに対する例外の適用範囲とコンパイル条件に未確認分がある。送付前に使用版・該当オブジェクトと照合する。
+- `Office Editor`、`org.example.office-editor`、`0.1.0` は仮置き。配布前に担当者が確認する。署名・MSVC 用 SDK の取得と同意・ベータ送付は本バッチの対象外。NSIS 生成は dev-01 で完了した。Windows 実機での DLL 解決、起動、インストール・アンインストール、GUI 操作はいずれも未実施。

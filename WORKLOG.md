@@ -6917,3 +6917,53 @@ GUI の Linux 回帰は、同時に行う Windows ビルドと生成スキーマ
 MSVC 用 SDK / CRT の取得はライセンス同意が要るため、監督側・Shota の判断待ち。署名は Azure Artifact Signing の組織認証待ち。仮置きの製品名 `Office Editor`、識別子 `org.example.office-editor`、版番号 `0.1.0` はベータ配布前に要確認。Windows 実機では、ZIP 展開後に DLL 解決・各バイナリの起動・WebView2 を使う GUI 操作を確認する必要がある。
 
 実装を main に push した後の `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の照合票は `target/batch89/push-verification.json`。**第89バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第90バッチ　第89独立判定 NG の修正（D-013）
+
+起点は GitHub `main` の `eddd5c4441a6691917f284a5eeb66af9ef5df7ea`。別クローン `target/batch90/clone` で判定書を読み、指示書だけを `50a65e4e7bdb07598204f41f2f8384935285d0b3` として先に push した。監督側原本・作業コピー・コミット内の指示書の SHA-256 は `ee4407dcf49b79b7fa7366601814d086c75371d4b63735f25e26669dbbd6a39b`。修正前の三者一致は `target/batch90/instructions-push.json`。以下の証拠パスは共有ツリーの `target/batch90/` を基点とする。[第89独立判定](docs/REVIEW_BATCH89.md)・[監督側指示書](docs/BATCH90_INSTRUCTIONS.md)
+
+### 未署名 NSIS の再試行と第89節の訂正
+
+**dev-01 で未署名 NSIS を生成できた。** 同じ NSIS 3.10・Tauri CLI 2.13.0 で、旧失敗スクリプト＋失敗時 EXE `eed17d1b…` の複写を2回、単体 EXE `07fc5d74…` による元の CLI 手順を2回、第三者表示を追加した CLI 手順を2回実行し、6回とも終了0。直接経路はスクリプト内の絶対パス5行だけを複写先に読み替えた。下表の負荷は開始時の1・5・15分値。終了時の負荷、全6本の SHA-256、各構成の全メンバー名・長さ・SHA-256 も保存した。[試行別・ファイル別の照合表](docs/BATCH90_ARTIFACTS.json)
+
+| 経路 | UTC 開始〜終了（12月10日） | 開始時 load average | `/tmp` の空き B（開始 → 終了） | 終了 | 生成物 B | 展開件数 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 失敗時スクリプト 1 | 09:38:28〜09:39:19 | 80.54 / 76.56 / 76.57 | 6,998,425,600 → 6,998,355,968 | 0 | 7,010,820 | 8 |
+| 失敗時スクリプト 2 | 09:39:21〜09:39:54 | 86.43 / 78.70 / 77.29 | 6,998,360,064 → 6,998,294,528 | 0 | 7,010,820 | 8 |
+| Tauri CLI 1 | 09:39:56〜09:41:02 | 84.48 / 79.09 / 77.47 | 6,998,294,528 → 6,998,290,432 | 0 | 7,011,772 | 8 |
+| Tauri CLI 2 | 09:41:09〜09:41:42 | 79.15 / 78.68 / 77.45 | 6,998,290,432 → 6,998,286,336 | 0 | 7,010,069 | 8 |
+| 表示同梱 CLI 1 | 09:50:42〜09:51:56 | 84.28 / 84.81 / 81.21 | 6,997,893,120 → 6,997,889,024 | 0 | 7,121,172 | 29 |
+| 表示同梱 CLI 2 | 09:52:02〜09:52:47 | 85.52 / 84.54 / 81.38 | 6,997,889,024 → 6,997,880,832 | 0 | 7,124,429 | 29 |
+
+第89節の「生成できなかった」は 07:11〜07:14 UTC の観測に限る。CLI 終了1、`makensis` 終了135が3回、匿名ファイルを共有マップした箇所の `SIGBUS / BUS_ADRERR` は当時の記録どおり。今回再現しなかった一時的失敗であり、根本原因は未確定。当時のトレース・空き容量の記録からは tmpfs やメモリの状態との因果関係を確定できず、可能性は推測にとどまる。各回の `nsis/<試行名>/` に前後の時刻・負荷・空き容量、終了値、`write`・`ftruncate`・`fallocate` を追跡対象にしたトレース、一覧・展開物を保存した。`/tmp` の `O_TMPFILE` は RAM 上の一時領域で、`TMPDIR=/tank/userdata/codex-tmp` の指定下でも使われる。NSIS を作るための別環境手配という第89節の次の一手は取り下げた。
+
+表示同梱版の保管品は `packaging/Office Editor_0.1.0_x64-setup.exe`、7,124,429 B、SHA-256 `5b315a2f30f264c53c7cf4ba787ac29fe2ffc51cd72caa9cfff5fc90866eb1dc`。スタブは PE32 / Intel i386 / NSIS-3 Unicode・solid LZMA、全6本で証明書ディレクトリ `(0,0)`。表示同梱版の29件は x64 GUI、ローダー DLL、補助6件、許諾・出典21件。同じ構成の2回は展開後の全件でバイト一致した。直接実行時の NSIS 警告 5050（非 Windows で File /a 無効）と 6040（英語 LangString 未設定）、CLI 経由の 5202（非 Windows で OUTPUTCHARSET 無効）も各回のログに残した。CLI 成功時には同梱 GUI のバンドル種別3バイトだけが `UNK` から `NSS` になり、単体用の元 EXE は元のハッシュに戻った。失敗して単体用 EXE が変わった場合の復元・再リンク手順、Node v22.23.4 と rustc/rustup の PATH、deb 展開先の `usr/lib/7zip/7z` を手順書に反映した。[Windows クロスビルド手順](docs/WINDOWS_CROSS_BUILD.md)
+
+### 第三者表示と ZIP
+
+`tools/windows_notices.py` が2本の lockfile と Windows GNU 向け Cargo の解決結果から4本の通常依存をたどった。製品別の到達件数は MCP 194、inspect 126、web 126、GUI 286、和集合は **331件**。判定側の331件と名前・版・許諾式が全件一致した。配布された `.crate` の SHA-256 を lockfile と照合し、各原文の格納位置・長さ・ハッシュを `licenses/crates/index.json` に記録した。明示の著作権表示は出所を記録し、manifest の著者欄とは別に保持した。2回生成した表示3件とネイティブ表示・出典10件はバイト一致し、索引の613区間を原文と照合した。さらに公開資料用の空キャッシュから取得し直した場合も、ZIP・NSIS に入れた全表示とバイト一致した（`doc-check/download-verified`）。
+
+crate 内に宣言された本文の一部または全部を見つけられなかった11件のうち、8件は版に対応する上流原文・Mozilla の MPL・既存の krilla 原文で補った。**送付前の要対応**は、`brotli-decompressor 6.4.2` の MIT、`dunce 1.0.5` の Apache-2.0 / MIT-0、`ident_case 1.0.1` の Apache-2.0 の扱いと、明示の著作権者を特定できなかった45件の確認。各 crate の別の選択肢の本文、補完元、欠けの一覧を両形式の `licenses/crates/gaps.tsv` と索引から追える。MPL 適用部分のソースの提供先も索引に収め、送付時に確認する。
+
+`WebView2Loader.dll` は Microsoft.Web.WebView2 1.0.3800.47 の x64 DLL とバイト一致。Microsoft の条件に従い著作権・条件・免責を含む SDK の `LICENSE.txt` と `NOTICE.txt` を原文で同梱した。MinGW-w64 13.0.0 は静的ランタイムの一部にバイナリ配布時の表示を求める。4本で MinGW の記号を確認し、上流のランタイム用一括表示、GCC 13.2 の GPLv3 と Runtime Library Exception 3.1、deb 由来の表示を同梱した。**送付前の要対応**として、個々の静的オブジェクトに対する Cephes・Wine 由来部分と GCC 例外の適用条件の確認が残る。一次資料とハッシュは `licenses/native/sources.json`、記号は `logs/mingw-symbols.txt`。新規に導入した道具は0件。資料を固定した `license-input/blobs` は `du -sb` で 9,051,738 B。sudo・システム導入・ライセンスへの代理同意は行っていない。[Microsoft の SDK 許諾](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License)・[MinGW-w64 のランタイム表示](https://github.com/mingw-w64/mingw-w64/blob/v13.0.0/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt)・[GCC の例外第1項](https://github.com/gcc-mirror/gcc/blob/releases/gcc-13.2.0/COPYING.RUNTIME)
+
+4本の EXE・ローダー DLL・従来の表示8件は第89 ZIP のものを再利用した。追加は表示13件で、Windows 用 EXE の再ビルドは0本。`packaging/batch90-windows-x64-unsigned.zip` は **26件、106,141,716 B**、SHA-256 `a4761e20d90a351c740a045bde88f264d5ffba8500ba78086256cdd981a325c9`。展開後合計 196,019,431 B。各メンバーの CRC-32・サイズ・SHA-256 を元ファイルと 7-Zip の別展開物で照合した。手順書のコマンドで同じ ZIP も再生成した。ZIP は4本を使う場合の選択肢で GUI は Runtime 導入済みの Windows x64 用、NSIS は GUI 用で必要時に WebView2 のブートストラッパーを取得する設定。仮置きの製品名・識別子・版は配布前の確認待ち。Windows 実機での起動・インストール・操作、署名、ベータ送付は未実施。
+
+### 全回帰と独立判定
+
+| 構成 | 第89 | 第90成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: | ---: |
+| 製品 release | 360 | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| ブラウザー | 5 | 5 | 0 | 0 |
+| 公開スキーマ・決定台帳 | 2 | 2 | 0 | 0 |
+| **合計** | **497** | **497** | **0** | **0** |
+
+常設試験追加0件。製品 release は 09:58:15〜10:34:22 UTC に `RUST_TEST_THREADS=2` で一括実行した。同じ構成の `-- --list` 360件と成功行が一致し、7構成とも第89との試験名・出現回数が一致した。fmt は製品・デスクトップ・共同編集の3構成で出力0 B、clippy は製品・デスクトップ GUI 有無・共同編集の4構成で `--all-targets -- -D warnings` が終了0・警告0。HTTP スモークは4文書とも編集後の再保存が一致した。Node の予備呼び出しは空の `NODE_TEST_CONTEXT` によって試験が実行されず、集計から除いた。この変数を解除した後の TAP 成功行を第89と照合した。集計は `regression-summary.json`、製品個票は `product-coverage.json`、各段の原本は `regression/logs/` にある。
+
+サービス39件は初回で成功（09:36:29〜10:03:37 UTC、1623.646 秒）。開始時の負荷は 74.22 / 74.53 / 76.03、終了時は 70.88 / 75.76 / 78.92。負荷依存タイムアウトの再発はなかった。時系列は `regression/service-load.log`。サービスとブラウザーの検証には第89の Linux 用3本のコピーを用い、前後で SHA-256 を確認した。実装差分は表示生成用 Python 2本、手順書、検査値 JSON、本節の追記。Windows GNU 向けの clippy 2構成は第89の終了0・警告0のログを製品ソース・manifest・lockfile の一致とともに照合した（`logs/windows-clippy-baseline.json`）。専用 worktree で CLI が調整した manifest は梱包作業にだけ使った。
+
+実装の `main` への push 後、`git ls-remote`、fetch 後の `origin/main`、別クローンの HEAD の照合票を `target/batch90/push-verification.json` に残す。**第90バッチの D-013 独立判定（第89 NG の再判定を含む）は監督側の手配待ち。**
