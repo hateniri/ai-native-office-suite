@@ -6825,3 +6825,39 @@ GitHub の main から別クローンを作成した。2026-12-10 00:04 UTC に�
 ワークフローサービスは 00:31:36〜00:54:28 UTC に39件すべて初回成功した。負荷依存タイムアウトの再発はなかった。load average（1・5・15分）は開始時 75.79 / 86.30 / 89.29、終了時 71.07 / 74.58 / 80.22。30秒ごとの観測は `target/batch87/service-observation.txt` にある。
 
 第86独立判定の留意1〜4は、本バッチで4点すべての対応を完了した。実装と本記録の push 後の `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の照合票は `target/batch87/push-verification.json`。**第87バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第88バッチ　第87独立判定の留意2点への対応
+
+GitHub の main から別クローンを作り、第87独立判定 OK の `ffc2856f61b546ba619dccb77da765ff8201afbb` を起点とした。監督側原本とバイト単位で照合した `docs/BATCH88_INSTRUCTIONS.md` だけを先に push し、`12cefe5d21b03d93ac54431b7c5bcf0c4f3df480` で `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の一致を確認してから作業した。原本・別クローン・公開した指示書の SHA-256 は `47443a654a718fc36f65a5124ff2b497d6bc7a81aab934b1cfe9a74e80f244f2`。照合票は `target/batch88/start-verification.json` と `target/batch88/instructions-push.json` にある。
+
+### 監督側の決めと根拠
+
+1. **4096桁での桁区切り**　第87の例は `0.125` を百分率にしても整数部が `12` で、カンマを挿入する位置がなかった。既存の境界試験に `-1234.5` を追加し、`¥#,##0.` の後に小数部の `0` を4096個並べ、末尾に `%` を付けた書式で確かめた。期待値は `-¥123,450.` に4096個の `0` と `%` を続けた文字列全体とした。桁区切りの挿入そのものを本バッチで常設試験に固定した。4096桁を受理する従来の2例と、4097桁のセル式・列式を再保存しても保持する試験も継続する。
+2. **値の引数の計算エラーと集合外書式**　第86から、値の引数が計算エラーになると、そのエラーが書式判定より先に伝播する。集合外書式を保持する規則の例外として、この場合は IFERROR が代替値を返すことを FORMAT_SPEC 4.5 と改訂履歴に追記した。新しい常設試験は請求書の layout セルで表の列名 `数量` を参照し、`0.` に `0` を100,000個続けた書式を使う。`TEXT` が `unresolved_reference` を伝播し、同じ式を `IFERROR` で囲むと数値の `42` を返すことを確かめる。値が正常なら集合外書式を IFERROR で囲んでも元の式を保持することは、既存の試験で引き続き確認する。
+
+変更は指示書、`crates/office-core/tests/forms/text_format.rs`、FORMAT_SPEC、本 WORKLOG の第88節に限る。起点との比較で製品コードの差分は0で、第87節までの WORKLOG はバイト単位で一致した。
+
+TEXT の個別実行では、補強した境界試験と新設した引数エラーの試験を含む9件すべてが成功した（`target/batch88/log-verified/text-format.log`）。別クローンで release ビルドした `office-mcp`、`office-inspect`、`office-web` の SHA-256 は、それぞれ第87の出荷用バイナリと一致した（`target/batch87/shipping.sha256`、`target/batch88/shipping.sha256`）。
+
+### 全回帰と独立判定
+
+| 構成 | 第87 | 第88成功 | 失敗 | 無視 |
+|---|---:|---:|---:|---:|
+| 製品 release | 359 | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| ブラウザー | 5 | 5 | 0 | 0 |
+| 公開スキーマ・決定台帳 | 2 | 2 | 0 | 0 |
+| **合計** | **496** | **497** | **0** | **0** |
+
+第87の496件すべてを構成・試験名・出現回数で照合した。追加1件は決め2の常設試験である。製品は 2026-12-10 03:49:51〜04:15:08 UTC に `RUST_TEST_THREADS=4 cargo test --release --locked --offline --workspace --no-fail-fast` で一括実行し、同じ構成の `-- --list` と成功ログの360件が実行ファイル・試験名・出現回数で一致した。集計は `target/batch88/regression-summary.json`、製品の照合結果は `target/batch88/product-coverage.json` にある。
+
+fmt は製品・デスクトップ・共同編集の3構成とも出力0バイトで差分0。clippy はデスクトップの GUI 有無を含む4構成で `--all-targets -- -D warnings` が成功し、警告0件だった。別枠の HTTP スモークは4文書すべてで編集後の再保存がバイト一致した。各段のログと終了コードは `target/batch88/log-verified/` にある。
+
+ワークフローサービスは 03:35:41〜04:04:52 UTC に初回で39件すべて成功した。負荷依存タイムアウトの再発はなかった。load average（1・5・15分）は開始時 80.85 / 83.95 / 81.36、終了時 100.58 / 90.99 / 88.80 だった。30秒ごとの観測は `target/batch88/service-observation.txt` にある。
+
+回帰後の検証用コピーは3本とも出荷時の SHA-256 と一致した。製品の `cargo test --release` 直後はビルド先の `office-mcp`・`office-inspect` の SHA-256 が出荷時と異なった。出荷時と同じ `cargo build --release --locked --offline --workspace --bins` を再実行し、3本の一致を確認した。照合結果は `target/batch88/post-test-binaries.txt` と `target/batch88/post-test-release-check.txt` にある。
+
+第87独立判定の留意2点は、本バッチですべて閉じた。実装の push 後の `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の照合票は `target/batch88/push-verification.json`。**第88バッチの D-013 独立判定は監督側の手配待ち。**

@@ -65,6 +65,10 @@ fn accepts_4096_fractional_places_and_preserves_longer_formats() {
                 &format!(r#"TEXT(0.125,"¥#,##0.{fraction}%")"#),
                 json!(format!("¥12.5{}%", "0".repeat(4095))),
             ),
+            (
+                &format!(r#"TEXT(-1234.5,"¥#,##0.{fraction}%")"#),
+                json!(format!("-¥123,450.{fraction}%")),
+            ),
         ],
     );
     check_unevaluated_roundtrip(
@@ -169,4 +173,13 @@ fn checks_format_membership_before_type_and_date_validity_before_format_kind() {
         );
     }
     errors(&mut book, &[(r#"TEXT("2026-02-30","0")"#, "invalid_date")]);
+}
+
+#[test]
+fn propagates_value_errors_before_checking_format_membership() {
+    let mut book = model();
+    let fraction = "0".repeat(100_000);
+    let expr = format!(r#"TEXT(数量,"0.{fraction}")"#);
+    errors(&mut book, &[(&expr, "unresolved_reference")]);
+    check(&mut book, &[(&format!("IFERROR({expr},42)"), json!(42))]);
 }
