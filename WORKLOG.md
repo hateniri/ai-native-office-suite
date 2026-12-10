@@ -6861,3 +6861,59 @@ fmt は製品・デスクトップ・共同編集の3構成とも出力0バイ�
 回帰後の検証用コピーは3本とも出荷時の SHA-256 と一致した。製品の `cargo test --release` 直後はビルド先の `office-mcp`・`office-inspect` の SHA-256 が出荷時と異なった。出荷時と同じ `cargo build --release --locked --offline --workspace --bins` を再実行し、3本の一致を確認した。照合結果は `target/batch88/post-test-binaries.txt` と `target/batch88/post-test-release-check.txt` にある。
 
 第87独立判定の留意2点は、本バッチですべて閉じた。実装の push 後の `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の照合票は `target/batch88/push-verification.json`。**第88バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第89バッチ　身内ベータ向け Windows x64 クロスビルドの実証（未署名）
+
+第88独立判定 OK の `21562dd0fa8a238412316dcc7febb6b9173b9467` が開始時の GitHub main だった。別クローンを `/tank/userdata/codex-tmp/batch89-implementation` に作り、監督側の `target/batch89/INSTRUCTIONS.md` とバイト一致した指示書1本だけを `eca59e62b698a7a30faa7506d9cc386a02b0b0e2` として先に push した。原本・作業コピー・fetch 後の Git オブジェクトの SHA-256 は `0c34594cc01bf22cb099ff7af2a24df367348396cdca97d14b7a5a600190f3de`。実測前の三者一致は `target/batch89/start-verification.json` と `instructions-push.json` に記録した。
+
+### dev-01 の棚卸しと使用経路
+
+Ubuntu 26.04.1 LTS x86_64、rustc / Cargo 1.100.0、rustup 1.29.3。既定のターゲットは Linux x86_64 と wasm32。ホスト GCC 15.2.0、GNU ld 2.46、clang 21.1.8 はあったが、Windows 用 gcc・ld・windres、NSIS、WiX は PATH 上になかった。Tauri CLI は既存の npm 版 2.13.0 を使った。Windows GNU 用標準ライブラリ、MinGW-w64 GCC 13-posix・binutils 2.45.90・CRT/headers 13、NSIS 3.10、7-Zip 26.00 を利用者領域に用意した。私有 Rust 一式は clippy を含め 798,348,062 B（うち Windows GNU 標準ライブラリ 145,406,454 B）。deb 10本は 67,655,500 B、展開先は 453,040,661 B。各版、経路とコマンドは [Windows クロスビルド手順書](docs/WINDOWS_CROSS_BUILD.md) に記録した。
+
+4本に共通するネイティブ依存は bundled SQLite（rusqlite 0.32.1 / libsqlite3-sys 0.30.1）。MCP には PDF フォント5本と ICC、Web には UI ファイルが埋め込まれる。デスクトップは独立 manifest で GUI と custom-protocol が既定。Tauri 2.13.0 のビルドには tauri-build 2.8.0、Windows リソースコンパイラ、同梱 ICO と UI を使い、GNU の WebView2 ローダーは DLL である。依存木の原本は `target/batch89/logs/dependencies-{product,desktop}.txt`。
+
+Windows 用クロスビルドの初回に `crates/office-core/src/snapshot.rs` の `publish` で引数 `lock` に `unused variable` の警告が出た。非 Unix ではディレクトリの同期呼び出しをコンパイルしないためである。引数名と Unix 側で参照する名前を `_lock` にそろえた。引数の型・借用期間、Unix の `sync_all()?` の位置、非 Unix の処理は同じである。
+
+### Windows の生成物とインストーラー
+
+4本すべてが release の PE32+ / x86-64（Machine `0x8664`）で、証明書テーブルと遅延インポートは0。下表は ZIP に収めた単体ファイルを測った値である。
+
+| ファイル | Windows サブシステム | バイト数 | SHA-256 |
+| --- | --- | ---: | --- |
+| `office-mcp.exe` | console | 124,494,744 | `cd4d433b09d23f4976a23c12269c2dc51bba5308e7595723c6113276bdb0b4a6` |
+| `office-inspect.exe` | console | 16,479,500 | `24d07e85dc34d7321600122e2c7b289b09d17778b7f93966947c10816f6fad7f` |
+| `office-web.exe` | console | 16,987,424 | `7702f7b6791bcf9ed06e97e8d084e11a445dfb6c434f4a7c32815aeacacddae6` |
+| `office-desktop.exe` | GUI | 34,150,123 | `07fc5d74b3a416dca3a9afdf0486853949025aac71f8bd0a84a9f718d19c460e` |
+
+3製品の動的インポートは各7本で共通。GUI は WebView2Loader.dll を含む16本が加わり、計23本になる。手順書に全 DLL 名を記した。SQLite は各 EXE に `sqlite3_open_v2` の定義があり、リンク指定も `static=sqlite3` だった。GUI に添える x64 の WebView2Loader.dll は 160,880 B、SHA-256 `86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5` で、依存 crate の DLL とバイト一致した。各 PE の検査結果は `target/batch89/logs/*.exe.json`、インポート表は `*.llvm-imports.txt` にある。
+
+Tauri CLI の `bundle --target x86_64-pc-windows-gnu --bundles nsis --ci --no-sign` は NSIS プラグイン 0.6.1（私有キャッシュ 104,474 B）を取得・照合し、スクリプト生成まで進んだ。CLI の原文は `Failed to bundle app with makensis`、終了1。バンドラー用 worktree の Cargo.toml には CLI が空の features を2か所付けた。公開対象の manifest と tauri.conf.json は起点とバイト一致する。CLI が元 EXE のバンドル種別を NSIS に書き換えたため、単体用 GUI は再リンクして ZIP に入れた。初回の SHA-256 は `09766e613eda7bb9eee8508d9087a7e7d0ae27ba7421136d30fc7c6fbf9b1b5b`、失敗した NSIS 試行の入力は `eed17d1be861aa730a8fbcccc27e8eadf41eb3bdd0a5b201ceb92680369ca1a6`、再リンク後は上表の値である。
+
+**未署名 NSIS インストーラーは生成できなかった。** 不足の別は道具の実行環境。生成済みスクリプトを直接処理した最後の行は `File: "office-desktop.exe"`。makensis は終了135で、トレース末尾は `+++ killed by SIGBUS (core dumped) +++`。GNU ビルドやリンクは完了しており、インストーラーの出力先は空。根本原因までは確定していない。
+
+TMPDIR は `/tank/userdata/codex-tmp`、クローン・追加道具・生成物・キャッシュは `/tank` に置いた。makensis 内部では TMP/TEMP もそろえた上で `/tmp` に匿名ファイルを開き、その共有マッピングで BUS_ADRERR が発生した（`logs/makensis-io.trace`）。`/tmp` は RAM 上の tmpfs で、ext4 の OS ドライブとは別。プロセス内だけ `/tmp` を `/tank` に割り当てる確認は `bwrap: No permissions to create a new namespace` で終了した。sudo・システム導入・代理同意は行っていない。次の候補は一時ファイルを `/tank` に置ける NSIS 環境、承認済みの Windows ビルド環境、課金解消後の Actions。
+
+**代替 ZIP** は `target/batch89/packaging/batch89-windows-x64-unsigned.zip`、105,887,421 B、SHA-256 `9c92781a9c1c345961d68823434f671425f241f9873c9b331956bf1808a15494`。4本の EXE、ローダー DLL、許諾・表示8ファイルの計13件。全件の CRC と解凍時のサイズ・SHA-256 を照合し、7-Zip 26.00 で別途展開した13件もすべて一致した（`logs/zip-verification.json`、`logs/zip-7z-sha256-check.txt`）。WebView2 Runtime 導入済み Windows x64 向けの身内ベータ候補であり、実機での起動・インストール・操作、送付は未実施。
+
+### 全回帰・要確認事項
+
+| 構成 | 第88 | 第89成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: | ---: |
+| 製品 release | 360 | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 6 | 0 | 0 |
+| 共同編集 | 79 | 79 | 0 | 0 |
+| ワークフローサービス | 39 | 39 | 0 | 0 |
+| ブラウザー | 5 | 5 | 0 | 0 |
+| 公開スキーマ・決定台帳 | 2 | 2 | 0 | 0 |
+| **合計** | **497** | **497** | **0** | **0** |
+
+常設試験の追加は0。第88と構成・試験名・出現回数を照合した。製品は `cargo test --release --offline --locked --workspace --no-fail-fast` で 06:49:16〜07:16:01 UTC に一括実行し、同じ構成の `-- --list` の360件と一致。fmt は製品・デスクトップ・共同編集の3構成で各0バイト、clippy は製品・デスクトップ GUI 有無・共同編集の4構成で `--all-targets -- -D warnings` が成功して警告0。別枠の HTTP スモークも4文書すべてで編集後の再保存がバイト一致し、Linux 検証用3本の SHA-256 は回帰前後で一致した。製品の差分は先述の引数名だけで、この497件が Linux 側の挙動確認である。集計は `target/batch89/regression-summary.json`、製品の個票は `product-coverage.json`、段別ログは `log-verified/` にある。
+
+追加で Windows GNU の release に対しても clippy を実行した。製品3本（各パッケージの `--bins`）と別 manifest の `--bin office-desktop` の2コマンドとも `-D warnings` で終了0、警告0。原本は `logs/cross-clippy-product.log` と `logs/cross-clippy-desktop.log`。
+
+GUI の Linux 回帰は、同時に行う Windows ビルドと生成スキーマの出力先が重ならないよう、別クローンに属する同じソースの worktree で行った。共有ツリー配下にその作業用ソースを置いた予備実行では Cargo の親 workspace 判定で止まり、`/tank/userdata/codex-tmp/batch89-linux-desktop` に置いて解消した。共同編集の回帰ドライバーは終了処理で読み込みエラーが出たため、修正後に fmt・79件・clippy を一括再実行し、3段とも終了0を確認した。サービスは初回で39件すべて成功し、負荷依存タイムアウトの再発はなかった。06:37:05〜07:14:35 UTC の load average（1・5・15分）は開始時 83.65 / 84.45 / 81.89、終了時 72.83 / 74.79 / 78.97。約30秒ごとの記録は `logs/service-load.log`。
+
+MSVC 用 SDK / CRT の取得はライセンス同意が要るため、監督側・Shota の判断待ち。署名は Azure Artifact Signing の組織認証待ち。仮置きの製品名 `Office Editor`、識別子 `org.example.office-editor`、版番号 `0.1.0` はベータ配布前に要確認。Windows 実機では、ZIP 展開後に DLL 解決・各バイナリの起動・WebView2 を使う GUI 操作を確認する必要がある。
+
+実装を main に push した後の `git ls-remote`・fetch 後の `origin/main`・別クローンの HEAD の照合票は `target/batch89/push-verification.json`。**第89バッチの D-013 独立判定は監督側の手配待ち。**

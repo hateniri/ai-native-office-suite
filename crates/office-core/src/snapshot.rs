@@ -565,7 +565,7 @@ fn ensure_bytes(path: &Path, bytes: &[u8], revision: u64) -> Result<()> {
 }
 
 fn publish(
-    lock: &File,
+    _lock: &File,
     db: Option<&mut Connection>,
     source: &Path,
     target: PathBuf,
@@ -602,7 +602,7 @@ fn publish(
             return Err(e);
         }
         #[cfg(unix)]
-        lock.sync_all()?;
+        _lock.sync_all()?;
     }
     if let Some(db) = db {
         finalize(db, &key, &record)?;
