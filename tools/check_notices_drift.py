@@ -7,8 +7,9 @@ regenerate      Regenerate all notices online (cargo fetch, checksum-pinned HTTP
 
 Exit status, for both commands: 0 when every file matches, 1 when any file differs, is missing or
 is extra, 2 when the check cannot be made. Exit 2 covers an index that is missing, unreadable or
-malformed, a verify directory that does not exist or cannot be read, and any failure while
-regenerating (a command exits non-zero or is missing, an input file is missing, or any other error).
+malformed, a verify directory that does not exist or cannot be read (the directory itself, any
+directory below it, or any file in it), and any failure while regenerating (a command exits non-zero
+or is missing, an input file is missing, or any other error).
 Exit 2 prints a one-line reason and no traceback.
 """
 
@@ -59,11 +60,25 @@ def load_index(index_path):
     return expected
 
 
+def raise_walk_error(err):
+    raise err
+
+
+def list_files(directory):
+    # os.walk reports every directory it cannot list (the top one or any below it) through onerror;
+    # raising there makes an unreadable directory exit 2 instead of turning its files into MISSING.
+    # Path.rglob skips such directories silently.
+    files = []
+    for root, _dirs, names in os.walk(directory, onerror=raise_walk_error):
+        files.extend(p for p in (Path(root) / name for name in names) if p.is_file())
+    return files
+
+
 def compare(directory, index_path):
     expected = load_index(index_path)
     if not directory.is_dir():
         raise NotADirectoryError(f"not a directory: {directory}")
-    actual = {p.relative_to(directory).as_posix(): p for p in directory.rglob("*") if p.is_file()}
+    actual = {p.relative_to(directory).as_posix(): p for p in list_files(directory)}
     problems = []
     for path in sorted(expected.keys() | actual.keys()):
         if path not in actual:

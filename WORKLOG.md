@@ -7324,3 +7324,60 @@ fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2�
 第94節までの 1,101,108 B は SHA-256 `7f269f0c719965f472c94adad01d71073dfbe8b3f682f1b76d4a46225c1f1d42` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch95/push-verification.json`。
 
 **第95バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第96バッチ　第95独立判定の留意1の修正（読めないディレクトリを終了値2に）
+
+2026-12-11 UTC。起点は main `b2cbc6b`（第95独立判定 OK、[判定書](docs/REVIEW_BATCH95.md)）。Codex の使用量上限のため、第93〜95と同じく Claude Code が実装し、判定は別セッションの独立チェッカーが行う。指示書は共有ツリーの `target/batch96/INSTRUCTIONS.md`。作業クローンは GitHub から新規に取得した `/tank/userdata/codex-tmp/batch96-source`。開始前の1分負荷は 8.37（2026-12-11T11:17:07Z、上限16、`target/batch96/logs/start-load.txt`）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュは `/tank` 配下の `target/batch96/` に置いた。共有ツリーでは Git コマンドを実行していない。第95判定の留意2（表示内容の許諾適合・送付可否）は担当者・法務の確認事項で、本バッチの対象外。
+
+### 1. 留意1: 読めないディレクトリを終了値2に
+
+`tools/check_notices_drift.py` の `compare` は、検証先のファイル一覧を `Path.rglob("*")` で作っていた。`rglob` は読めないディレクトリを例外なく読み飛ばすため、検証先そのものや配下のサブディレクトリが `chmod 000` などで読めないと、その中のファイルが `MISSING` になり終了値1を返していた。一覧作成を `list_files` に分け、`os.walk(directory, onerror=…)` で走査して、一覧を取れなかったディレクトリの `OSError` をそのまま送出するようにした。`verify` は第95で入れた例外処理により、これを理由1行・traceback なしの終了値2にする。`regenerate` も最後に同じ `compare` を通るため、走査はそろっている。ファイルとして数える条件（`is_file()`）、ディレクトリのシンボリックリンクをたどらない点は `rglob` と同じ。冒頭の説明文の終了値2の条件に「検証先そのもの・その下のディレクトリ・その中のファイルを読めない」を明記し、`docs/WINDOWS_CROSS_BUILD.md` の終了値2の一覧にも1行追加した。差分なし0・差分あり1の経路は変えていない。
+
+修正後の本体は 8,764 B、SHA-256 `92abcc292918ccc61a8586a8f757615093f0f0c6dd56d4f47ea98736b6495883`（第95は 8,196 B、`9c46d152…190f`）。手順書は 45,163 B から 45,371 B、SHA-256 `5c8ea2aa765e65cc34127021c963cf7fd161737d04e6762bdf3330d2d7c04610`。索引 `docs/THIRD_PARTY_NOTICES_INDEX.json` は変えていない（6,104 B、`b295b0d2…947be`）。
+
+同じ試験スクリプト（`target/batch96/drift/run-verify-tests.sh`）を、修正前（`b2cbc6b` の本体を同じ索引と並べた `drift/old-repo/`）と修正後の両方で実行した。結果は `drift/before.out`・`drift/after.out`、各ログと終了値は `drift/before/`・`drift/after/` の `*.log`・`*.rc`。
+
+| 実測 | 修正前（`b2cbc6b`） | 修正後 | traceback（修正後） |
+| --- | ---: | ---: | ---: |
+| 検証先そのものを `chmod 000` | 1（0/23、差分23件） | 2（`PermissionError`） | 0 |
+| 検証先そのものを `chmod 311`（読み取りのみ不可） | 1（0/23、差分23件） | 2 | 0 |
+| サブディレクトリ `native/` を `chmod 000` | 1（11/23、差分12件） | 2 | 0 |
+| サブディレクトリ `crates/` を `chmod 311` | 1（20/23、差分3件） | 2 | 0 |
+| `LICENSE` を1バイト改変し、`native/` を `chmod 000` | 1（10/23、差分13件） | 2 | 0 |
+| `--index` に存在しないファイル | 2 | 2 | 0 |
+| 索引が JSON として不正・一覧が空・項目不正・パス重複 | 2・2・2・2 | 2・2・2・2 | 0 |
+| 検証先が存在しない・ファイル | 2・2 | 2・2 | 0 |
+| 検証先に読めないファイル | 2 | 2 | 0 |
+| `regenerate --index` に存在しないファイル | 2 | 2 | 0 |
+| 第92のステージ・ZIP 展開先・NSIS 展開先 | 0・0・0（23/23） | 0・0・0（23/23） | 0 |
+| ステージの複製の `native/gcc-COPYING3` に1バイト追加 | 1（22/23） | 1（22/23） | 0 |
+| 空ディレクトリ | 1（0/23） | 1（0/23） | 0 |
+
+修正前後で終了値が変わったのは、読めないディレクトリの5件だけ（1→2）。改変と読めないディレクトリが重なる場合も2で、0になる経路はない。
+
+`regenerate` は第95のキャッシュの複製（`drift/cargo-reuse`・`drift/blobs-reuse`）を使って実行し、終了値0（23/23、`drift/regen-match.log`）だった。`crates/gaps.tsv` の SHA-256 を0に書き換えた索引の複製では終了値1（`CHANGED crates/gaps.tsv`、22/23、`drift/regen-tampered-index.log`）。いずれも traceback は0件。
+
+### 2. 全回帰
+
+第95と同じ手順（`target/batch96/regress.sh`・`cross-clippy.sh`、第95のオフライン Cargo キャッシュの複製。`diff -rq` で第95と同一、入れ子なしを確認）で 11:21:35Z〜12:27:03Z に実行し、`count-regression.py` で第95の試験名と照合した。追加・欠落は0件。起動時の負荷は 9.53 で、ゲートは待たずに通過した（`logs/regress-launch-load.txt`）。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。各段は1分負荷16以下を確認してから始め、開始時の負荷は 5.59〜15.90、終了時に記録した値は 5.59〜16.58 だった（上限16は開始時の条件として適用）。集計は `target/batch96/regression-summary.json`、ログは `target/batch96/regression/logs/`。
+
+### 変更範囲
+
+製品コード・依存・ビルド設定の変更は0件。変えたのは `tools/check_notices_drift.py`、`docs/WINDOWS_CROSS_BUILD.md`（終了値2の一覧に1行）、本節。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成は行っていない。
+
+第95節までの 1,109,963 B は SHA-256 `07d737385dafa03e9c84b8463343edd3639a07dca8afd1691d2588b36c8b9d76` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch96/push-verification.json`。
+
+**第96バッチの D-013 独立判定は監督側の手配待ち。**
