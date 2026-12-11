@@ -7593,3 +7593,94 @@ fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2�
 第98節までの 1,132,765 B は SHA-256 `e67a24d80454df1a5e57411a34dfbfab511067fc0c1cde026cc866340ef0f6ce` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch99/push-verification.json`。
 
 **第99バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第100バッチ　現行 main からの Windows 配布物の再ビルドと検査値の再固定
+
+起点は main `403530387cbef143f7472ba6c5ce25ecdd4be74c`（第99独立判定OK、`docs/REVIEW_BATCH99.md`）。記録用の作業クローンは `/tank/userdata/codex-tmp/batch100-source`、ビルド用の別クローンは `/tank/userdata/codex-tmp/batch100-build-src`（`4035303` の detached HEAD、作業ツリー未変更）。開始前の1分負荷は 4.40（2026-12-11T22:07:52Z、上限16）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュはすべて `target/batch100/` と `/tank/userdata/codex-tmp/` の下。共有ツリーでは Git コマンドを実行していない。
+
+### 1. EXE 4本の再ビルド
+
+`docs/WINDOWS_CROSS_BUILD.md` の「同じターゲットで4本を個別にビルドする」の4コマンドを、ビルド用クローンで実行した（`target/batch100/build/build.sh`）。道具は手順書の再利用規定どおり `target/batch89/tools` の既設品（Rust 1.100.0 の私有コピー、MinGW 13.2.0・NSIS 3.10・7-Zip 26.00 の展開物）を参照した。取得・上書きする準備手順（`apt-get download` 等）は行っていない。既存ビルドを上書きしないよう、`CARGO_HOME`・`CARGO_TARGET_DIR`・`XDG_CACHE_HOME` は第100の未使用パスにした。Cargo home は第99の複製で、`diff -rq` で同一を確認した。`CARGO_BUILD_JOBS` は指示書の環境前提に従い2とした（手順書の例は3）。
+
+4本とも終了0で、警告は0件。各段は1分負荷16以下を確認してから始め、開始時の負荷は 4.31〜13.07（22:11:26Z〜22:32:07Z）。
+
+| ファイル | サブシステム | バイト数 | SHA-256 | 第92保管品との一致 |
+| --- | --- | ---: | --- | --- |
+| `office-mcp.exe` | console | 124,503,762 | `0c87b401920cddc777c3b574b22bec280bc9fb9fd2157cc0325d7a313e3e93dc` | 不一致（再ビルド） |
+| `office-inspect.exe` | console | 16,479,885 | `05050f091cc0ed94465c2969f7cc61dd849af47253af5ce7627d8d83d3f89461` | 不一致（再ビルド） |
+| `office-web.exe` | console | 16,987,870 | `df3d859cca058deab203577d9afdb575a8dd669c90f98f278bb3a34c21662375` | 不一致（再ビルド） |
+| `office-desktop.exe` | GUI | 34,152,360 | `fc8be22a15aca66e4e12bd6d857822bdd3e6971a1ec7ec3fa9aed687bd0782b5` | 不一致（再ビルド） |
+| `WebView2Loader.dll` | — | 160,880 | `86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5` | 一致 |
+
+手順書143行目の再検査として、直接インポートを `objdump -p` で調べた。CLI 3本は7 DLL、GUI は23 DLL で、名前は手順書の表と同じだった。Security Directory と Delay Import Directory は4本とも位置・長さ0（未署名）。`sqlite3_open_v2`・`__mingw_setusermatherr`・`___chkstk_ms`・`_Unwind_Resume` は4本とも PE 内にある。
+
+**第91の修正が `office-mcp.exe` に入ったことの裏付け**（文字列探しには頼っていない）:
+
+- ビルド起点はビルド用クローンの HEAD `403530387cbef143f7472ba6c5ce25ecdd4be74c`。作業ツリーの変更は0件。
+- 第91の修正コミット `ea4b23386b0e8c0db351524fcf96c916a35c5902` は、ビルド起点の祖先（`git merge-base --is-ancestor` が終了0）。
+- `crates/office-mcp/src/plugins/store.rs`（SHA-256 `1f847241754e8c5d513bffb10d31da8a2fe3a43fdad3cd2fba1b48863db4b1af`）は、ビルド起点の blob と同一。63行目に `db.busy_timeout(std::time::Duration::from_secs(30))` がある。
+- release の `office-mcp.exe` に対応する Cargo の依存情報 `office-mcp.d` に、ビルド用クローンのこのファイルの絶対パスが載っている。つまり、この EXE はこのファイルからコンパイルされた。
+
+### 2. ZIP と NSIS の再生成、第三者表示の同梱
+
+手順書の梱包ブロックを順に実行した（`target/batch100/build/package.sh`）。「梱包する単体 EXE と既存の表示をそろえる」の冒頭と「4本を新たに個別ビルドした場合」、「第三者表示の固定索引と配布時の検証（第93）」（`test ! -L "$stage/licenses"` を含む）、「未署名 NSIS を生成する」、「4本を格納する ZIP の作成と検査」の順。「lockfile から第三者表示を生成する」は配布時の再生成にあたるため実行していない（第93の規定）。表示23件は第92の保管ステージ `target/batch92/packaging/stage/licenses` から複製した。リポジトリから写す8件は、複製の前の時点で第92のものとバイト一致していた。
+
+**1回目は NSIS の段で止まった（記録として保存）。** Tauri CLI が `failed to bundle project: cannot find binary path` で終了1。原因は `makensis` が PATH になかったこと。手順書では、NSIS ブロックが前提とする `PATH="$B89/tools/mingw/usr/bin:$PATH"`・`RUSTUP_HOME`・`PYTHONDONTWRITEBYTECODE` が「lockfile から第三者表示を生成する」ブロックの冒頭で設定される。第93の規定でそのブロックを飛ばすと、この3行も設定されない。第92の `repackage.sh` はそのブロックを実行していたため、問題が出なかった。2回目は、そのブロックの環境変数の3行だけを実行し、生成（`cargo fetch`・2本のスクリプト）は実行しなかった。1回目のログは `target/batch100/build/attempt1-nsis-no-makensis/`、出力先と worktree は作り直した。手順書の記述の不足として記録し、手順書は本バッチの変更範囲外のため直していない。
+
+2回目は全段が終了0（22:33:22Z〜22:34:12Z、開始時の負荷 10.59）。Tauri CLI は手順書のとおり、別 worktree `/tank/userdata/codex-tmp/batch100-bundle` の `crates/office-desktop/Cargo.toml` を作業用に書き換えた。製品リポジトリとビルド用クローンの作業ツリーは未変更。
+
+| 検証先 | `verify` の終了値 | 結果 |
+| --- | ---: | --- |
+| ステージ `windows-package/stage/licenses` | 0 | 23/23 一致 |
+| NSIS 展開先 `windows-package/nsis-extracted/licenses` | 0 | 23/23 一致 |
+| ZIP 展開先 `windows-package/zip-extracted/licenses` | 0 | 23/23 一致 |
+
+索引 `docs/THIRD_PARTY_NOTICES_INDEX.json`（6,104 B、`b295b0d2c9598057674f7f0ef5ffe702745083dc647fa9ae01d5fca1ffd947be`）は変えていない。
+
+### 3. 新しい配布物の検査値
+
+新しい2本は `target/batch100/packaging/` に保管した（`SHA256SUMS` は 200 B、`29eea3af1f98506aa9daf9c82ded1f03803fbdb2e690c323c0a66dec0168d084`、`sha256sum -c` 終了0）。第92の保管品は上書きしていない（106,147,634 B `b5d0312e…590b`、7,127,645 B `0f22cbd0…f392` のまま）。
+
+| 配布物 | バイト数 | SHA-256 | 中身 | 第92との差 |
+| --- | ---: | --- | ---: | --- |
+| `batch100-windows-x64-unsigned.zip` | 106,148,870 | `65a95e9df65b7b1ca2d7c663d1e8a0d716e1a58f328e4257a791d04d8b5d1ad0` | 28件・196,070,261 B | EXE 4本だけ違い、24件は一致 |
+| `Office Editor_0.1.0_x64-setup.exe`（未署名 NSIS） | 7,125,561 | `94e24ad12ac3476210c84588e584d14a7af6d4fd98de3c46f2834fcc5d352ad8` | 31件・38,415,542 B | `office-desktop.exe` だけ違い、30件は一致 |
+
+ZIP は 7-Zip の検査・展開とも終了0、Python `zipfile` の CRC 検査も全件正常で、展開後の28件はステージと SHA-256 で一致した。NSIS は証明書テーブルが0で、展開後の `licenses/` はステージと `diff -rq` で一致した。両形式とも、メンバーのパスの集合は第92と同じ。メンバーごとのバイト数・SHA-256（ZIP は CRC-32 も）と第92との一致を `docs/BATCH100_ARTIFACTS.json`（19,627 B、`26a909402a6c9edb82c2af146d6f4323c2abfcf2c713d4569a4ac96b663eea4a`）に固定した。生成スクリプトは `target/batch100/build/make-artifacts.py`。
+
+### 4. `docs/BETA_READINESS.md` の更新
+
+- 配布物の表を第100の保管品2本の検査値に差し替えた。第92の保管品は残している旨を書いた。
+- 「同梱 EXE の再ビルド」を (a) から外し、(c) に再ビルド済みとして、根拠（本節、`BATCH100_ARTIFACTS.json`、第92判定書の留意1）を付けて移した。
+- (c) の「配布物の検査値の固定」「全回帰」「独立判定」の行の範囲を、第100・第99まで延ばした。
+- 残る (a) の5行（許諾適合と送付可否、製品名・識別子・版番号、署名の要否と証明書、TSA と運営者証明書、MSVC SDK / CRT）と、(b) の3行（Windows 実機確認、空キャッシュ完全オフライン再生成、MPL ソースの到達性）はそのまま。「送付してよい」という結論は書いていない。
+- 第99判定の留意1・2（文言のみ）は監督側の決定により直していない。
+
+更新後は 8,833 B、SHA-256 `f1286d374f592b520cdb0872924c441ab0348476c69409f55f914e626115e362`。
+
+### 5. 全回帰
+
+第99と同じ手順（`target/batch100/regress.sh`・`cross-clippy.sh`、第99のオフライン Cargo キャッシュの複製。`diff -rq` で `regression/cargo`・`package/cargo` とも第99と同一）で 2026-12-11T22:34:55Z〜23:35:10Z に実行し、`count-regression.py` で第99の試験名と照合した。追加・欠落は0件。19段すべて終了0。
+
+最初の起動（22:34:48Z）は、ログ用ディレクトリ `regression/logs` を作る前に起動したため、各段がロックファイルを開けずに試験を1件も実行しないまま終わった。そのログは `target/batch100/logs/regress-all-attempt0-no-logdir.log` に残し、ディレクトリを作ってから再実行した。上の結果は再実行分。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。起動時の負荷は 12.75 で、ゲート（16以下）をすぐ通過した。各段は1分負荷16以下を確認してから始め、開始時の負荷は 9.19〜15.69、終了時に記録した値は 9.19〜20.62 だった（上限16は開始時の条件として適用）。集計は `target/batch100/regression-summary.json`、ログは `target/batch100/regression/logs/`。
+
+### 変更範囲
+
+変えたのは `docs/BETA_READINESS.md`、`docs/BATCH100_ARTIFACTS.json`（新規）、本節だけ。製品コード・依存・ビルド設定・索引・ツールの変更は0件。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成、第99判定の文言留意の修正は行っていない。
+
+第99節までの 1,141,493 B は SHA-256 `00cfd86ede9587bd7448a801abce709be59aa71f01e4449fb929a0dccb54741c` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch100/push-verification.json`。
+
+**第100バッチの D-013 独立判定は監督側の手配待ち。**

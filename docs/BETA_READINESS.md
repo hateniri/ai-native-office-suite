@@ -1,15 +1,15 @@
 # 未署名 Windows ベータの残り条件（棚卸し）
 
-第99バッチ（2026-12-11 UTC）で、未署名の Windows x64 ベータを身内に送れる状態までに残る条件を、既存の記録から1枚にまとめた。新しい判断は入れていない。各項目の「根拠」は、判定書（`docs/REVIEW_BATCH*.md`）・WORKLOG の節・手順書・決定台帳のどこに書かれているかを示す。
+第99バッチ（2026-12-11 UTC）で、未署名の Windows x64 ベータを身内に送れる状態までに残る条件を、既存の記録から1枚にまとめた。新しい判断は入れていない。第100バッチで現行 main から配布物を再ビルドし、配布物の表を差し替え、「同梱 EXE の再ビルド」を (a) から (c) へ移した。各項目の「根拠」は、判定書（`docs/REVIEW_BATCH*.md`）・WORKLOG の節・手順書・決定台帳のどこに書かれているかを示す。
 
 **この文書は「送付してよい」という結論を含まない。** 送付してよいかは、下の (a) の判断がすべて済んだうえで、担当者が決める。検証ツールの終了値や全回帰の成功は、送付してよいことを意味しない（[第96判定書](REVIEW_BATCH96.md)）。
 
-対象の配布物は第92の保管品で、第93で検査値を固定した（[検査値](BATCH93_ARTIFACTS.json)）。
+対象の配布物は、第100で main `4035303` から再ビルドした保管品（共有ツリーの `target/batch100/packaging/`）で、検査値を固定した（[検査値](BATCH100_ARTIFACTS.json)）。第92の保管品（`target/batch92/packaging/`、[第93の検査値](BATCH93_ARTIFACTS.json)）は上書きせず残している。
 
 | 配布物 | バイト数 | SHA-256 |
 | --- | ---: | --- |
-| `batch92-windows-x64-unsigned.zip`（28件） | 106,147,634 | `b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b` |
-| `Office Editor_0.1.0_x64-setup.exe`（未署名 NSIS、31件） | 7,127,645 | `0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392` |
+| `batch100-windows-x64-unsigned.zip`（28件） | 106,148,870 | `65a95e9df65b7b1ca2d7c663d1e8a0d716e1a58f328e4257a791d04d8b5d1ad0` |
+| `Office Editor_0.1.0_x64-setup.exe`（未署名 NSIS、31件） | 7,125,561 | `94e24ad12ac3476210c84588e584d14a7af6d4fd98de3c46f2834fcc5d352ad8` |
 
 ## (a) 人の判断が要るもの
 
@@ -20,7 +20,6 @@
 | 署名の要否と証明書 | ZIP の EXE・NSIS とも未署名（証明書テーブル0）。署名は Azure Artifact Signing の組織認証待ち。 | WORKLOG 第89節（「署名は Azure Artifact Signing の組織認証待ち」）、第90節 | 担当者が、身内ベータを未署名のまま送るか、署名してから送るかを決める。署名する場合は、組織認証を済ませて証明書を用意する。 |
 | TSA と運営者証明書の選定 | 接続口は RFC 3161 で差し替え可能。推奨先は決めたが、契約は L2 実装時に料金と接続条件を実測してから行う。運営者証明書は選定基準だけ決め、発行元は未定。 | [決定台帳 D-016](DECISIONS.md)、[署名仕様の要確認一覧](SIGNING_SPEC.md)（10章の1・2） | 担当者が L2 実装時に、TSA の契約先と L2 運営者証明書の発行元を決める。文書署名機能の選定で、Windows ベータの配布物の署名とは別の事項。 |
 | MSVC 用 SDK / CRT の取得 | ライセンス同意が要るため取得していない。現在の配布物は Windows GNU 向けで、これに依存しない。 | WORKLOG 第89節、手順書の末尾 | 監督側・Shota が、MSVC 向けビルドを作るかと、同意するかを決める。 |
-| 同梱 EXE の再ビルド | 配布物の EXE 4本は第89の単体品の再利用で、第91の製品修正（`plugins/store.rs` の書き込み待機30秒）は `office-mcp.exe` に入っていない。 | [第92判定書](REVIEW_BATCH92.md) の留意1、手順書「梱包する単体 EXE と既存の表示をそろえる」 | 担当者が、送付前に第91以降の修正を含めて再ビルドするかを決める。再ビルドする場合は、手順書どおり表示と検査値を再検査する。 |
 
 ## (b) 実機・外部手続きが要るもの
 
@@ -35,10 +34,11 @@
 | 項目 | 状態 | 根拠 |
 | --- | --- | --- |
 | Windows x64 クロスビルド | dev-01 で Windows GNU 向けの4本（`office-mcp`・`office-inspect`・`office-web`・`office-desktop`）を release でビルドした。Windows GNU の clippy 2構成も警告0。 | WORKLOG 第89節、[第89〜91判定書](REVIEW_BATCH91.md)、[手順書](WINDOWS_CROSS_BUILD.md) |
+| 同梱 EXE の再ビルド | 第100で main `4035303`（第91の修正 `ea4b233` を含む）から4本を release で再ビルドし、ZIP・NSIS を作り直した。`office-mcp.exe` には `plugins/store.rs` の書き込み待機30秒が入っている（ビルド起点のコミット、同ファイルの実在と内容、Cargo の依存情報 `office-mcp.d` に同ファイルが載っていることで確認）。表示23件は第92の保管品から複製し、`verify` は3か所とも終了値0（23/23）。 | WORKLOG 第100節、[検査値](BATCH100_ARTIFACTS.json)、[第92判定書](REVIEW_BATCH92.md) の留意1 |
 | 未署名 NSIS インストーラー | dev-01 で生成できた（第89の失敗は当時の観測に限ると訂正済み）。 | WORKLOG 第90節 |
 | 第三者表示の同梱 | 表示23件（3,785,504 B）を ZIP・NSIS に同梱した。 | WORKLOG 第92節、[第92判定書](REVIEW_BATCH92.md) |
 | 表示の固定索引とドリフト検知 | `docs/THIRD_PARTY_NOTICES_INDEX.json` に23件を固定し、`tools/check_notices_drift.py` の `verify`（配布時の照合）と `regenerate`（上流のドリフト検知）を用意した。終了値は一致0・差分1・検証不能2で、権限・リンク・空ディレクトリの扱いまで実測した。 | WORKLOG 第93〜99節、[第93〜98判定書](REVIEW_BATCH98.md) |
-| 配布物の検査値の固定 | ZIP と NSIS の SHA256SUMS を作り、28件・31件の中身を第92の記録と照合した。 | WORKLOG 第93節、[検査値](BATCH93_ARTIFACTS.json) |
+| 配布物の検査値の固定 | 第93で第92保管品の SHA256SUMS と28件・31件の中身を固定した。第100で再ビルドした保管品も SHA256SUMS と28件・31件の中身を固定し、第92との差は EXE（ZIP は4本、NSIS は GUI の1本）だけであることを照合した。 | WORKLOG 第93節・第100節、[第93の検査値](BATCH93_ARTIFACTS.json)、[第100の検査値](BATCH100_ARTIFACTS.json) |
 | フロントエンドの第三者依存 | `crates/office-web/ui` に第三者依存はない。 | WORKLOG 第93節、手順書「フロントエンドの第三者依存」 |
-| 全回帰 | 497件すべて成功、fmt 3構成で差分0、clippy 6構成で警告0、HTTP スモーク4文書成功。第89以降の各バッチで再実行し、試験名の追加・欠落は0件。 | WORKLOG 第89〜99節の全回帰の表、各判定書の回帰の行 |
-| 独立判定 | 第89〜98の各バッチは、D-013 に従い独立チェッカーの判定を受けた（第89・90は NG、修正後に OK）。 | [決定台帳 D-013](DECISIONS.md)、`docs/REVIEW_BATCH89.md`〜`REVIEW_BATCH98.md` |
+| 全回帰 | 497件すべて成功、fmt 3構成で差分0、clippy 6構成で警告0、HTTP スモーク4文書成功。第89以降の各バッチで再実行し、試験名の追加・欠落は0件。 | WORKLOG 第89〜100節の全回帰の表、各判定書の回帰の行 |
+| 独立判定 | 第89〜99の各バッチは、D-013 に従い独立チェッカーの判定を受けた（第89・90は NG、修正後に OK）。 | [決定台帳 D-013](DECISIONS.md)、`docs/REVIEW_BATCH89.md`〜`REVIEW_BATCH99.md` |
