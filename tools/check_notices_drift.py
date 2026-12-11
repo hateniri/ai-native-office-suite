@@ -5,9 +5,11 @@ verify DIR      Check a copied licenses/ directory against the index. No network
 regenerate      Regenerate all notices online (cargo fetch, checksum-pinned HTTPS downloads) into a new
                 work directory and compare the result with the index. Used to detect upstream or code drift.
 
-Exit status: 0 when every file matches, 1 when any file differs, is missing or is extra,
-2 when the regeneration itself fails (a command exits non-zero or is missing, an input file is
-missing, or any other error), with a one-line reason and no traceback.
+Exit status, for both commands: 0 when every file matches, 1 when any file differs, is missing or
+is extra, 2 when the check cannot be made. Exit 2 covers an index that is missing, unreadable or
+malformed, a verify directory that does not exist or cannot be read, and any failure while
+regenerating (a command exits non-zero or is missing, an input file is missing, or any other error).
+Exit 2 prints a one-line reason and no traceback.
 """
 
 import argparse
@@ -39,9 +41,28 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def compare(directory, index_path):
+def load_index(index_path):
+    """Read the fixed index; raise ValueError unless it lists at least one well-formed file."""
     index = json.loads(index_path.read_text(encoding="utf-8"))
-    expected = {f["path"]: f for f in index["files"]}
+    files = index.get("files") if isinstance(index, dict) else None
+    if not isinstance(files, list) or not files:
+        raise ValueError(f"{index_path}: no file list")
+    expected = {}
+    for f in files:
+        if not (isinstance(f, dict) and isinstance(f.get("path"), str) and f["path"]
+                and type(f.get("bytes")) is int and f["bytes"] >= 0 and isinstance(f.get("sha256"), str)
+                and len(f["sha256"]) == 64 and all(c in "0123456789abcdef" for c in f["sha256"])):
+            raise ValueError(f"{index_path}: malformed entry {f!r}"[:300])
+        if f["path"] in expected:
+            raise ValueError(f"{index_path}: duplicate path {f['path']}")
+        expected[f["path"]] = f
+    return expected
+
+
+def compare(directory, index_path):
+    expected = load_index(index_path)
+    if not directory.is_dir():
+        raise NotADirectoryError(f"not a directory: {directory}")
     actual = {p.relative_to(directory).as_posix(): p for p in directory.rglob("*") if p.is_file()}
     problems = []
     for path in sorted(expected.keys() | actual.keys()):
@@ -74,17 +95,30 @@ def font_copyright(repo):
     return ("\n".join(rows) + "\n").encode("utf-8")
 
 
+def failed(what, err):
+    reason = f"{type(err).__name__}: {err}".replace("\n", " ")
+    print(f"{what} failed: {reason}", file=sys.stderr)
+    return 2
+
+
+def run_verify(args):
+    # An input or read failure is exit 2, so it cannot be read as a difference (1) or a match (0).
+    try:
+        return compare(args.directory, args.index)
+    except Exception as err:  # noqa: BLE001 - every input/read error maps to exit 2
+        return failed("verify", err)
+
+
 def regenerate(args):
     # Any failure while regenerating is exit 2, so it cannot be read as a difference (1) or a match (0).
     try:
         return _regenerate(args)
     except Exception as err:  # noqa: BLE001 - every generation error maps to exit 2
-        reason = f"{type(err).__name__}: {err}".replace("\n", " ")
-        print(f"regeneration failed: {reason}", file=sys.stderr)
-        return 2
+        return failed("regeneration", err)
 
 
 def _regenerate(args):
+    load_index(args.index)  # fail before downloading when the index cannot be used
     work = Path(tempfile.mkdtemp(prefix="notices-drift-", dir=args.work_parent))
     cargo_home = args.cargo_home or work / "cargo"
     cache = args.cache or work / "blobs"
@@ -130,7 +164,7 @@ def main():
     regen.add_argument("--cache", type=Path, default=None, help="reuse a supplement cache instead of a new empty one")
     args = parser.parse_args()
     if args.command == "verify":
-        return compare(args.directory, args.index)
+        return run_verify(args)
     return regenerate(args)
 
 

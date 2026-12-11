@@ -7254,3 +7254,73 @@ fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2�
 第93節までの 1,095,136 B は SHA-256 `6d790763e22c6cbf1fd247047ba3df8ac2a423033b6b59c7047330086acee545` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch94/push-verification.json`。
 
 **第94バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第95バッチ　第94独立判定の留意1・2の修正
+
+2026-12-11 UTC。起点は main `2c2347a`（第94独立判定 OK、[判定書](docs/REVIEW_BATCH94.md)）。Codex の使用量上限のため、第93・94と同じく Claude Code が実装し、判定は別セッションの独立チェッカーが行う。指示書は共有ツリーの `target/batch95/INSTRUCTIONS.md`。作業クローンは `/tank/userdata/codex-tmp/batch95-source`。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュは `/tank` 配下の `target/batch95/` と `/tank/userdata/codex-tmp/windows-notices-check` に置いた。共有ツリーでは Git コマンドを実行していない。
+
+負荷の記録: 最初の確認（2026-12-11T04:56:40Z）は1分負荷 17.76 で開始ゲート16を超えたため、監督側の指示でクローン作成だけで待機した。再開指示後の確認は 10.18（05:26:05Z、`target/batch95/logs/start-load.txt`）。全回帰の起動時は 24.49（05:45:26Z）だったため16以下まで待ち、15.62（05:47:56Z）でゲートを通過した（`logs/regress-launch-load-attempt2.txt`）。
+
+### 1. 留意1: `verify` の入力・読込失敗を終了値2に
+
+`tools/check_notices_drift.py` に索引の読込検査 `load_index` を加えた。索引が JSON の辞書で、`files` が空でない一覧であること、各項目が空でない文字列のパス・0以上の整数のバイト数・64桁小文字16進の SHA-256 を持つこと、パスが重複しないことを確かめる。`verify` は処理全体を例外処理で包み、索引の欠落・読込不能・形式不正、検証先がディレクトリでない・存在しない、ファイルの読込不能を、いずれも理由1行・traceback なしの終了値2にした。`regenerate` も同じ `load_index` を先頭で呼ぶため、索引が読めなければダウンロード前に2で止まる。差分なし0・差分あり1の経路は変えていない。修正後の本体は 8,196 B、SHA-256 `9c46d152b27c381901aaa638483481953476ad542c13fdf623b9b7947dea190f`（第94は 6,652 B、`fbe36691…714a`）。
+
+| 実測（`target/batch95/drift/run-verify-tests.sh`、結果は `run-verify-tests.out`） | 終了値 | traceback |
+| --- | ---: | ---: |
+| `verify --index` に存在しないファイル | 2（第94は1） | 0 |
+| 索引が JSON として不正 | 2 | 0 |
+| 索引の `files` が空 | 2 | 0 |
+| 索引の項目が不正（SHA-256 の形式違い） | 2 | 0 |
+| 索引のパスが重複 | 2 | 0 |
+| 検証先ディレクトリが存在しない | 2（第93・94は1） | 0 |
+| 検証先がファイル | 2 | 0 |
+| 検証先に読めないファイル（`PermissionError`） | 2 | 0 |
+| `regenerate --index` に存在しないファイル（作業ディレクトリ作成前に停止） | 2 | 0 |
+| 第92のステージ・ZIP 展開先・NSIS 展開先の `verify` | 0・0・0（23/23） | 0 |
+| ステージの複製の `native/gcc-COPYING3` に1バイト追加して `verify` | 1（22/23、差分1件） | 0 |
+| 空ディレクトリの `verify` | 1（0/23、差分23件） | 0 |
+| `regenerate`（第94のキャッシュの複製を再利用、`drift/regen-match.log`） | 0（23/23） | 0 |
+| 第93の改変索引で `regenerate`（`drift/regen-tampered-index.log`） | 1（`CHANGED crates/gaps.tsv`） | 0 |
+
+挙動の変更点は、存在しない検証先ディレクトリが1から2になったこと。「全件欠落」ではなく「検証できない」と扱うためで、空ディレクトリは従来どおり差分23件の1。
+
+### 2. 留意2: `$source_licenses` の定義と冪等な複製
+
+`docs/WINDOWS_CROSS_BUILD.md` の配布時検証のコード例で、`source_licenses` を既定値つき（第92の保管ステージの `licenses`）で定義し、ZIP から取り出す場合の代替をコメントで示した。`licenses` ディレクトリそのものを指しているかを `test -f "$source_licenses/crates/THIRD-PARTY-NOTICES.txt"` で確かめ、複製は `mkdir -p "$stage/licenses"` と `cp -a "$source_licenses/." "$stage/licenses/"` にした。これで `$stage/licenses` が既にあっても `licenses/licenses` の入れ子にならない。検証用クローンは、既に `.git` があれば clone を省くようにして、同じブロックを2回続けて実行できるようにした。`$stage/licenses` に残った余計なファイルは `EXTRA` として終了値1になる旨と、終了値2になる条件も手順書に追記した。手順書の本体は 43,182 B から 45,163 B、SHA-256 `af79b2c90fe1510d66f122f10e3285e268a9efca254fdeb715ea569b0b9005e2`。
+
+手順書のコードブロックをそのまま抜き出し（`target/batch95/literal/block.sh`、SHA-256 `6c8586b0a904f291c4c32c0ab6095ffbf66a5928788a5a00c895cdda898bdd41`）、新しい bash で各条件2回ずつ文字どおり実行した（`literal/run.sh`、結果は `run.out`）。
+
+| 条件 | 1回目 | 2回目 |
+| --- | --- | --- |
+| A: `NOTICE_CLONE` 既定値（GitHub main `2c2347a` から新規 clone、2回目は clone 省略）、`$stage/licenses` が事前に存在 | 終了0、23件、入れ子なし | 終了0、23件、入れ子なし |
+| B: `NOTICE_CLONE` に本クローン、`$stage/licenses` なし | 終了0、23件、入れ子なし | 終了0、23件、入れ子なし |
+| C: B と同じで `$stage/licenses` が事前に存在 | 終了0、23件、入れ子なし | 終了0、23件、入れ子なし |
+| Z: 第92の ZIP から 7-Zip で `licenses/*` を取り出して `source_licenses` に指定 | 終了0、23件、入れ子なし | 終了0、23件、入れ子なし |
+| 対照: 第94の書き方（`cp -a src "$stage/licenses"`、事前に存在） | 入れ子あり、`verify` 終了1（`EXTRA` 23件） | — |
+
+### 3. 全回帰
+
+第94と同じ手順（`target/batch95/regress.sh`・`cross-clippy.sh`、第94のオフライン Cargo キャッシュの複製）で 05:47:56Z〜07:18:53Z に実行し、`count-regression.py` で第94の試験名と照合した。追加・欠落は0件。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。各段は1分負荷16以下を確認してから始め、開始時の負荷は 13.99〜15.96、終了時に記録した値は 13.99〜23.42 だった（上限16は開始時の条件として適用）。集計は `target/batch95/regression-summary.json`、ログは `target/batch95/regression/logs/`。
+
+初回の全回帰は失敗し、無効とした。原因は Cargo キャッシュの複製の誤りで、監督側が中断した 04:57 の準備コマンドが途中まで実行されており、`target/batch95/regression/cargo` に不完全な複製が残っていた。05:26 の複製がその中に `cargo/cargo` として入れ子になり、オフラインで `comrak` を解決できず release ビルドが失敗した（製品・デスクトップ・共同編集も同じ理由、サービス・ブラウザーはバイナリ未生成で失敗）。ログは `regression/logs-attempt1-broken-cache/` と `logs/regress-all-attempt1.log` に残した。`regression/cargo` と `regression/runtime` を消して第94から複製し直し、`diff -rq` で第94と同一であることを確かめてから、上の2回目を実行した。製品コードとは無関係の失敗である。
+
+### 変更範囲
+
+製品コード・依存・ビルド設定の変更は0件。変えたのは `tools/check_notices_drift.py`、`docs/WINDOWS_CROSS_BUILD.md`、本節。索引 `docs/THIRD_PARTY_NOTICES_INDEX.json` は変えていない（6,104 B、`b295b0d2…947be`）。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成は行っていない。第94判定の留意3（表示内容の許諾適合・送付可否）は、担当者・法務の確認事項として残る。
+
+第94節までの 1,101,108 B は SHA-256 `7f269f0c719965f472c94adad01d71073dfbe8b3f682f1b76d4a46225c1f1d42` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch95/push-verification.json`。
+
+**第95バッチの D-013 独立判定は監督側の手配待ち。**

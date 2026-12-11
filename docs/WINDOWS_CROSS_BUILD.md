@@ -348,17 +348,36 @@ ZIP の元の13件は第89とバイト一致した。NSIS の GUI・ローダー
 
 検証と下のドリフト検知には、`tools/check_notices_drift.py` と `docs/THIRD_PARTY_NOTICES_INDEX.json` を含むコミット（`5912cb2` 以降、通常は main の最新）のクローン `NOTICE_CLONE` を使う。第92の再現手順で `B89_CLONE` を固定する `0c79142` には、この2ファイルがない。そのため `B89_CLONE` とは別のクローンにする。第92の再現手順の `B89_CLONE` は `0c79142` のまま変えない。`NOTICE_CLONE` も既存の Cargo workspace の外の実体パスに置く。クローンの取得だけはネットワークを使う。
 
+複製元 `source_licenses` は、23件が直下にある `licenses` ディレクトリそのものを指す。既定値は第92の保管ステージ。ZIP から取り出す場合は、空のディレクトリに `licenses/` だけを展開し、その `licenses` を指定する（コメントの2行）。`stage` は梱包手順と同じ梱包先を指す。梱包手順が `$stage/licenses` を先に作っていても、未作成でもよい。複製は `"$source_licenses/."` から `"$stage/licenses/"` へ中身を写すため、何度実行しても `licenses/licenses/` のような入れ子はできない。下のブロックは、そのまま2回続けて実行しても同じ結果になる。
+
 ```bash
-export NOTICE_CLONE=/tank/userdata/codex-tmp/windows-notices-check
-git clone --branch main --single-branch https://github.com/hateniri/ai-native-office-suite.git "$NOTICE_CLONE"
+set -eu
+: "${stage:?梱包先の stage を先に設定する}"
+export NOTICE_CLONE="${NOTICE_CLONE:-/tank/userdata/codex-tmp/windows-notices-check}"
+if [ ! -d "$NOTICE_CLONE/.git" ]; then
+  git clone --branch main --single-branch https://github.com/hateniri/ai-native-office-suite.git "$NOTICE_CLONE"
+fi
 git -C "$NOTICE_CLONE" merge-base --is-ancestor 5912cb2 HEAD   # 終了0なら検証用の2ファイルを含む
 test -f "$NOTICE_CLONE/tools/check_notices_drift.py" && test -f "$NOTICE_CLONE/docs/THIRD_PARTY_NOTICES_INDEX.json"
 
-cp -a "$source_licenses" "$stage/licenses"
+source_licenses="${source_licenses:-/tank/userdata/projects/ai-native-office-suite/target/batch92/packaging/stage/licenses}"
+# ZIP から取り出す場合（zip は保管 ZIP のパス）: notice_src=$(mktemp -d); "$seven" x -y "-o$notice_src" "$zip" 'licenses/*'
+#                       source_licenses="$notice_src/licenses"
+test -f "$source_licenses/crates/THIRD-PARTY-NOTICES.txt"   # licenses ディレクトリそのものを指しているか
+mkdir -p "$stage/licenses"
+cp -a "$source_licenses/." "$stage/licenses/"
 python3 -B "$NOTICE_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   # 0 なら全件一致
 ```
 
-`verify` は索引にない余分なファイル（`EXTRA`）、欠けているファイル（`MISSING`）、バイト数か SHA-256 が違うファイル（`CHANGED`）を1行ずつ出し、1件でもあれば終了値1を返す。全件一致なら0。
+`verify` は索引にない余分なファイル（`EXTRA`）、欠けているファイル（`MISSING`）、バイト数か SHA-256 が違うファイル（`CHANGED`）を1行ずつ出し、1件でもあれば終了値1を返す。全件一致なら0。`$stage/licenses` に前の生成物など索引にないファイルが残っていると、`EXTRA` として終了値1になる。その場合は梱包先を作り直す。
+
+検証できない場合は終了値2を返し、traceback は出さず、理由を1行で出す。該当するのは次の場合。
+
+- 索引がない、読めない、形式が壊れている、ファイル一覧が空
+- 検証するディレクトリがない、またはディレクトリでない
+- ファイルを読めない
+
+終了値2は差分ありの1とも、一致の0とも区別できる。
 
 ### 上流のドリフト検知（オンライン前提）
 
@@ -375,7 +394,7 @@ python3 -B "$NOTICE_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"
 | ---: | --- |
 | 0 | 差分なし |
 | 1 | 差分があり、一覧を出力した |
-| 2 | 生成に失敗した。外部コマンドの非0終了、コマンドの不在、複製元の欠落、件数違いなど、生成過程の例外はすべてこの値にする。traceback は出さず、理由を1行で出す |
+| 2 | 生成に失敗した。外部コマンドの非0終了、コマンドの不在、複製元の欠落、件数違いなど、生成過程の例外はすべてこの値にする。索引を読めない場合は、ダウンロードの前にこの値で止まる。traceback は出さず、理由を1行で出す |
 
 この再生成は、次の配布元への HTTPS 接続を前提とする。
 
