@@ -7199,3 +7199,58 @@ fmt 3構成（製品・デスクトップ・共同編集）はいずれも差分
 第92節までの 1,088,695 B は SHA-256 `1167b2a685607ec9239f9213509f9a007a0af3c34d1230dc8df48c8359940c96` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch93/push-verification.json`。
 
 **第93バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第94バッチ　第93独立判定の留意1〜3の修正
+
+2026-12-11 UTC。起点は main `fdd9b26`（第93独立判定 OK、[判定書](docs/REVIEW_BATCH93.md)）。Codex の使用量上限のため、第93と同じく Claude Code が実装し、判定は別セッションの独立チェッカーが行う。指示書は共有ツリーの `target/batch94/INSTRUCTIONS.md`。作業クローンは `/tank/userdata/codex-tmp/batch94-source`。開始前の1分負荷は 6.94（2026-12-11T01:37:19Z、上限16）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュは `/tank` 配下の `target/batch94/` と `/tank/userdata/codex-tmp/batch94-drift-*` に置いた。共有ツリーでは Git コマンドを実行していない。
+
+### 1. 留意1: 生成失敗をすべて終了値2に
+
+`tools/check_notices_drift.py` の `regenerate` の処理全体を例外処理で包み、生成過程の例外はすべて終了値2にした。対象は、コマンド不在の `FileNotFoundError`、複製元の欠落、件数違いの `ValueError` などである。外部コマンドの非0終了も2のまま。子プロセスの標準エラーは捕捉し、失敗時は最後の1行だけを理由として出す。traceback は出さない。差分なし0・差分あり1の経路は変えていない。修正後の本体は 6,652 B、SHA-256 `fbe3669128a1c72dfbefb9f9c366801a67f42130eaaf656c400e62b4d73a714a`。
+
+| 実測（`target/batch94/drift/run-tests.sh`） | 終了値 | traceback |
+| --- | ---: | ---: |
+| `cargo` を PATH から外す（`PATH=/usr/bin:/bin`、判定側と同じ条件） | 2（第93は1） | 0 |
+| 存在しない MinGW を指定 | 2 | 0 |
+| 存在しない作業ディレクトリの親を指定 | 2 | 0 |
+| リポジトリ複製から `crates/office-pdf/assets/CC0-1.0.txt` を削除（複製元の欠落） | 2 | 0 |
+| リポジトリ複製から `.otf` を1本削除（`ValueError: expected 5 fonts, found 4`） | 2 | 0 |
+| `regenerate`（第93の Cargo home・補完キャッシュの複製を再利用） | 0（23/23 一致） | 0 |
+| 第93の改変索引の複製で `regenerate` | 1（`CHANGED` 1件） | 0 |
+| 第92のステージ・ZIP 展開先・NSIS 展開先の `verify` | 0・0・0 | 0 |
+| ステージの複製の `native/gcc-COPYING3` に1バイト追加して `verify` | 1（`CHANGED` 1件） | 0 |
+
+リポジトリ複製の2件は、修正後の本体と同一のファイルを使った（`cmp` 一致）。ログは `target/batch94/drift/*.log`、終了値は `*.rc`。
+
+### 2. 留意2: 検証用クローンの明記
+
+`docs/WINDOWS_CROSS_BUILD.md` の配布時検証とドリフト検知のコマンド例を、検証用クローン `NOTICE_CLONE` に変えた。このクローンは `tools/check_notices_drift.py` と `docs/THIRD_PARTY_NOTICES_INDEX.json` を含む `5912cb2` 以降のコミットを使う。`git merge-base --is-ancestor 5912cb2 HEAD` による確認手順も加えた（本クローンで終了0）。第92の再現手順の `B89_CLONE` は `0c79142` に固定したまま変えていない。`0c79142` の `tools/` には2本の生成スクリプトしかなく、索引もない。そのため両者は別のクローンだと明記した。終了値2の意味と、上の実測も手順書に追記した。
+
+### 3. 留意3: 索引の説明文
+
+`docs/THIRD_PARTY_NOTICES_INDEX.json` の `description` の `--verify` を `verify` に直した。変えたのは `description` だけで、23件のパス・バイト・SHA-256、`count`、`total_bytes`、`sha256sums_sha256` はいずれも変えていないことを JSON 比較で確認した。索引は 6,106 B（`41b863e2…39f0`）から 6,104 B、SHA-256 `b295b0d2c9598057674f7f0ef5ffe702745083dc647fa9ae01d5fca1ffd947be` になった。修正後の索引で、上の `verify` 3系統の0と改変1、`regenerate` の0を再実測した。
+
+### 4. 全回帰
+
+第93と同じ手順（`target/batch94/regress.sh`・`cross-clippy.sh`、第93のオフライン Cargo キャッシュの複製）で再実行し、`count-regression.py` で第93の試験名と照合した。追加・欠落は0件。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。各段は1分負荷が16以下になるまで待ってから始め、開始時の負荷は 6.92〜15.97 だった。終了時に記録した最大値は 19.46 で、上限16は開始時の条件として適用した。集計は `target/batch94/regression-summary.json`、ログは `target/batch94/regression/logs/`。
+
+### 変更範囲
+
+製品コード・依存・ビルド設定の変更は0件。変えたのは `tools/check_notices_drift.py`、`docs/THIRD_PARTY_NOTICES_INDEX.json`（説明文のみ）、`docs/WINDOWS_CROSS_BUILD.md`、本節。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成は行っていない。第93判定の留意4（表示内容の許諾適合・送付可否）は、担当者・法務の確認事項として残る。
+
+第93節までの 1,095,136 B は SHA-256 `6d790763e22c6cbf1fd247047ba3df8ac2a423033b6b59c7047330086acee545` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch94/push-verification.json`。
+
+**第94バッチの D-013 独立判定は監督側の手配待ち。**

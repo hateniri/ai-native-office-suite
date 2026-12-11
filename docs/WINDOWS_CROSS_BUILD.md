@@ -346,16 +346,23 @@ ZIP の元の13件は第89とバイト一致した。NSIS の GUI・ローダー
 
 **配布時は表示を再生成しない。** 固定索引と一致する保管済みの `licenses/` を複製し、ハッシュが一致することだけを確認する。複製元には第92の保管個体（ZIP の `licenses/`、または `target/batch92/packaging/stage/licenses`）を使う。検証はネットワークを使わない。
 
+検証と下のドリフト検知には、`tools/check_notices_drift.py` と `docs/THIRD_PARTY_NOTICES_INDEX.json` を含むコミット（`5912cb2` 以降、通常は main の最新）のクローン `NOTICE_CLONE` を使う。第92の再現手順で `B89_CLONE` を固定する `0c79142` には、この2ファイルがない。そのため `B89_CLONE` とは別のクローンにする。第92の再現手順の `B89_CLONE` は `0c79142` のまま変えない。`NOTICE_CLONE` も既存の Cargo workspace の外の実体パスに置く。クローンの取得だけはネットワークを使う。
+
 ```bash
+export NOTICE_CLONE=/tank/userdata/codex-tmp/windows-notices-check
+git clone --branch main --single-branch https://github.com/hateniri/ai-native-office-suite.git "$NOTICE_CLONE"
+git -C "$NOTICE_CLONE" merge-base --is-ancestor 5912cb2 HEAD   # 終了0なら検証用の2ファイルを含む
+test -f "$NOTICE_CLONE/tools/check_notices_drift.py" && test -f "$NOTICE_CLONE/docs/THIRD_PARTY_NOTICES_INDEX.json"
+
 cp -a "$source_licenses" "$stage/licenses"
-python3 -B "$B89_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   # 0 なら全件一致
+python3 -B "$NOTICE_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   # 0 なら全件一致
 ```
 
 `verify` は索引にない余分なファイル（`EXTRA`）、欠けているファイル（`MISSING`）、バイト数か SHA-256 が違うファイル（`CHANGED`）を1行ずつ出し、1件でもあれば終了値1を返す。全件一致なら0。
 
 ### 上流のドリフト検知（オンライン前提）
 
-`tools/check_notices_drift.py regenerate` は、新しい作業ディレクトリに次の4つを用意して、表示23件を作り直す。
+`tools/check_notices_drift.py regenerate` は、実行したクローン（`NOTICE_CLONE`）の両 lockfile とソースを入力にする。新しい作業ディレクトリに次の4つを用意して、表示23件を作り直す。
 
 - 空の Cargo home
 - 空の補完キャッシュ
@@ -368,7 +375,7 @@ python3 -B "$B89_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   
 | ---: | --- |
 | 0 | 差分なし |
 | 1 | 差分があり、一覧を出力した |
-| 2 | 生成に失敗した |
+| 2 | 生成に失敗した。外部コマンドの非0終了、コマンドの不在、複製元の欠落、件数違いなど、生成過程の例外はすべてこの値にする。traceback は出さず、理由を1行で出す |
 
 この再生成は、次の配布元への HTTPS 接続を前提とする。
 
@@ -379,7 +386,7 @@ python3 -B "$B89_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   
 
 ```bash
 export RUSTUP_HOME="$B89/tools/rustup" TMPDIR=/tank/userdata/codex-tmp
-python3 -B "$B89_CLONE/tools/check_notices_drift.py" regenerate \
+python3 -B "$NOTICE_CLONE/tools/check_notices_drift.py" regenerate \
   --mingw "$B89/tools/mingw" --loader "$stage/WebView2Loader.dll" --work-parent /tank/userdata/codex-tmp
 ```
 
@@ -392,6 +399,16 @@ python3 -B "$B89_CLONE/tools/check_notices_drift.py" regenerate \
 
 - 再生成した表示の複製で `native/gcc-COPYING3` に1バイトを追加し、`verify` で検査した。
 - 索引の複製で `crates/gaps.tsv` の SHA-256 を書き換え、`regenerate` で比べた。
+
+第94では生成失敗の扱いを直し、次の5通りがいずれも終了値2になり、traceback を出さないことを確かめた。
+
+- `cargo` が PATH にない
+- 存在しない MinGW を指定した
+- 作業ディレクトリの親がない
+- 複製元 `CC0-1.0.txt` が欠けたリポジトリの複製
+- フォントを1本減らしたリポジトリの複製（件数違い）
+
+差分なしの0と差分ありの1は第93と同じ結果だった。
 
 差分が出たときは、上流や依存が変わったことを示す。その場合は配布を止め、新しいバッチで表示を調べ直したうえで、索引を作り直す。
 

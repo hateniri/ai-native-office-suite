@@ -6,7 +6,8 @@ regenerate      Regenerate all notices online (cargo fetch, checksum-pinned HTTP
                 work directory and compare the result with the index. Used to detect upstream or code drift.
 
 Exit status: 0 when every file matches, 1 when any file differs, is missing or is extra,
-2 when the regeneration itself fails.
+2 when the regeneration itself fails (a command exits non-zero or is missing, an input file is
+missing, or any other error), with a one-line reason and no traceback.
 """
 
 import argparse
@@ -74,6 +75,16 @@ def font_copyright(repo):
 
 
 def regenerate(args):
+    # Any failure while regenerating is exit 2, so it cannot be read as a difference (1) or a match (0).
+    try:
+        return _regenerate(args)
+    except Exception as err:  # noqa: BLE001 - every generation error maps to exit 2
+        reason = f"{type(err).__name__}: {err}".replace("\n", " ")
+        print(f"regeneration failed: {reason}", file=sys.stderr)
+        return 2
+
+
+def _regenerate(args):
     work = Path(tempfile.mkdtemp(prefix="notices-drift-", dir=args.work_parent))
     cargo_home = args.cargo_home or work / "cargo"
     cache = args.cache or work / "blobs"
@@ -90,9 +101,15 @@ def regenerate(args):
     ]
     for step in steps:
         print("+ " + " ".join(step), flush=True)
-        if subprocess.run(step, env=env, stdin=subprocess.DEVNULL).returncode:
-            print(f"regeneration failed: {step[0]} {step[1]}", file=sys.stderr)
+        done = subprocess.run(step, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if done.returncode:
+            # Report the last line only (a child traceback ends with its exception), not the whole trace.
+            last = next((line for line in reversed(done.stderr.decode(errors="replace").splitlines()) if line.strip()), "")
+            print(f"regeneration failed: {Path(step[0]).name} {Path(step[2] if step[1] == '-B' else step[1]).name}"
+                  f" exited {done.returncode}: {last.strip()}", file=sys.stderr)
             return 2
+        sys.stderr.buffer.write(done.stderr)
+        sys.stderr.flush()
     for name, source in COPIED.items():
         shutil.copyfile(REPO / source, licenses / name)
     (licenses / "font-copyright.txt").write_bytes(font_copyright(REPO))

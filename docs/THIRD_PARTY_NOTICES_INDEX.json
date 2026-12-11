@@ -1,5 +1,5 @@
 {
-  "description": "Fixed snapshot of the 23 third-party notice files under licenses/ in the batch 92 unsigned Windows beta. Distribution copies these files and verifies them with tools/check_notices_drift.py --verify; it does not regenerate them.",
+  "description": "Fixed snapshot of the 23 third-party notice files under licenses/ in the batch 92 unsigned Windows beta. Distribution copies these files and verifies them with tools/check_notices_drift.py verify; it does not regenerate them.",
   "snapshot_of": {
     "batch": 92,
     "zip": "batch92-windows-x64-unsigned.zip",
