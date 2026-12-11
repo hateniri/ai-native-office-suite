@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日本向け AI ネイティブ オフィススイート（開発中）</title>
+<style>
+  body { font-family: sans-serif; margin: 0; color: #1c2b26; background: #f4f6f4; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.9rem; line-height: 1.4; }
+  h2 { margin-top: 2.4em; border-bottom: 2px solid #20503c; padding-bottom: .3em; }
+  figure { margin: 1em 0; }
+  figure img { max-width: 100%; border: 1px solid #c9d4cd; background: #fff; }
+  figcaption { font-weight: bold; margin-bottom: .4em; }
+  .note { background: #fff; border: 1px solid #c9d4cd; padding: 12px 16px; }
+  .badge { display: inline-block; background: #20503c; color: #fff; padding: 2px 10px; border-radius: 999px; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <p><span class="badge">開発中・週次リリース w2026-W50（2026-12-11）</span></p>
+  <h1>文章・表計算・プレゼンを、Microsoft Office に頼らずに扱う、無料のオフィススイート</h1>
+  <p>日本向けの AI ネイティブなオフィススイートです（利用者向けの製品名は未定です）。文章、表計算、プレゼンテーションを扱い、完全無料のオープンソース（Apache-2.0）として作っています。</p>
+  <p>大きな特徴は、人間が画面で操作する道具であると同時に、AI が同じ中核を直接操作できることです。文書の読み書き、体裁の整え、承認、電子署名までを、AI と人間が同じ仕組みの上で扱えます。中心の操作は「情報を入れて、整える」。内容さえ揃っていれば、綺麗な形の文書になります。</p>
+
+  <h2>目指すところ</h2>
+  <ul>
+    <li>現場に掛かるコストを限りなくゼロにすること。外国のソフトウェアの奴隷にならないこと</li>
+    <li>完成水準の物差し: マクロを使わない Microsoft Office 利用者が、日常の文書・表・スライド・PDF・署名の仕事をそのまま移して「無料ならこれでいい」と思える作り込みにすること（バージョン1は2027年6月頃が目標）</li>
+    <li>使用感は乗り換え元に似せて迷わせない一方で、インボイス対応の帳票、記名押印、和暦や日付の扱い、日本語の組版など、日本の商習慣と書式が最初からの前提として入っていること</li>
+    <li>他のエンジニアがオープンソースで参加しやすいくらい綺麗に作ること</li>
+  </ul>
+
+  <h2>今週の到達点（w2026-W50）</h2>
+  <p>今週の版は、第94バッチまで独立チェッカーの判定 OK が出た状態です。前回（第52バッチ）からの主な前進は、デスクトップ版（Tauri 2）の追加、請求書 PDF の自己完結な生成経路、文書パッケージへの画像同梱、表計算の確定30関数の実装、業種別パッケージ（テンプレートや承認の決まりを業種ごとにまとめて配る形式、実例は委任状）、そして身内ベータ向け Windows 版の未署名ビルドと第三者表示の検査の仕組みです。Windows 実機での確認とベータ送付はまだ行っていません。</p>
+  <ul>
+    <li>到達したバッチ: 第94バッチ（独立チェッカー判定 OK。第95バッチは判定前のため未収録）</li>
+    <li>テスト: 合計497件が全件成功（失敗0・無視0。第94バッチ判定側の実測）</li>
+    <li>コミット数: 432件（タグ w2026-W50 時点。前回から165件）</li>
+    <li>AI が操作する窓口（MCP）: 定義60件のうち34件が実装済み</li>
+  </ul>
+  <p>変更履歴は <a href="https://github.com/hateniri/ai-native-office-suite/releases/tag/w2026-W50">リリースノート w2026-W50</a> を見てください（リポジトリは現在 Private のため、公開前は関係者だけが開けます）。</p>
+
+  <h2>実画面（この版を実際に起動して撮影）</h2>
+  <figure>
+    <figcaption>文書（.jmd）— 週次報告を開いた画面</figcaption>
+    <img src="assets/ui-doc.png" alt="文書を開いた画面">
+  </figure>
+  <figure>
+    <figcaption>表計算（.jsheet）— 請求書の明細と帳票レイアウト</figcaption>
+    <img src="assets/ui-sheet.png" alt="表計算の画面">
+  </figure>
+  <figure>
+    <figcaption>プレゼン（.jslide）— 提案資料のスライド一覧</figcaption>
+    <img src="assets/ui-slide.png" alt="プレゼンの画面">
+  </figure>
+  <figure>
+    <figcaption>編集の前後 — 左: 閲覧（前）／右: 編集して保存した後（保存した文書のハッシュが表示される）</figcaption>
+    <img src="assets/ui-doc-before.png" alt="編集前の閲覧画面">
+    <img src="assets/ui-edit-after.png" alt="編集して保存した後の画面">
+  </figure>
+  <figure>
+    <figcaption>PDF 出力 — 文書から生成した PDF の1ページ目</figcaption>
+    <img src="assets/ui-pdf.png" alt="生成した PDF の1ページ目">
+  </figure>
+  <p class="note">正直な現状: 表計算は中核で確定30関数が計算できますが、画面はまだセル格子の本格画面ではなく表としての表示で、金額が「未評価」と出ます（上の実画面のとおり）。プレゼンもカード表示です。「整える」専用ボタンもまだ無く、保存時の正規化として中核側に入っています。Windows 版は未署名ビルドができるところまでで、実機確認とベータ送付は未実施です。</p>
+
+  <h2>意見とバグ報告</h2>
+  <p>公開前のため、受け口は準備中です。公開の段階で GitHub の Issues（バグ報告）と Discussions（意見・要望）を開きます。リポジトリ: <a href="https://github.com/hateniri/ai-native-office-suite">hateniri/ai-native-office-suite</a>（現在は Private）。</p>
+
+  <h2>マニュアル</h2>
+  <p>使い方と既知の制限は、リポジトリの <code>docs/MANUAL.md</code>（この版に合わせて毎週更新）にあります。</p>
+</main>
+</body>
+</html>
