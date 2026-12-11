@@ -7381,3 +7381,71 @@ fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2�
 第95節までの 1,109,963 B は SHA-256 `07d737385dafa03e9c84b8463343edd3639a07dca8afd1691d2588b36c8b9d76` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch96/push-verification.json`。
 
 **第96バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第97バッチ　第96独立判定の留意1・2の修正（入れないディレクトリとリンク）
+
+2026-12-11 UTC。起点は main `2d9fe28`（第96独立判定 OK、[判定書](docs/REVIEW_BATCH96.md)）。Codex の使用量上限のため、第93〜96と同じく Claude Code が実装し、判定は別セッションの独立チェッカーが行う。指示書は共有ツリーの `target/batch97/INSTRUCTIONS.md`。作業クローンは GitHub から新規に取得した `/tank/userdata/codex-tmp/batch97-source`。開始前の1分負荷は 4.79（2026-12-11T13:37:14Z、上限16、`target/batch97/logs/start-load.txt`）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュは `/tank` 配下の `target/batch97/` に置いた。共有ツリーでは Git コマンドを実行していない。第96判定の留意3（表示内容の許諾適合・送付可否）は担当者・法務の確認事項で、本バッチの対象外。実測値の照合表は `target/batch97/verification-table.json`。
+
+### 1. 留意1: 名前は読めるが入れないディレクトリを終了値2に
+
+第96の `list_files` は `os.walk` の `onerror` で一覧を取れないディレクトリを捕まえていたが、`chmod 644`・`444` のディレクトリは名前の一覧を取れるため `onerror` が呼ばれず、中の各ファイルの `Path.is_file()` が `PermissionError` を飲み込んで False を返し、`MISSING`・終了値1になっていた。走査を `scan` に置き換え、`os.walk` が返す各名前（ディレクトリ名とファイル名の両方）を `os.lstat` で調べ、種類は `stat.S_ISREG`・`S_ISDIR`・`S_ISLNK` で判定するようにした。`os.lstat` の `OSError` は飲み込まずに送出するので、入れないディレクトリの中の項目は `verify failed: PermissionError: …` の1行・traceback なしの終了値2になる。`regenerate` も最後に同じ `compare` を通るため、走査はそろっている。
+
+### 2. 留意2: シンボリックリンクと特殊ファイルを差分（終了値1）に
+
+決定: シンボリックリンクはたどらず、ファイルへのリンク・ディレクトリへのリンク・壊れたリンク・その他の通常ファイルでもディレクトリでもない項目（FIFO・ソケット・デバイス）は、すべて差分として数え終了値1にする。索引にないパスでは `EXTRA`、索引が通常ファイルを期待するパスでは `NOTFILE` と、リンク先または種類を添えて出す。
+
+理由: 検証先は読めており、「索引に載っていない種類・内容がある」ことまでは確かめられたので、検証不能の2ではなく差分の1が当てはまる。索引は通常ファイル23件だけを固定しており、ZIP・NSIS の展開ではリンクは作られないので、正しい複製にリンクは現れない。リンクをたどらないことで、検証先の外を読むことも、`..` を指すリンクで走査が循環することもない。第96までは、ディレクトリへのリンク・壊れたリンク・FIFO は無視され、索引のパスに置いたファイルへのリンクはリンク先の中身で一致と判定されて、いずれも終了値0になっていた。
+
+ツール冒頭の説明文と `docs/WINDOWS_CROSS_BUILD.md` の終了値の説明に、入れないディレクトリ（2）とリンク・特殊ファイル（1、`EXTRA`・`NOTFILE`）を追記した。修正後の本体は 10,087 B、SHA-256 `1011a968f4c095ba73f021dc14e77c0ecb40d5aa034ec9d89104609a34bb71a8`（第96は 8,764 B、`92abcc29…5883`）。手順書は 45,371 B から 46,442 B、SHA-256 `e2f98191e38574a7c7534875a2cd5c2ae6d6c12d1a05087654ab09d6689282b2`。索引は変えていない（6,104 B、`b295b0d2…947be`）。
+
+### 3. 終了値の実測（修正前後）
+
+同じ試験スクリプト（`target/batch97/drift/run-verify-tests.sh`）を、修正前（`2d9fe28` の本体を同じ索引と並べた `drift/old-repo/`）と修正後で実行した。結果は `drift/before.out`・`drift/after.out`、各ログ・終了値は `drift/before/`・`drift/after/`。複製は第92のステージ `licenses` から毎回作り、権限は最後に戻した。
+
+| 実測 | 修正前（`2d9fe28`） | 修正後 |
+| --- | ---: | ---: |
+| `native/` を `chmod 644` | 1（11/23、`MISSING` 12件） | 2 |
+| `native/` を `chmod 444` | 1（11/23） | 2 |
+| `crates/` を `chmod 644` | 1（20/23） | 2 |
+| `LICENSE` を1バイト改変し `native/` を `chmod 644` | 1（10/23） | 2 |
+| 検証先そのものを `chmod 644` | 2 | 2 |
+| 23件そろった複製にディレクトリへのリンク `linkdir` | **0**（23/23） | 1（`EXTRA linkdir symbolic link -> …`） |
+| `native/up -> ..`（循環するリンク） | **0** | 1（`EXTRA`） |
+| 索引の `LICENSE` を同じ中身のファイルへのリンクに置換 | **0** | 1（`NOTFILE LICENSE`、22/23） |
+| 壊れたリンク | **0** | 1（`EXTRA`） |
+| FIFO | **0** | 1（`EXTRA … special file mode=prw-r--r--`） |
+| 索引にないファイルへのリンク | 1（中身で `EXTRA`） | 1（`EXTRA … symbolic link -> LICENSE`） |
+| 検証先そのものを `chmod 000`・`311`、`native/` を `000`、`crates/` を `311`、改変＋`native/` を `000` | 2・2・2・2・2 | 2・2・2・2・2 |
+| `--index` に存在しないファイル、壊れた JSON、空の一覧、項目不正、パス重複 | 2・2・2・2・2 | 2・2・2・2・2 |
+| 検証先が存在しない・ファイル、読めないファイル、`regenerate --index` に存在しないファイル | 2・2・2・2 | 2・2・2・2 |
+| 第92のステージ・ZIP 展開先・NSIS 展開先 | 0・0・0（23/23） | 0・0・0（23/23） |
+| 1バイト改変・1件欠落・余分なファイル・空ディレクトリ | 1・1・1・1 | 1・1・1・1 |
+
+32件すべて traceback 0（修正後）。終了値が変わったのは9件で、入れないディレクトリ4件が1→2、リンク・FIFO 5件が0→1。修正後に0を返したのは第92の正しい複製3件だけ。
+
+`regenerate` は第96のキャッシュの複製（`drift/cargo-reuse`・`drift/blobs-reuse`）を使い、終了値0（23/23、`drift/regen-match.log`）。`crates/gaps.tsv` の SHA-256 を0にした索引の複製では終了値1（`CHANGED crates/gaps.tsv`、22/23）。いずれも traceback 0件。
+
+### 4. 全回帰
+
+第96と同じ手順（`target/batch97/regress.sh`・`cross-clippy.sh`、第96のオフライン Cargo キャッシュの複製。`diff -rq` で第96と同一、入れ子なしを確認）で 13:41:23Z〜14:45:00Z に実行し、`count-regression.py` で第96の試験名と照合した。追加・欠落は0件。起動時の負荷は 5.74 で、ゲートは待たずに通過した。19段すべて終了0。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。各段は1分負荷16以下を確認してから始め、開始時の負荷は 5.35〜14.79、終了時に記録した値は 5.35〜18.87 だった（上限16は開始時の条件として適用）。集計は `target/batch97/regression-summary.json`、ログは `target/batch97/regression/logs/`。
+
+### 変更範囲
+
+製品コード・依存・ビルド設定の変更は0件。変えたのは `tools/check_notices_drift.py`、`docs/WINDOWS_CROSS_BUILD.md`、本節。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成は行っていない。
+
+第96節までの 1,116,850 B は SHA-256 `9c9cbfd61effda2e0a353840bae26a818177df74658e911828bd6f4f06031812` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch97/push-verification.json`。
+
+**第97バッチの D-013 独立判定は監督側の手配待ち。**

@@ -8,9 +8,13 @@ regenerate      Regenerate all notices online (cargo fetch, checksum-pinned HTTP
 Exit status, for both commands: 0 when every file matches, 1 when any file differs, is missing or
 is extra, 2 when the check cannot be made. Exit 2 covers an index that is missing, unreadable or
 malformed, a verify directory that does not exist or cannot be read (the directory itself, any
-directory below it, or any file in it), and any failure while regenerating (a command exits non-zero
-or is missing, an input file is missing, or any other error).
-Exit 2 prints a one-line reason and no traceback.
+directory below it, a directory that can be listed but not entered, or any entry or file in it),
+and any failure while regenerating (a command exits non-zero or is missing, an input file is
+missing, or any other error). Exit 2 prints a one-line reason and no traceback.
+
+Symbolic links are never followed. A link to a file or a directory, a broken link, or any other
+entry that is not a regular file or a directory is a difference (exit 1): it is listed as EXTRA,
+or as NOTFILE when the index expects a regular file at that path.
 """
 
 import argparse
@@ -18,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -64,24 +69,43 @@ def raise_walk_error(err):
     raise err
 
 
-def list_files(directory):
-    # os.walk reports every directory it cannot list (the top one or any below it) through onerror;
-    # raising there makes an unreadable directory exit 2 instead of turning its files into MISSING.
-    # Path.rglob skips such directories silently.
-    files = []
-    for root, _dirs, names in os.walk(directory, onerror=raise_walk_error):
-        files.extend(p for p in (Path(root) / name for name in names) if p.is_file())
-    return files
+def scan(directory):
+    """Classify every entry below directory without following symbolic links.
+
+    Returns (files, others): files maps a relative path to a regular file, others maps a relative
+    path to a description of anything that is neither a regular file nor a directory walked into
+    (a symbolic link to a file or a directory, a broken link, a FIFO, a socket or a device).
+    Each name is checked with os.lstat, so an entry that cannot be examined (for example inside a
+    directory that can be listed but not entered, chmod 644 or 444) raises OSError, and so does a
+    directory that cannot be listed (os.walk onerror). Path.is_file() and Path.rglob would hide both.
+    """
+    files, others = {}, {}
+    for root, dirs, names in os.walk(directory, onerror=raise_walk_error):
+        for name in dirs + names:
+            path = Path(root) / name
+            rel = path.relative_to(directory).as_posix()
+            mode = os.lstat(path).st_mode
+            if stat.S_ISLNK(mode):
+                others[rel] = f"symbolic link -> {os.readlink(path)}"
+            elif stat.S_ISREG(mode):
+                files[rel] = path
+            elif not stat.S_ISDIR(mode):
+                others[rel] = f"special file mode={stat.filemode(mode)}"
+    return files, others
 
 
 def compare(directory, index_path):
     expected = load_index(index_path)
     if not directory.is_dir():
         raise NotADirectoryError(f"not a directory: {directory}")
-    actual = {p.relative_to(directory).as_posix(): p for p in list_files(directory)}
+    actual, others = scan(directory)
     problems = []
-    for path in sorted(expected.keys() | actual.keys()):
-        if path not in actual:
+    matched = 0
+    for path in sorted(expected.keys() | actual.keys() | others.keys()):
+        if path in others:
+            # Links and special files are never followed or read; the index lists regular files only.
+            problems.append(f"{'NOTFILE' if path in expected else 'EXTRA  '} {path} {others[path]}")
+        elif path not in actual:
             problems.append(f"MISSING {path}")
         elif path not in expected:
             data = actual[path].read_bytes()
@@ -92,9 +116,10 @@ def compare(directory, index_path):
             if len(data) != want["bytes"] or digest(data) != want["sha256"]:
                 problems.append(f"CHANGED {path} index bytes={want['bytes']} sha256={want['sha256']}"
                                 f" -> actual bytes={len(data)} sha256={digest(data)}")
+            else:
+                matched += 1
     for line in problems:
         print(line)
-    matched = len(expected) - sum(not p.startswith("EXTRA") for p in problems)
     print(f"{matched}/{len(expected)} files match {index_path.name}; {len(problems)} difference(s); directory {directory}")
     return 1 if problems else 0
 
