@@ -7139,3 +7139,63 @@ ZIP の CRC・全28件を検査し、7-Zip による展開がステージと一�
 第91節までの1,077,774 B は SHA-256 `ae7f12ef5539b16a35a16f2bfff839bdb7ba9a53f2fe66c6f1525dd96afc79d3` のまま保存した。実装 push の GitHub `ls-remote`、fetch 後の `origin/main`、別クローン `HEAD` の照合票は `target/batch92/push-verification.json`。
 
 **第92バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第93バッチ　ベータ配布物の検査値固定と第三者表示のドリフト検知
+
+2026-12-10〜11 UTC。起点は main `a812f02`（第92独立判定 OK）。Codex が使用量上限に達したため、担当者の承認により本バッチは Claude Code が実装した。判定は別セッションの独立チェッカーが行う。作業クローンは `/tank/userdata/codex-tmp/batch93-source`。指示書は共有ツリーの `target/batch93/INSTRUCTIONS.md`。開始前の1分負荷は 8.86（2026-12-10T23:49:50Z、上限16）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュは `/tank` 配下の `target/batch93/` に置いた。
+
+### 1. 第92同梱品の SHA256SUMS
+
+`target/batch92/packaging/` の2本の SHA256SUMS を `target/batch93/artifacts/SHA256SUMS`（199 B、SHA-256 `a8e4c49d06fff0c734c1f436d77f0b1bd82b20e6e41105f9c9b15ca08ebd4c03`）に生成した。`sha256sum -c` は2件とも OK、終了0。[第93の照合表](docs/BATCH93_ARTIFACTS.json)
+
+| ファイル | バイト | SHA-256 | 実物照合 |
+| --- | ---: | --- | --- |
+| batch92-windows-x64-unsigned.zip | 106,147,634 | `b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b` | 7-Zip の検査・展開は終了0。28件・196,058,175 B が第92の記録とパス・サイズ・SHA-256・CRC-32 まで一致 |
+| Office Editor_0.1.0_x64-setup.exe | 7,127,645 | `0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392` | 7-Zip の検査・展開は終了0。31件・38,413,305 B が第92の記録と一致 |
+
+### 2. 第三者表示の固定索引
+
+`licenses/` の23件（計 3,785,504 B）を `docs/THIRD_PARTY_NOTICES_INDEX.json`（6,106 B、SHA-256 `41b863e2b66280ba6df0f84de14bb058fe8bd86cfe41377b684a2eb5342939f0`）に固定した。各件のパス・バイト・SHA-256・出所を記録し、23行の SHA256SUMS 形式の SHA-256 は `1767a73d08bd68ec514bafaf0632b6acd09907aa77e9fe14cc7e7e0306fef707`。索引は保管 ZIP から作成し、NSIS 展開先・ZIP 展開先・ステージの各23件、`BATCH92_ARTIFACTS.json` の両形式のメンバー記録と全件一致した。配布時はこの23件を複製してハッシュ一致を検証するだけで、再生成しない運用を [手順書](docs/WINDOWS_CROSS_BUILD.md#第三者表示の固定索引と配布時の検証第93) に明記した。
+
+### 3. ドリフト検知
+
+`tools/check_notices_drift.py`（5,655 B、SHA-256 `9cc7f24b2695ce059a9f481085f1fd6753f2fa67e426dfa18c0fe0b25fe50b95`）を追加した。`verify DIR` はネットワークを使わず複製を索引と比べる。`regenerate` は空の Cargo home・空の補完キャッシュでオンライン再生成し、23件を索引と比べる。終了値は差分なし0、差分あり1（`CHANGED`・`MISSING`・`EXTRA` を1行ずつ出力）、生成失敗2。
+
+| 実測 | 終了値 | 結果 |
+| --- | ---: | --- |
+| 空キャッシュからのオンライン再生成（crate 522件・791,938,544 B、補完原文20件・9,140,507 B を取得） | 0 | 23/23 一致 |
+| 第92のステージ・ZIP 展開先・NSIS 展開先の `verify` | 0・0・0 | 各23/23 一致 |
+| 再生成物の複製の `native/gcc-COPYING3` に1バイト追加して `verify` | 1 | `CHANGED` 1件 |
+| 索引の複製の `crates/gaps.tsv` の SHA-256 を改変して `regenerate`（上の Cargo home と補完キャッシュを再利用） | 1 | `CHANGED` 1件 |
+| 存在しない MinGW・ローダーを指定 | 2 | 生成失敗 |
+
+空キャッシュかつ完全オフラインでの再生成は対象外。再生成は crates.io と各配布元への HTTPS 接続を前提とし、取得物は固定した SHA-256 で照合すると手順書に記した。ログと作業ディレクトリは `target/batch93/drift/`。
+
+### 4. フロントエンドの第三者依存
+
+`crates/office-web/ui` の11ファイルを実測し、第三者依存はなかった。`import` は同ディレクトリの `./dom.js`・`./sheets.js`・`./templates.js` だけ、`index.html` が読むのは `/style.css` と `/app.js` だけ、11ファイルに `http://`・`https://` の参照は0件、`style.css` に `@import`・`url(`・`@font-face` は0件、出力 JS に `tslib` 系補助関数は0件。リポジトリに `package.json`・lockfile・`node_modules`・`vendor/`・`.min.js` は0件。表示への統合は不要で、根拠とファイル別のバイト・SHA-256 を手順書と照合表に記録した。
+
+### 5. 全回帰
+
+第92と同じ手順（`target/batch93/regress.sh`・`cross-clippy.sh`、第92のオフライン Cargo キャッシュの複製）で再実行し、`count-regression.py` で第92の試験名と照合した。追加・欠落した試験名は0件。
+
+| 試験 | 成功 | 失敗 | 無視 |
+| --- | ---: | ---: | ---: |
+| 製品 workspace（release） | 360 | 0 | 0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 |
+| 共同編集 | 79 | 0 | 0 |
+| Python サービス | 39 | 0 | 0 |
+| ブラウザー | 5 | 0 | 0 |
+| スキーマ JS | 2 | 0 | 0 |
+| **合計** | **497** | **0** | **0** |
+
+fmt 3構成（製品・デスクトップ・共同編集）はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2構成の全6構成で `-D warnings`、終了0・警告0。HTTP スモーク4文書成功。各段の開始時負荷は 2.85〜9.41、終了時の最大は 7.30。集計は `target/batch93/regression-summary.json`、ログは `target/batch93/regression/logs/`。
+
+### 変更範囲
+
+製品コード・依存・ビルド設定の変更は0件。追加・更新は `docs/THIRD_PARTY_NOTICES_INDEX.json`、`docs/BATCH93_ARTIFACTS.json`（5,757 B、SHA-256 `d133eaaf9178f275ac2709b77d009d31a14da39073e83706fcd79affbd1fb3c9`）、`docs/WINDOWS_CROSS_BUILD.md`、`tools/check_notices_drift.py`、本節。追加インストールは0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成は行っていない。
+
+第92節までの 1,088,695 B は SHA-256 `1167b2a685607ec9239f9213509f9a007a0af3c34d1230dc8df48c8359940c96` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch93/push-verification.json`。
+
+**第93バッチの D-013 独立判定は監督側の手配待ち。**

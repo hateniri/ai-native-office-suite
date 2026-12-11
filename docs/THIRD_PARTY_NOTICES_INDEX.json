@@ -1,0 +1,157 @@
+{
+  "description": "Fixed snapshot of the 23 third-party notice files under licenses/ in the batch 92 unsigned Windows beta. Distribution copies these files and verifies them with tools/check_notices_drift.py --verify; it does not regenerate them.",
+  "snapshot_of": {
+    "batch": 92,
+    "zip": "batch92-windows-x64-unsigned.zip",
+    "zip_bytes": 106147634,
+    "zip_sha256": "b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b",
+    "nsis": "Office Editor_0.1.0_x64-setup.exe",
+    "nsis_bytes": 7127645,
+    "nsis_sha256": "0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392",
+    "prefix": "licenses/",
+    "artifacts": "docs/BATCH92_ARTIFACTS.json"
+  },
+  "count": 23,
+  "total_bytes": 3785504,
+  "sha256sums_sha256": "1767a73d08bd68ec514bafaf0632b6acd09907aa77e9fe14cc7e7e0306fef707",
+  "files": [
+    {
+      "path": "CC0-1.0.txt",
+      "bytes": 6552,
+      "sha256": "469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9",
+      "origin": "repository: crates/office-pdf/assets/CC0-1.0.txt"
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "origin": "repository: LICENSE"
+    },
+    {
+      "path": "OFL-1.1.txt",
+      "bytes": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "origin": "repository: crates/office-pdf/assets/OFL-1.1.txt"
+    },
+    {
+      "path": "PDF-ASSETS.md",
+      "bytes": 2630,
+      "sha256": "74939ad7266ab0b370d61af055e4e211cc6113141ae295dddcea6391927400cf",
+      "origin": "repository: crates/office-pdf/assets/README.md"
+    },
+    {
+      "path": "crates/THIRD-PARTY-NOTICES.txt",
+      "bytes": 3081412,
+      "sha256": "cf7e8cb946ec7ef24804e249af22e636d0cfc61b8f113c1bbae11747eb1a2aaa",
+      "origin": "generated online: tools/windows_notices.py"
+    },
+    {
+      "path": "crates/gaps.tsv",
+      "bytes": 8263,
+      "sha256": "6a4f9b7bd363c312fd938e9eb3951d0861f8dc629a8b39c21feca97e7963aa78",
+      "origin": "generated online: tools/windows_notices.py"
+    },
+    {
+      "path": "crates/index.json",
+      "bytes": 470581,
+      "sha256": "ceece4560b66c9d8c7a8e8b5c8052e00b2ea9bca3d4652071fbfba22c8515b58",
+      "origin": "generated online: tools/windows_notices.py"
+    },
+    {
+      "path": "font-copyright.txt",
+      "bytes": 343,
+      "sha256": "a6203e59d3631217b78293a635fd018abc11ec3ac18a713943c8e84790ad0ac5",
+      "origin": "generated: font notices read from crates/office-pdf/assets/*.otf (docs/WINDOWS_CROSS_BUILD.md)"
+    },
+    {
+      "path": "krilla-LICENSE-APACHE.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "origin": "repository: crates/office-pdf/assets/krilla-LICENSE-APACHE.txt"
+    },
+    {
+      "path": "krilla-LICENSE-MIT.txt",
+      "bytes": 1071,
+      "sha256": "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f",
+      "origin": "repository: crates/office-pdf/assets/krilla-LICENSE-MIT.txt"
+    },
+    {
+      "path": "krilla-NOTICE.md",
+      "bytes": 1366,
+      "sha256": "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976",
+      "origin": "repository: crates/office-pdf/assets/krilla-NOTICE.md"
+    },
+    {
+      "path": "native/WebView2-SDK-LICENSE.txt",
+      "bytes": 1487,
+      "sha256": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/WebView2-SDK-NOTICE.txt",
+      "bytes": 3894,
+      "sha256": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/cephes-cbrt-notice.txt",
+      "bytes": 100,
+      "sha256": "89ca226cdafa86eb76d4876e1be6c845876a1e3fbf7a8b838346c3b510084d5e",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/cephes-readme.txt",
+      "bytes": 542,
+      "sha256": "82004ae6ed8feb08fd16783b6b32e82adfe047f60cb2f238dbf5d4bf9dae42a2",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/gcc-COPYING.RUNTIME",
+      "bytes": 3324,
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/gcc-COPYING3",
+      "bytes": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/gcc-mingw-w64-x86-64-posix-runtime-copyright.txt",
+      "bytes": 75729,
+      "sha256": "a481f772f7a53335f13b32c6c54eb1c8577ce97704edd3757ab7ed4287a8e96a",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/mingw-COPYING",
+      "bytes": 2326,
+      "sha256": "99a69660981156c21336fdb5661f89341b013c94e4bf9e1c7467b4745718397f",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/mingw-COPYING.MinGW-w64-runtime.txt",
+      "bytes": 10936,
+      "sha256": "e9b2dc02451ea29092a1f25fa0f3c07207ed421f1807dffb0c4e6dce69dee7bd",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/mingw-COPYING.MinGW-w64.txt",
+      "bytes": 5905,
+      "sha256": "f38e6194bd3bfa1b654f118e5acefe0aead437bbe669eee43957ccc65a7127f1",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/mingw-w64-common-copyright.txt",
+      "bytes": 43797,
+      "sha256": "43270e85280a76674fc840781d9863289b1565463d41696dabf61131a87ce710",
+      "origin": "generated online: tools/windows_native_notices.py"
+    },
+    {
+      "path": "native/sources.json",
+      "bytes": 3082,
+      "sha256": "93d9d65a99ceae1952ba9f84637e4ac9d9e3acb462da3371d70b7312b1e3b6a2",
+      "origin": "generated online: tools/windows_native_notices.py"
+    }
+  ]
+}

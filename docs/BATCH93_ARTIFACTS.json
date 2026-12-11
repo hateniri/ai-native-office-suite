@@ -1,0 +1,183 @@
+{
+  "verified_utc_date": "2026-12-10",
+  "baseline_artifacts": "BATCH92_ARTIFACTS.json",
+  "sha256sums": {
+    "path": "target/batch93/artifacts/SHA256SUMS",
+    "bytes": 199,
+    "sha256": "a8e4c49d06fff0c734c1f436d77f0b1bd82b20e6e41105f9c9b15ca08ebd4c03",
+    "lines": [
+      "b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b  batch92-windows-x64-unsigned.zip",
+      "0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392  Office Editor_0.1.0_x64-setup.exe"
+    ]
+  },
+  "artifacts": [
+    {
+      "kind": "zip",
+      "file": "batch92-windows-x64-unsigned.zip",
+      "bytes": 106147634,
+      "sha256": "b5d0312ee4a0cc682c6673f1f8e2b1602e78794c54398c9dde0fd276dd05590b",
+      "matches_batch92_record": true,
+      "seven_zip_test_rc": 0,
+      "seven_zip_extract_rc": 0,
+      "members": 28,
+      "unpacked_bytes": 196058175,
+      "members_match_batch92_record": 28,
+      "python_zipfile_crc_ok": 28
+    },
+    {
+      "kind": "nsis",
+      "file": "Office Editor_0.1.0_x64-setup.exe",
+      "bytes": 7127645,
+      "sha256": "0f22cbd0b392ef2d6189b0501ad60a53de0e3ba57e315f57fe5bceb8c62bf392",
+      "matches_batch92_record": true,
+      "seven_zip_test_rc": 0,
+      "seven_zip_extract_rc": 0,
+      "members": 31,
+      "unpacked_bytes": 38413305,
+      "members_match_batch92_record": 31
+    }
+  ],
+  "notices_index": {
+    "path": "docs/THIRD_PARTY_NOTICES_INDEX.json",
+    "bytes": 6106,
+    "sha256": "41b863e2b66280ba6df0f84de14bb058fe8bd86cfe41377b684a2eb5342939f0",
+    "count": 23,
+    "total_bytes": 3785504,
+    "sha256sums_sha256": "1767a73d08bd68ec514bafaf0632b6acd09907aa77e9fe14cc7e7e0306fef707",
+    "identical_copies": [
+      "ZIP licenses/",
+      "nsis-extracted/licenses",
+      "zip-extracted/licenses",
+      "stage/licenses",
+      "BATCH92_ARTIFACTS.json zip members",
+      "BATCH92_ARTIFACTS.json nsis members"
+    ]
+  },
+  "drift_check": {
+    "tool": "tools/check_notices_drift.py",
+    "online_regeneration_from_empty_caches": {
+      "exit": 0,
+      "matched": 23,
+      "differences": 0,
+      "crate_archives": 522,
+      "cargo_home_bytes": 791938544,
+      "supplement_blobs": 20,
+      "supplement_bytes": 9140507
+    },
+    "verify_stored_copies": {
+      "stage": 0,
+      "zip-extracted": 0,
+      "nsis-extracted": 0
+    },
+    "tampered_copy_verify": {
+      "exit": 1,
+      "changed": "native/gcc-COPYING3 (+1 byte)",
+      "differences": 1
+    },
+    "tampered_index_regenerate": {
+      "exit": 1,
+      "changed": "crates/gaps.tsv sha256 in index copy",
+      "differences": 1,
+      "note": "reused the Cargo home and supplement cache of the empty-cache run"
+    },
+    "failed_input_exit": 2
+  },
+  "frontend": {
+    "directory": "crates/office-web/ui",
+    "files": 11,
+    "third_party_dependencies": 0,
+    "evidence": [
+      "imports only ./dom.js, ./sheets.js, ./templates.js",
+      "index.html loads only /style.css and /app.js",
+      "no http:// or https:// reference in the 11 files",
+      "style.css has no @import, url( or @font-face",
+      "no tslib-style helpers in emitted JS (target ES2022)",
+      "no package.json, lockfile, node_modules, vendor/ or .min.js in the repository"
+    ],
+    "listing": [
+      {
+        "path": "crates/office-web/ui/app.js",
+        "bytes": 20126,
+        "sha256": "02c0a0e825fe960a0b5eeccc6ff2b98243878843149116236e377f261870cc53"
+      },
+      {
+        "path": "crates/office-web/ui/app.ts",
+        "bytes": 19854,
+        "sha256": "db3504847ed399e24d9377ea641b401abc2ac64f71420770472f755c7878ccce"
+      },
+      {
+        "path": "crates/office-web/ui/dom.js",
+        "bytes": 203,
+        "sha256": "48f4d7dc233802298d04087e4f567f5f5aca95e46e9f098b01ab22cb7278a135"
+      },
+      {
+        "path": "crates/office-web/ui/dom.ts",
+        "bytes": 265,
+        "sha256": "3d25f49295480ea6b538e4f2057e24f65fc296698051a6e3a40c1d2b67d81287"
+      },
+      {
+        "path": "crates/office-web/ui/index.html",
+        "bytes": 2548,
+        "sha256": "25363356a9f4a9d1aa59cc208f843ac925fdbe27f5367d44500363e0d19c36f0"
+      },
+      {
+        "path": "crates/office-web/ui/sheets.js",
+        "bytes": 8348,
+        "sha256": "272e7b2c326043ae3a8b0f21f8aec7511465fdce7afacdea667a8987eb5e9d65"
+      },
+      {
+        "path": "crates/office-web/ui/sheets.ts",
+        "bytes": 8800,
+        "sha256": "1836fa51d5391056aefa4f542af01c38f8db60d108cfa9e1a62962f3ff861bfd"
+      },
+      {
+        "path": "crates/office-web/ui/style.css",
+        "bytes": 8587,
+        "sha256": "738c636c19ab101761014c49d6a15531ee63de49d5385967c3555d866fe39a8e"
+      },
+      {
+        "path": "crates/office-web/ui/templates.js",
+        "bytes": 3574,
+        "sha256": "3e2164c1900129bc19263e88f3788a884ad3b99f5ccf797285e232dfa19d2892"
+      },
+      {
+        "path": "crates/office-web/ui/templates.ts",
+        "bytes": 3548,
+        "sha256": "579194767056e0da83efdc1033858e7746f9834006c7ac1ee1800bd46a863918"
+      },
+      {
+        "path": "crates/office-web/ui/tsconfig.json",
+        "bytes": 211,
+        "sha256": "132c2f6e3d8304ce0d1d9d0d4bc64a61ae4466f2cda22efcf83ca2b74cd9445b"
+      }
+    ]
+  },
+  "regression": {
+    "passed": 497,
+    "failed": 0,
+    "ignored": 0,
+    "suites": {
+      "product-release": 360,
+      "desktop-gui": 6,
+      "desktop-nogui": 6,
+      "collab-test": 79,
+      "service": 39,
+      "browser": 5,
+      "schema-js": 2
+    },
+    "fmt_output_bytes": {
+      "product-fmt": 0,
+      "desktop-fmt": 0,
+      "collab-fmt": 0
+    },
+    "clippy_warnings": {
+      "product-clippy": 0,
+      "desktop-gui-clippy": 0,
+      "desktop-nogui-clippy": 0,
+      "collab-clippy": 0,
+      "cross-clippy-product": 0,
+      "cross-clippy-desktop": 0
+    },
+    "http_smoke_documents": 4
+  }
+}

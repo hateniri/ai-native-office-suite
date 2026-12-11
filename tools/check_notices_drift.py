@@ -1,0 +1,121 @@
+"""Compare Windows third-party notices with the fixed index in docs/THIRD_PARTY_NOTICES_INDEX.json.
+
+verify DIR      Check a copied licenses/ directory against the index. No network, no regeneration.
+                This is the check used when packaging a distribution.
+regenerate      Regenerate all notices online (cargo fetch, checksum-pinned HTTPS downloads) into a new
+                work directory and compare the result with the index. Used to detect upstream or code drift.
+
+Exit status: 0 when every file matches, 1 when any file differs, is missing or is extra,
+2 when the regeneration itself fails.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+INDEX = REPO / "docs" / "THIRD_PARTY_NOTICES_INDEX.json"
+ASSETS = "crates/office-pdf/assets"
+COPIED = {
+    "LICENSE": "LICENSE",
+    "CC0-1.0.txt": f"{ASSETS}/CC0-1.0.txt",
+    "OFL-1.1.txt": f"{ASSETS}/OFL-1.1.txt",
+    "krilla-LICENSE-APACHE.txt": f"{ASSETS}/krilla-LICENSE-APACHE.txt",
+    "krilla-LICENSE-MIT.txt": f"{ASSETS}/krilla-LICENSE-MIT.txt",
+    "krilla-NOTICE.md": f"{ASSETS}/krilla-NOTICE.md",
+    "PDF-ASSETS.md": f"{ASSETS}/README.md",
+}
+FONT_NOTICES = ("© 2014-2021 Adobe (http://www.adobe.com/).", "© 2017-2024 Adobe (http://www.adobe.com/).")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def compare(directory, index_path):
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    expected = {f["path"]: f for f in index["files"]}
+    actual = {p.relative_to(directory).as_posix(): p for p in directory.rglob("*") if p.is_file()}
+    problems = []
+    for path in sorted(expected.keys() | actual.keys()):
+        if path not in actual:
+            problems.append(f"MISSING {path}")
+        elif path not in expected:
+            data = actual[path].read_bytes()
+            problems.append(f"EXTRA   {path} bytes={len(data)} sha256={digest(data)}")
+        else:
+            data = actual[path].read_bytes()
+            want = expected[path]
+            if len(data) != want["bytes"] or digest(data) != want["sha256"]:
+                problems.append(f"CHANGED {path} index bytes={want['bytes']} sha256={want['sha256']}"
+                                f" -> actual bytes={len(data)} sha256={digest(data)}")
+    for line in problems:
+        print(line)
+    matched = len(expected) - sum(not p.startswith("EXTRA") for p in problems)
+    print(f"{matched}/{len(expected)} files match {index_path.name}; {len(problems)} difference(s); directory {directory}")
+    return 1 if problems else 0
+
+
+def font_copyright(repo):
+    rows = []
+    for font in sorted((repo / ASSETS).glob("*.otf")):
+        data = font.read_bytes()
+        notice, = (n for n in FONT_NOTICES if n.encode("utf-16-be") in data)
+        rows.append(f"{font.name}\t{notice}")
+    if len(rows) != 5:
+        raise ValueError(f"expected 5 fonts, found {len(rows)}")
+    return ("\n".join(rows) + "\n").encode("utf-8")
+
+
+def regenerate(args):
+    work = Path(tempfile.mkdtemp(prefix="notices-drift-", dir=args.work_parent))
+    cargo_home = args.cargo_home or work / "cargo"
+    cache = args.cache or work / "blobs"
+    licenses = work / "licenses"
+    licenses.mkdir()
+    env = dict(os.environ, CARGO_HOME=str(cargo_home), PYTHONDONTWRITEBYTECODE="1")
+    print(f"work directory {work}", flush=True)
+    steps = [
+        ["cargo", "fetch", "--locked", "--manifest-path", str(REPO / "Cargo.toml")],
+        ["cargo", "fetch", "--locked", "--manifest-path", str(REPO / "crates/office-desktop/Cargo.toml")],
+        [sys.executable, "-B", str(REPO / "tools/windows_notices.py"), str(REPO), str(cache), str(licenses / "crates")],
+        [sys.executable, "-B", str(REPO / "tools/windows_native_notices.py"), str(cache), str(args.mingw),
+         str(args.loader), str(licenses / "native")],
+    ]
+    for step in steps:
+        print("+ " + " ".join(step), flush=True)
+        if subprocess.run(step, env=env, stdin=subprocess.DEVNULL).returncode:
+            print(f"regeneration failed: {step[0]} {step[1]}", file=sys.stderr)
+            return 2
+    for name, source in COPIED.items():
+        shutil.copyfile(REPO / source, licenses / name)
+    (licenses / "font-copyright.txt").write_bytes(font_copyright(REPO))
+    return compare(licenses, args.index)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--index", type=Path, default=INDEX, help="fixed index (default: %(default)s)")
+    sub = parser.add_subparsers(dest="command", required=True)
+    verify = sub.add_parser("verify", help="check a copied licenses/ directory")
+    verify.add_argument("directory", type=Path)
+    regen = sub.add_parser("regenerate", help="regenerate online and compare")
+    regen.add_argument("--mingw", type=Path, required=True, help="extracted MinGW deb tree (usr/share/doc/...)")
+    regen.add_argument("--loader", type=Path, required=True, help="WebView2Loader.dll shipped with the build")
+    regen.add_argument("--work-parent", type=Path, default=None, help="parent for the new work directory (default: TMPDIR)")
+    regen.add_argument("--cargo-home", type=Path, default=None, help="reuse a Cargo home instead of a new empty one")
+    regen.add_argument("--cache", type=Path, default=None, help="reuse a supplement cache instead of a new empty one")
+    args = parser.parse_args()
+    if args.command == "verify":
+        return compare(args.directory, args.index)
+    return regenerate(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

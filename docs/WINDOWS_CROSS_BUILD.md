@@ -1,6 +1,6 @@
 # dev-01 で未署名の Windows x64 ビルドを再現する
 
-dev-01 では、Windows x64 用の4本の単体 EXE、デスクトップ用の未署名 NSIS インストーラー、4本をまとめた ZIP を生成できる。第90バッチでは第89の EXE を再利用し、両形式に第三者表示を同梱した。第92では同じ単体品に再調査後の表示を同梱した。Windows 実機での起動・インストール・操作は未実施。送付前の要確認事項は末尾に記す。第89のビルド記録は共有ツリーの `target/batch89/`、第90の試行記録は `target/batch90/`、第92の同梱品と展開結果は `target/batch92/packaging/` にある。[第90のファイル別検査値](BATCH90_ARTIFACTS.json)
+dev-01 では、Windows x64 用の4本の単体 EXE、デスクトップ用の未署名 NSIS インストーラー、4本をまとめた ZIP を生成できる。第90バッチでは第89の EXE を再利用し、両形式に第三者表示を同梱した。第92では同じ単体品に再調査後の表示を同梱した。第93では、その表示23件を固定索引とした。配布時は複製してハッシュを照合するだけにした（[固定索引と配布時の検証](#第三者表示の固定索引と配布時の検証第93)）。Windows 実機での起動・インストール・操作は未実施。送付前の要確認事項は末尾に記す。第89のビルド記録は共有ツリーの `target/batch89/`、第90の試行記録は `target/batch90/`、第92の同梱品と展開結果は `target/batch92/packaging/` にある。[第90のファイル別検査値](BATCH90_ARTIFACTS.json)
 
 ## dev-01 の前提
 
@@ -339,6 +339,74 @@ diff -rq "$stage" "$B90/zip-extracted"
 | `Office Editor_0.1.0_x64-setup.exe` | 31件 | 既存25件が一致、同じ表示4件を更新、同じ2件を追加 |
 
 ZIP の元の13件は第89とバイト一致した。NSIS の GUI・ローダー・補助6件は第90の展開後の同名ファイルと一致した。両形式の `licenses/` 全23件をステージと比較した。再生成した個体の照合には、表のファイル名ごとに展開後の相対パス・サイズ・SHA-256 を使う。[第92の両形式のメンバー一覧](BATCH92_ARTIFACTS.json)
+
+## 第三者表示の固定索引と配布時の検証（第93）
+
+第92の `licenses/` 23件（3,785,504 B）を [固定索引](THIRD_PARTY_NOTICES_INDEX.json) に記録した。各ファイルの相対パス、バイト数、SHA-256、出所が載っている。索引は保管済みの第92 ZIP から作った。NSIS とステージ、2つの展開先の各23件、[第92の照合表](BATCH92_ARTIFACTS.json) の両形式とも一致している。第92同梱品2本の SHA256SUMS と再展開の照合結果は [第93の照合表](BATCH93_ARTIFACTS.json) にある。
+
+**配布時は表示を再生成しない。** 固定索引と一致する保管済みの `licenses/` を複製し、ハッシュが一致することだけを確認する。複製元には第92の保管個体（ZIP の `licenses/`、または `target/batch92/packaging/stage/licenses`）を使う。検証はネットワークを使わない。
+
+```bash
+cp -a "$source_licenses" "$stage/licenses"
+python3 -B "$B89_CLONE/tools/check_notices_drift.py" verify "$stage/licenses"   # 0 なら全件一致
+```
+
+`verify` は索引にない余分なファイル（`EXTRA`）、欠けているファイル（`MISSING`）、バイト数か SHA-256 が違うファイル（`CHANGED`）を1行ずつ出し、1件でもあれば終了値1を返す。全件一致なら0。
+
+### 上流のドリフト検知（オンライン前提）
+
+`tools/check_notices_drift.py regenerate` は、新しい作業ディレクトリに次の4つを用意して、表示23件を作り直す。
+
+- 空の Cargo home
+- 空の補完キャッシュ
+- `cargo fetch --locked` による両 manifest の取得
+- 上の2本の生成スクリプト
+
+リポジトリから写す7件とフォント表示1件も同じ手順で作り直す。そのうえで、23件すべてを固定索引と比べる。終了値は次のとおり。
+
+| 終了値 | 意味 |
+| ---: | --- |
+| 0 | 差分なし |
+| 1 | 差分があり、一覧を出力した |
+| 2 | 生成に失敗した |
+
+この再生成は、次の配布元への HTTPS 接続を前提とする。
+
+- crates.io の索引・アーカイブ
+- GitHub、Mozilla、NuGet、Apache、Unicode、Netlib
+
+取得物はスクリプトに固定した SHA-256 で照合する。空のキャッシュから完全にオフラインで再生成することは構造的にできないため、手順に含めない。`--cargo-home` と `--cache` を指定すると既存のキャッシュを使える。その場合も SHA-256 は照合する。
+
+```bash
+export RUSTUP_HOME="$B89/tools/rustup" TMPDIR=/tank/userdata/codex-tmp
+python3 -B "$B89_CLONE/tools/check_notices_drift.py" regenerate \
+  --mingw "$B89/tools/mingw" --loader "$stage/WebView2Loader.dll" --work-parent /tank/userdata/codex-tmp
+```
+
+第93では空のキャッシュから実行し、終了値は0だった。23件すべてが索引と一致した。取得量は次のとおり。
+
+- crate アーカイブ: 522件、Cargo home 791,938,544 B
+- 補完原文: 20件、9,140,507 B
+
+1件を改変した複製で2通り試し、どちらも終了値1になった。
+
+- 再生成した表示の複製で `native/gcc-COPYING3` に1バイトを追加し、`verify` で検査した。
+- 索引の複製で `crates/gaps.tsv` の SHA-256 を書き換え、`regenerate` で比べた。
+
+差分が出たときは、上流や依存が変わったことを示す。その場合は配布を止め、新しいバッチで表示を調べ直したうえで、索引を作り直す。
+
+### フロントエンドの第三者依存
+
+`crates/office-web/ui` は11ファイルで、第三者依存はない。第93で実測した根拠は次のとおり。[ファイル別のバイト数・SHA-256](BATCH93_ARTIFACTS.json)
+
+- 構成: `app`・`dom`・`sheets`・`templates` の各 `.ts` と `.js`、`index.html`、`style.css`、`tsconfig.json`
+- 読み込み: `import` は同じディレクトリの `./dom.js`・`./sheets.js`・`./templates.js` だけ。`index.html` が読むのは `/style.css` と `/app.js` だけ
+- 外部参照: 11ファイルとも `http://`・`https://` の参照は0件
+- CSS: `style.css` に `@import`・`url(`・`@font-face` はなく、フォントは利用者環境の既存フォント名を指定するだけ
+- 生成コード: `tsconfig.json` の出力先は ES2022 で、`tslib` 等の補助関数は出力に入っていない
+- パッケージ: リポジトリ全体に `package.json`・lockfile・`node_modules`・`vendor/`・`.min.js` はない
+
+`office-web` は `.js`・`index.html`・`style.css` を `include_bytes!` で埋め込む。デスクトップの `frontendDist` は同じディレクトリを指す。どちらも第三者のコードを含まないため、表示に追加するものはない。依存を追加したときは、索引と表示を作り直す。
 
 ## 送付前の要対応と実機確認
 
