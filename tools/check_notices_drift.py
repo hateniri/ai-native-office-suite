@@ -12,9 +12,15 @@ directory below it, a directory that can be listed but not entered, or any entry
 and any failure while regenerating (a command exits non-zero or is missing, an input file is
 missing, or any other error). Exit 2 prints a one-line reason and no traceback.
 
-Symbolic links are never followed. A link to a file or a directory, a broken link, or any other
-entry that is not a regular file or a directory is a difference (exit 1): it is listed as EXTRA,
-or as NOTFILE when the index expects a regular file at that path.
+Symbolic links below the verify directory are never followed. A link to a file or a directory, a
+broken link, or any other entry that is not a regular file or a directory is a difference (exit 1):
+it is listed as EXTRA, or as NOTFILE when the index expects a regular file at that path. This rule
+covers entries below the directory only: when the verify directory given on the command line is
+itself a symbolic link, the directory it points to is checked, because the user named that path.
+
+Directories are not counted on their own. The index fixes regular files only, so an empty directory
+that the index does not list holds no notice text and is not a difference, whatever its permissions
+(755, or 644 that can be listed but not entered: with nothing in it there is no entry to examine).
 """
 
 import argparse
