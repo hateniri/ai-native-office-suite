@@ -19,8 +19,10 @@ covers entries below the directory only: when the verify directory given on the 
 itself a symbolic link, the directory it points to is checked, because the user named that path.
 
 Directories are not counted on their own. The index fixes regular files only, so an empty directory
-that the index does not list holds no notice text and is not a difference, whatever its permissions
-(755, or 644 that can be listed but not entered: with nothing in it there is no entry to examine).
+that the index does not list holds no notice text and is not a difference, as long as it can be
+listed: 755, or 644 that can be listed but not entered (with nothing in it there is no entry to
+examine) both give no difference. An empty directory that cannot be listed (000 or 311) is still
+exit 2, because the check cannot tell that it is empty.
 """
 
 import argparse
