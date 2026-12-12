@@ -7842,3 +7842,97 @@ fmt は3構成とも出力 0 B。clippy は製品・デスクトップ GUI 有�
 push の三者一致照合票は `target/batch102/push-verification.json`。
 
 **第102バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第103バッチ　新規ビルド経路を素の環境で通し実行（ビルドする版の指定を必須に）
+
+起点は main `048953588174463fbf62187128a04209f3eb6652`（第102独立判定OK、`docs/REVIEW_BATCH102.md`）。作業クローンは `/tank/userdata/codex-tmp/batch103-source`（新規取得）。開始前の1分負荷は 7.59（2026-12-12T10:27:49Z、上限16、使える空きメモリー 28,107 MiB）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュはすべて `target/batch103/` と `/tank/userdata/codex-tmp/` の下。共有ツリーでは Git コマンドを実行していない。追加のインストールと、許諾への同意が要る取得（MSVC SDK / CRT）はしていない。表示は第92の保管品を複製する経路で、再生成していない。
+
+### 1. 字句どおりの実行で見つかった問題と修正
+
+**実行方法**: `target/batch103/literal/run.sh` で、手順書 `docs/WINDOWS_CROSS_BUILD.md` の ```bash ブロックを字句どおり抜き出し、新規ビルド経路の順（B1 道具 → B2 4本のビルド → B3 EXE 検査 → B4 クロス clippy → B6 梱包の冒頭 → B8 新規ビルドのステージ → B9 梱包の環境変数 → B13 第93の複製と照合 → B11 NSIS → B12 ZIP）に、`env -i HOME=<新規の空> PATH=/usr/bin:/bin bash --noprofile --norc -x` の1つの Bash で続けて実行した。各ブロックの前に1分負荷16以下を確認した（30秒ごとの確認で待つ）。HOME に置いたのは GitHub の取得に使う `.gitconfig`（gh の資格情報ヘルパー）と gh 設定へのリンクだけ。
+
+手順書の字句からの逸脱は次の置き換えだけ（`full/substitutions.diff`、24行）:
+
+- 出力先・作業場所のパス4つを第103専用に置き換え: `/tank/userdata/codex-tmp/windows-x64-tools` → `…/batch103-full-tools`、`windows-x64-src` → `batch103-full-src`、`windows-x64-package` → `batch103-full-package`、`windows-notices-check` → `batch103-full-notices`（既存の第89〜第102の場所を上書きしないため）。
+- `CARGO_BUILD_JOBS=3` → `CARGO_BUILD_JOBS=2`（環境前提）。
+- 手順書が「人が設定する」と書いている入力2つをブロックの前に挿入: B1 の前に `export WINDOWS_BUILD_REVISION=048953588174463fbf62187128a04209f3eb6652`（下記の修正で新設）、B6 の前に `export WINDOWS_NOTICE_BATCH=103`（第102で必須化）。
+
+**見つかった問題**: 修正前の手順書（`0489535`、`literal/guide-0489535.md`）で B1 だけを実行した（`target/batch103/pre-b1/`、10:29:21Z〜10:29:49Z、負荷 7.87→10.07、終了0）。B1 のクローン部分は、新しい別クローンを作ると無条件に第90バッチの版（`docs/BATCH90_ARTIFACTS.json` を追加したコミット）へ切り替える。実行後の別クローンの HEAD は `1d95aa8`（第90バッチ）だった。このまま B2 に進むと、配布する版ではなく第90の版を、第91以降の修正（`store.rs` の `busy_timeout` など）なしでビルドすることになる。第100は自作のビルドスクリプトで起点を `4035303` にしていたため表に出なかった。
+
+**修正**: B1 のクローン部分で、ビルドする版を `WINDOWS_BUILD_REVISION` で必ず指定させるようにした。
+
+- 未設定なら、クローン直後に `${WINDOWS_BUILD_REVISION:?…}` で終了1で止まる（誤った版でビルドしない）。
+- 値が `batch90` なら従来どおり第90の版へ切り替える（第90の再現手順は変わらない）。それ以外は `git rev-parse --verify "$WINDOWS_BUILD_REVISION^{commit}"` で解決したコミットへ切り替える。
+- ブロックの最後に `build revision <コミット>` を表示し、記録に残るようにした。
+- ブロックの前の本文に、指定のしかた（新規ビルドは配布する版、通常は最新の main、第90の再現は `batch90`）、未設定時の停止、第102までの挙動を書いた。
+
+理由: 版は配布する人が決める値で、手順書から正しい値を導けない（第102の `WINDOWS_NOTICE_BATCH` と同じ考え方）。「既定で最新の main」にする案は、クローンした時点で版が変わり、照合表のどの版をビルドしたかが記録から外れるので採らなかった。製品コード・ビルド設定の変更は要らなかった。
+
+手順書は 51,957 B（`2e569ac6…b235`）から 52,898 B（`bae2ad7b3b2f9e716e326ec4712f26a0ed018667627e05ee626217045d916f82`）。差分は9行追加・2行削除。コードブロックの数と順（B1〜B14）は変わらない。
+
+### 2. 修正後の通し実行（`target/batch103/full/`）
+
+| ブロック | 開始（UTC） | 開始時負荷 | 終了（UTC） | 終了時負荷 | 終了値 |
+| --- | --- | ---: | --- | ---: | ---: |
+| B1 道具 | 10:30:13Z | 8.72 | 10:30:36Z | 9.41 | 0 |
+| B2 4本のビルド | 10:30:36Z | 9.41 | 10:49:58Z | 13.80 | 0 |
+| B3 EXE 検査 | 10:49:58Z | 13.80 | 10:49:58Z | 13.80 | 0 |
+| B4 クロス clippy | 10:49:58Z | 13.80 | 10:53:18Z | 18.24 | 0 |
+| B6 梱包の冒頭 | 10:53:48Z（負荷待ち30秒） | 15.89 | 10:53:48Z | 15.89 | 0 |
+| B8 新規ビルドのステージ | 10:53:48Z | 15.89 | 10:53:48Z | 15.01 | 0 |
+| B9 梱包の環境変数 | 10:53:48Z | 15.01 | 10:53:48Z | 15.01 | 0 |
+| B13 第93の複製と照合 | 10:53:48Z | 15.01 | 10:53:57Z | 15.57 | 0 |
+| B11 NSIS | 10:53:57Z | 15.57 | 10:54:28Z | 13.72 | 0 |
+| B12 ZIP | 10:54:28Z | 13.02 | 10:54:45Z | 13.94 | 0 |
+
+シェル全体の終了値0。`build revision 048953588174463fbf62187128a04209f3eb6652` を表示。Cargo の `warning:` 行は0、「Finished `release`」の行は6行。makensis の警告は `warning 5202: -OUTPUTCHARSET is disabled for non Win32 platforms.` の1件だけ（Linux 上の makensis の仕様）。B1 で取得した deb 10件の SHA-256 は第89の `logs/debs.sha256` と一致（rustc 1.100.0、MinGW gcc 13-posix、NSIS v3.10-2、7-Zip 26.00）。B2 は空の CARGO_HOME から crate を取得した（オンライン）。`4035303`（第100のビルド起点）と `0489535` の間で、docs と WORKLOG 以外の差分は0。
+
+**EXE 4本**（`batch103-full-tools/cross/x86_64-pc-windows-gnu/release/`、4本とも未署名、Security / Delay Import ディレクトリ0）:
+
+| ファイル | バイト数 | SHA-256 | 第100 |
+| --- | ---: | --- | ---: |
+| `office-mcp.exe` | 124,469,985 | `bf3e5251f140a1d691cd56c1ae458f77211ad89799b7422784e4333283235380` | 124,503,762 |
+| `office-inspect.exe` | 16,462,924 | `91ffd2273b456cd0439a7624f1b3fe0c7388ca9f851db4b342cab55451f1a1e9` | 16,479,885 |
+| `office-web.exe` | 16,970,226 | `5ec5f89737ea6bebfb7f02026e391c866ffb61c0c0a9c0af57d8d70f5cade819` | 16,987,870 |
+| `office-desktop.exe` | 34,125,751 | `9319b8705b69e7a5c8ea56d6c3e6d38fdb09aed76f88e082fea5af7cdb1af262` | 34,152,360 |
+
+直接インポートする DLL は 7・7・7・23 で、集合は第100と同じ。`WebView2Loader.dll` は第100とバイト一致（`86545b66…`）。
+
+**第100との差の理由**: 同じソース（製品コードの差0）・同じ道具でも EXE はバイト一致しない。`.text` の大きさは4本とも同じで、違うのは `.rdata`（mcp −23,776、inspect −9,792、web −9,984、desktop −18,528 B）と `.reloc`（数バイト）。`.rdata` には依存 crate のソースパス（CARGO_HOME の registry 下）が埋め込まれており、その出現数（1,324・531・543・1,026、両ビルドで同数）× パス長の差（第103 `/tank/userdata/codex-tmp/batch103-full-tools/tools/cargo-home`、第100 `/tank/userdata/projects/ai-native-office-suite/target/batch100/build/cargo-home`）の見積もり −23,832・−9,558・−9,774・−18,468 B とほぼ合う。desktop はソースツリーのパスも34か所埋め込む（`batch103-full-src` と `batch100-build-src`）。ほかに PE のタイムスタンプがビルド時刻になる（mcp: 12 Dec 10:42:01 と 11 Dec 22:22:39）。セクションの後ろの COFF シンボル表も 7〜10 KB 違うが、シンボル数は同じ（mcp 114,758）で、これ以上は解析していない。
+
+**ZIP** `batch103-windows-x64-unsigned.zip`（名前は手順書どおり `WINDOWS_NOTICE_BATCH=103` から）: 106,143,692 B、SHA-256 `1b9a3520a1675cc0a216b2143b748e263b9fac4d56c5961c2eeb90b968b5ac62`、28件（展開 195,975,270 B）。第100保管 ZIP とはパスがすべて同じで、24件がバイト一致、違うのは `office-desktop.exe`・`office-inspect.exe`・`office-mcp.exe`・`office-web.exe` の4件だけ。
+
+**NSIS** `Office Editor_0.1.0_x64-setup.exe`: 7,125,776 B、SHA-256 `7869e69a47a76cbde263e1539688a49c5cdb738f169dbbd12d1e71e5e4b8e116`、Security Directory 0（未署名）、展開31件（38,388,933 B）。第100保管 NSIS の展開物とパスがすべて同じで、30件がバイト一致、違うのは `office-desktop.exe` の1件だけ。
+
+**表示の照合**: `verify` はステージ・NSIS 展開・ZIP 展開の3か所とも終了0（各23/23）。通し実行中の B13 の `verify` も 23/23。
+
+**保管品**: 第92（ZIP `b5d0312e…590b`、NSIS `0f22cbd0…f392`）、第100（`sha256sum -c` 2件 OK）、第101（`after/` NSIS `f4913ab4…`）、第102（`after/` ZIP `65a95e9d…`、NSIS `dc2832d6…`）とも変わっていない。
+
+照合表は `target/batch103/verification-table.json`（9,099 B、`a2654da6c6af22472fbf8ca6d44915fadd9537cabc60b59628fe148e6e3358d3`）。
+
+### 3. 全回帰
+
+キャッシュは第102の `regression/cargo`・`package/cargo` を複製し、`diff -rq` で2つとも同一を確認した。10:58:14Z に起動したが負荷が 17.54 だったため最初の段は待ち、10:59:14Z（14.33）に始めた。10:59:14Z〜14:15:08Z。各段は1分負荷16以下を確認してから始めた（30秒ごとの確認で待つ）。記録した各段の開始時の負荷は 8.32〜16.12、終了時の最大は 31.35。19段すべて終了0。
+
+開始時の記録が16を超えたのは `desktop-nogui`（13:25:25Z、16.12）の1件だけ。ゲートの確認（16以下で通過）と記録用の読み取りは別の読み取りで、その間に値が上がった。ゲート自体は16以下で通過している。
+
+| 区分 | 成功 | 失敗 | 無視 | 第102との名前差 |
+| --- | ---: | ---: | ---: | --- |
+| 製品（release） | 360 | 0 | 0 | 追加0・欠落0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 追加0・欠落0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 追加0・欠落0 |
+| 共同編集 | 79 | 0 | 0 | 追加0・欠落0 |
+| Python サービス | 39 | 0 | 0 | 追加0・欠落0 |
+| ブラウザー | 5 | 0 | 0 | 追加0・欠落0 |
+| スキーマ JS | 2 | 0 | 0 | 追加0・欠落0 |
+| 合計 | 497 | 0 | 0 | 追加0・欠落0 |
+
+fmt は3構成とも出力 0 B。clippy は製品・デスクトップ GUI 有効・無効・共同編集・Windows GNU の製品・デスクトップの6構成とも警告0。HTTP スモークは4文書とも成功。集計は `target/batch103/regression-summary.json`（5,471 B、`def040999a84e569cb2187b25fbe4014ad23f793d82ac0c0882235881ed8d2fc`）。
+
+### 4. 変更範囲と対象外
+
+変えたのは `docs/WINDOWS_CROSS_BUILD.md` と本 WORKLOG だけ。製品コード・依存・ビルド設定・索引・ツールの変更は0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成、第102判定の留意1（文言のみ）には手を付けていない。
+
+push の三者一致照合票は `target/batch103/push-verification.json`。
+
+**第103バッチの D-013 独立判定は監督側の手配待ち。**
