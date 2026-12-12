@@ -24,11 +24,17 @@ dev-01 では、Windows x64 用の4本の単体 EXE、デスクトップ用の�
 
 以下は dev-01 の Bash 手順。新規ビルドでは下記の未使用パスを使う。第90で道具を再利用する場合は、`B89=/tank/userdata/projects/ai-native-office-suite/target/batch89` として既設の道具を参照する。既存のビルドやキャッシュを上書きする準備手順は不要。`TMPDIR`、Cargo・rustup・バンドラーの出力とキャッシュはすべて `/tank` に置く。
 
-ビルドする版は、ブロックの前に `export WINDOWS_BUILD_REVISION=<コミット>` で指定する。新規ビルドでは配布する版（通常は main の最新のコミット）、第90の再現では `batch90` とする。未指定のときは、クローンの直後に終了1で止まる。第102までは指定の手段がなく、クローン後に常に第90の版（`docs/BATCH90_ARTIFACTS.json` を加えたコミット）へ切り替えていた。そのため、字句どおりに実行すると、第91以降の修正を含まない版をビルドしていた（第103の実測）。
+ビルドする版は、ブロックの前に `export WINDOWS_BUILD_REVISION=<コミット>` で指定する。新規ビルドでは配布する版（通常は main の最新のコミット）、第90の再現では `batch90` とする。未設定または空のときは、クローンを作る前に止まる。指定した版が別クローンに見つからないとき、別クローンをその版へ切り替えられないとき（未コミットの変更があるなど）も、版の表示の前に止まり、道具の準備へ進まない。止まった後に版を設定して同じブロックを実行し直せば、指定した版で進む。別クローンが既にあるときは main を取得し直してから指定した版へ切り替えるので、前回と違う版を指定しても指定どおりになる。
+
+ブロック全体を `{` と `}` で囲み、確認には `${変数:?理由}` を使っている。スクリプトとして実行したとき（`bash ファイル`、`env -i … bash`）は、止まった時点でシェルが終了1で終わる。対話シェルに貼り付けたときは、理由を表示してブロックの残りをすべて飛ばし、シェルは終了しない（対話シェルの展開エラーは、`{ … }` で囲んだ1つのコマンド全体を打ち切るため）。対話シェルでは `set -e` を使わない（使うと、止まったときに端末ごと閉じ、以降のブロックにも効き続けるため）。第103までは、版の確認と切り替えが「別クローンがないとき」の中だけにあった。そのため、止まった後の再実行・存在しない版の指定・対話シェルへの貼り付けでは、指定と違う main の先頭で道具の準備へ進んだ（第103判定の実測）。第102までは指定の手段がなく、クローン後に常に第90の版（`docs/BATCH90_ARTIFACTS.json` を加えたコミット）へ切り替えていた。そのため、字句どおりに実行すると、第91以降の修正を含まない版をビルドしていた（第103の実測）。
 
 ソース用の別クローン・作業ツリーは既存の Cargo workspace の外に置く。Linux 回帰の準備で共有リポジトリの `target/batch89/` の下にソースを置いたところ、専用 manifest の `cargo metadata` が `current package believes it's in a workspace when it's not` で止まった。`/tank/userdata/codex-tmp/` 直下へ移して解消した。
 
 ```bash
+{
+# ビルドする版を WINDOWS_BUILD_REVISION に指定する（新規ビルドは配布する版、第90の再現は batch90）。
+# 未設定・空なら、クローンを作る前にここで止まる。
+: "${WINDOWS_BUILD_REVISION:?ビルドする版を export WINDOWS_BUILD_REVISION=<コミット> で指定する}"
 export B89=/tank/userdata/codex-tmp/windows-x64-tools
 export B89_CLONE=/tank/userdata/codex-tmp/windows-x64-src
 export PATH="/tank/apps/tools/cargo/bin:/tank/userdata/.nvm/versions/node/v22.23.4/bin:$PATH"
@@ -41,16 +47,22 @@ export CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
 mkdir -p "$B89"/{tools/debs,tools/mingw,logs} "$CARGO_HOME"
 
 # 新しい別クローンには、この手順書と tools/windows_notices.py のある版を使う。
-# ビルドする版を WINDOWS_BUILD_REVISION に指定する（新規ビルドは配布する版、第90の再現は batch90）。
+# 既存の別クローンでも毎回 main を取得し直し、指定した版へ切り替える。
 if [ ! -e "$B89_CLONE" ]; then
   git clone --branch main --single-branch https://github.com/hateniri/ai-native-office-suite.git "$B89_CLONE"
-  if [ "${WINDOWS_BUILD_REVISION:?ビルドする版を export WINDOWS_BUILD_REVISION=<コミット> で指定する}" = batch90 ]; then
-    revision=$(git -C "$B89_CLONE" log -1 --diff-filter=A --format=%H -- docs/BATCH90_ARTIFACTS.json)
-  else
-    revision=$(git -C "$B89_CLONE" rev-parse --verify "$WINDOWS_BUILD_REVISION^{commit}")
-  fi
-  git -C "$B89_CLONE" switch --detach "$revision"
+else
+  git -C "$B89_CLONE" fetch origin main
 fi
+if [ "$WINDOWS_BUILD_REVISION" = batch90 ]; then
+  revision=$(git -C "$B89_CLONE" log -1 --diff-filter=A --format=%H origin/main -- docs/BATCH90_ARTIFACTS.json)
+else
+  revision=$(git -C "$B89_CLONE" rev-parse --verify --quiet "$WINDOWS_BUILD_REVISION^{commit}")
+fi
+: "${revision:?指定した版が別クローンに見つからない（WINDOWS_BUILD_REVISION を確かめる）}"
+git -C "$B89_CLONE" switch --detach "$revision"
+head=$(git -C "$B89_CLONE" rev-parse HEAD)
+[ "$head" = "$revision" ] || head=
+: "${head:?別クローンを指定した版へ切り替えられない（別クローンの変更を確かめる）}"
 git -C "$B89_CLONE" log -1 --format='build revision %H'
 
 # dev-01 にある Linux 用 Rust 1.100.0 を専用の rustup home に複製する（初回のみ）。
@@ -79,6 +91,7 @@ x86_64-w64-mingw32-windres --version
 makensis -VERSION
 export seven="$B89/tools/mingw/usr/lib/7zip/7z"
 "$seven" i | head -n 4
+}
 ```
 
 `apt-get download` はパッケージを取得し、`dpkg-deb -x` は指定したディレクトリに展開する。システムにパッケージを登録せず、sudo も使わない。deb の `usr/bin/7z` は絶対パス `/usr/lib/7zip/7z` を呼ぶラッパーなので、上の `seven` で展開先の実行ファイルを起動する。展開では alternatives が作られないため、上記の gcc のリンクを同じディレクトリに置いた。
