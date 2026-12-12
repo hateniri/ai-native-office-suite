@@ -161,8 +161,11 @@ git -C "$B89_CLONE" switch --detach "$revision"
 
 以降は新規の `B90` の下に作成する。下の既定値は第89で展開した道具と、第90の生成スクリプトを含む別クローンを指す。新規ビルドでは、そのときの `B89` と `B89_CLONE` を引き継ぐ。
 
+`WINDOWS_NOTICE_BATCH` は梱包する配布物のバッチ番号で、ZIP の名前 `batch<番号>-windows-x64-unsigned.zip` になる。第92の再現では上のブロックが `92` を設定する。第90の単体品を再梱包する場合は `90` を設定する。4本を新たにビルドした場合は、梱包する Bash でこのブロックの前に `export WINDOWS_NOTICE_BATCH=<このバッチの番号>` を実行する。ビルドと梱包を別の Bash で行う場合も、梱包側で設定する。未設定のときは、このブロックが梱包先を作る前に終了1で止まる。第101までは ZIP のブロックが未設定時に `90` を補っていたため、新規ビルドの梱包だけを別の Bash で行うと、中身は正しいのに第90の配布物と同じ `batch90-windows-x64-unsigned.zip` という名前になった（第101判定の留意1、第102の実測）。別のバッチの成果物と取り違えないよう、既定値を置かず、番号の指定を必須にした。
+
 ```bash
 set -eu
+: "${WINDOWS_NOTICE_BATCH:?梱包する配布物のバッチ番号を export WINDOWS_NOTICE_BATCH=<番号> で設定する}"
 export TMPDIR=/tank/userdata/codex-tmp
 export PATH="/tank/apps/tools/cargo/bin:/tank/userdata/.nvm/versions/node/v22.23.4/bin:$PATH"
 export B90="${B90:-/tank/userdata/codex-tmp/windows-x64-package}"
@@ -173,7 +176,7 @@ mkdir "$B90"
 export stage="$B90/stage"
 ```
 
-**第90・第92の既存の単体品を再梱包する場合**は、道具と対象バッチの表示生成スクリプトを用意し、梱包先を作り、次の手順で判定済みの第89 ZIP の13件を取り出す。この経路ではクロスビルドを省くため、「lockfile から第三者表示を生成する」で必要な crate を取得する。空のキャッシュから進めるには crates.io の索引・アーカイブと、許諾文・SDK の配布元（GitHub、Mozilla、NuGet、第92では Apache・Unicode・Netlib も使用）への HTTPS 接続が要る。
+**第90・第92の既存の単体品を再梱包する場合**は、道具を用意し、梱包先を作り、次の手順で判定済みの第89 ZIP の13件を取り出す。この経路ではクロスビルドを省く。表示は再生成せず、「第三者表示の固定索引と配布時の検証（第93）」で第92の保管品を複製して照合するため、配布時に crate の取得や許諾文・SDK の配布元への接続は要らない。ネットワークを使うのは、リポジトリのクローン（第92の再現と `NOTICE_CLONE`）の取得だけ。表示を再生成する場合（ドリフト検知や表示の調べ直し）に要る取得と接続先は、「lockfile から第三者表示を生成する」とドリフト検知の節に記す。
 
 ```bash
 base=c47bf30895ae5a670af2af90a6ae54d863939c49
@@ -318,7 +321,7 @@ diff -rq "$stage/licenses" "$B90/nsis-extracted/licenses"
 同じ `stage` を使う。ZIP は CLI 3本も必要な場合や、インストーラーを使わずに展開する場合の選択肢。GUI は WebView2 Runtime 導入済みの Windows x64 が対象で、ZIP を展開しても Runtime は導入されない。NSIS は GUI 用で、Runtime 不在時にブートストラッパーを取得する `downloadBootstrapper` 設定を含む。いずれも配布候補とするには末尾の条件確認が必要である。
 
 ```bash
-archive="$B90/batch${WINDOWS_NOTICE_BATCH:-90}-windows-x64-unsigned.zip"
+archive="$B90/batch${WINDOWS_NOTICE_BATCH:?梱包する配布物のバッチ番号を設定する}-windows-x64-unsigned.zip"
 python3 - "$stage" "$archive" <<'PY'
 from pathlib import Path
 from shutil import copyfileobj
