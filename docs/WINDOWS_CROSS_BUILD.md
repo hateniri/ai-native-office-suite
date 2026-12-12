@@ -213,14 +213,32 @@ dest.write_text("\n".join(rows) + "\n", encoding="utf-8")
 PY
 ```
 
-## lockfile から第三者表示を生成する
+## 梱包の環境変数（配布時も飛ばさない）
 
-Python 3.11 以降と Cargo を使う。入力はルートと `crates/office-desktop` の `Cargo.toml`・`Cargo.lock`、4本のソース、ロックされた公開 `.crate`、第89の MinGW 展開先、同梱するローダー DLL。補完に使う上流の許諾文と Microsoft の SDK パッケージは URL と SHA-256 をスクリプトに固定した。初回は HTTPS で読み、2回目からは `blobs` の内容を再照合して使う。SDK は ZIP として読み取る。
+次の3行は、下の「lockfile から第三者表示を生成する」と「未署名 NSIS を生成する」の両方が前提とする。第100までは表示の生成ブロックの冒頭にあったため、配布時に生成ブロックを飛ばすと設定されず、NSIS の段が終了1で止まった（第100の1回目と第101の実測）。生成ブロックから切り離したこのブロックは、配布時も必ず実行する。
+
+- `RUSTUP_HOME`: Tauri CLI は NSIS の生成時に `cargo metadata` を実行する。未設定だと rustup が使う toolchain を選べず、終了1になる。
+- `PATH`: Tauri CLI が呼ぶ `makensis` は第89の MinGW 展開先にある。PATH にないと `failed to bundle project: cannot find binary path` で終了1になる。
+- `PYTHONDONTWRITEBYTECODE`: 以降の Python がバイトコードを書かないようにする。
 
 ```bash
 export RUSTUP_HOME="$B89/tools/rustup"
 export PATH="$B89/tools/mingw/usr/bin:$PATH"
 export PYTHONDONTWRITEBYTECODE=1
+```
+
+配布時は、表示を再生成せず、次の順に実行する（表示の生成は上流のドリフト検知や表示の調べ直しのときだけ行う）。どちらの経路でも、梱包先の `licenses/` に23件をそろえて照合してから、NSIS と ZIP を作る。
+
+1. 既存の単体品を再梱包する場合: 「第92の表示と梱包を既設の道具で再現する」のブロック → 「梱包する単体 EXE と既存の表示をそろえる」の冒頭ブロック → 同節の既存単体品を取り出すブロック → このブロック → 「第三者表示の固定索引と配布時の検証（第93）」のブロック → 「未署名 NSIS を生成する」 → 「4本を格納する ZIP の作成と検査」
+2. 4本を新たにビルドした場合: 「利用者領域に道具を用意する」 → 「同じターゲットで4本を個別にビルドする」 → 「梱包する単体 EXE と既存の表示をそろえる」の冒頭ブロック → 同節の新規ビルドのブロック → このブロック → 「第三者表示の固定索引と配布時の検証（第93）」のブロック → 「未署名 NSIS を生成する」 → 「4本を格納する ZIP の作成と検査」
+
+ビルドと梱包を別の Bash で行う場合も、梱包側の Bash でこのブロックを実行する。
+
+## lockfile から第三者表示を生成する
+
+上の「梱包の環境変数」のブロックを実行してから進む。Python 3.11 以降と Cargo を使う。入力はルートと `crates/office-desktop` の `Cargo.toml`・`Cargo.lock`、4本のソース、ロックされた公開 `.crate`、第89の MinGW 展開先、同梱するローダー DLL。補完に使う上流の許諾文と Microsoft の SDK パッケージは URL と SHA-256 をスクリプトに固定した。初回は HTTPS で読み、2回目からは `blobs` の内容を再照合して使う。SDK は ZIP として読み取る。
+
+```bash
 export CARGO_HOME="$B90/cargo"
 mkdir -p "$CARGO_HOME"
 # 後続のオフライン metadata が読む他のターゲットの依存も、両 lockfile から取得する。

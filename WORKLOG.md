@@ -7684,3 +7684,95 @@ fmt 3構成はいずれも差分0 B。clippy は Linux 4構成と Windows GNU 2�
 第99節までの 1,141,493 B は SHA-256 `00cfd86ede9587bd7448a801abce709be59aa71f01e4449fb929a0dccb54741c` のまま保存した。push の GitHub `ls-remote`、fetch 後の `origin/main`、作業クローン `HEAD` の照合票は `target/batch100/push-verification.json`。
 
 **第100バッチの D-013 独立判定は監督側の手配待ち。**
+
+## 第101バッチ　第100独立判定の留意1（梱包の環境変数が再生成ブロックにしかない件）の修正と素の環境での実測
+
+起点は main `e2d0d8190b54567a997cf47ccf55bbc6db4b2b0c`（第100独立判定OK、`docs/REVIEW_BATCH100.md`）。作業クローンは `/tank/userdata/codex-tmp/batch101-source`。開始前の1分負荷は 5.65（2026-12-12T00:57:26Z、上限16）。`TMPDIR=/tank/userdata/codex-tmp`、`CARGO_BUILD_JOBS=2`、`RUST_TEST_THREADS=2`。生成物・キャッシュはすべて `target/batch101/` と `/tank/userdata/codex-tmp/` の下。共有ツリーでは Git コマンドを実行していない。
+
+### 1. 手順書の修正（案b：独立ブロック）
+
+`docs/WINDOWS_CROSS_BUILD.md` に節「梱包の環境変数（配布時も飛ばさない）」を新設し、「lockfile から第三者表示を生成する」ブロックの冒頭にあった3行（`RUSTUP_HOME`・mingw を前に足した `PATH`・`PYTHONDONTWRITEBYTECODE`）をそこへそのまま移した。再生成ブロックは `export CARGO_HOME="$B90/cargo"` から始まり、本文に「上の「梱包の環境変数」のブロックを実行してから進む」と書いた。新しい節には、各変数が要る理由（Tauri CLI が rustup 経由の `cargo metadata` を呼ぶ、NSIS 段が `makensis` を PATH から探す、Python のバイトコードを作らない）と、再利用経路・新規ビルド経路それぞれの配布時の実行順、ビルドと梱包を別シェルで行う場合も梱包側でこのブロックを実行することを書いた。
+
+案(a)（NSIS ブロックの冒頭に置く）を採らなかった理由：3行は再生成ブロックと NSIS ブロックの両方が使う。片方に置くと他方が前提を持たないか、同じ3行が2か所に重複する。独立ブロック1つにすれば「飛ばしてよいのは再生成ブロックだけ」という境界がはっきりし、重複もない。3行は字句を変えずに移したので、第92以前の「全ブロックを順に実行する」流れの結果は変わらない。
+
+差分は `@@ -216 +216,3`・`@@ -218 +220,3`・`@@ -223,0 +228,14` の3か所（20行追加、2行削除）。手順書は 48,136 B（`28f87a7b…f510`）から 50,547 B（`8370a4a2fb815e9f2438116f744e78d172d1e94bfbcf3bba0cc2ad8aeb0f8db6`）になった。
+
+**全コードブロックの監査**（`target/batch101/literal/extract.py`・`audit.py`、結果は `literal/audit-before.txt`・`audit-after.txt`）。修正後の番号:
+
+| ブロック | 行 | 内容 |
+| --- | --- | --- |
+| B1 | 29-75 | 道具の準備 |
+| B2 | 94-102 | 4本のビルド |
+| B3 | 106-113 | EXE の検査 |
+| B4 | 117-123 | clippy |
+| B5 | 147-158 | 第92再現の前提 |
+| B6 | 164-174 | 梱包ステージの冒頭 |
+| B7 | 178-189 | 既存単体品の取り出し（再利用経路） |
+| B8 | 193-214 | 新規ビルド品のステージ化 |
+| B9 | 224-228 | 梱包の環境変数（新設） |
+| B10 | 241-255 | lockfile からの再生成（配布時は飛ばす） |
+| B11 | 273-306 | NSIS |
+| B12 | 320-346 | ZIP |
+| B13 | 371-389 | 第93 表示の複製と verify |
+| B14 | 433-437 | ドリフト検知 regenerate |
+
+配布時の順（再生成を飛ばす）は、再利用経路が B5→B6→B7→B9→B13→B11→B12、新規ビルド経路が B1→B2→(B3→B4)→B6→B8→B9→B13→B11→B12。
+
+- 修正前（旧番号 B9=再生成、B10=NSIS、B11=ZIP、B12=第93）は、再利用経路と「新規ビルドを梱包だけ別シェルで行う」経路で、NSIS に着いた時点で PATH に mingw がなく、`RUSTUP_HOME`・`PYTHONDONTWRITEBYTECODE` が未設定だった。いずれも定義は再生成ブロックだけ。新規ビルドを1つのシェルで通す経路は B1 が PATH を設定するので表に出なかった（第100の1回目の失敗はこの違い）。
+- 修正後は全経路で NSIS 到達時に PATH に mingw があり、`RUSTUP_HOME` も設定される。再生成ブロックだけが定義する名前は `CARGO_HOME` と `out` で、他のブロックは使わない。
+- 誤検出・その他: B1 の `deb` はループ変数（同じ行で定義）。別シェル経路の B8 の `CARGO_TARGET_DIR` は B1 由来で再生成ブロックとは無関係（手順書は `release` を設定するよう書いている）、記録のみで直していない。再利用経路で `CARGO_HOME` は未設定のままだが、素の環境の実測で Tauri の `cargo metadata` は `~/.cargo` を作らず、依存しなかった。
+
+### 2. 手順書のブロックを素の環境で字句どおりに実行
+
+`target/batch101/literal/run.sh` で、手順書から配布時の順にブロックを抜き出し、`env -i HOME=<新規> PATH=/usr/bin:/bin bash --noprofile --norc -x` で実行した。置き換えたのはパス4つだけ（クローン・出力・bundle 作業ツリー・表示検証用クローンを `batch101-<label>-…` と `target/batch101/<label>/` に向ける。差分は各回の `substitutions.diff`）。HOME には GitHub の clone 用に `gh` の資格情報ヘルパーだけを置いた（最初の試行は資格情報がなく `git clone` が終了128、そのディレクトリは消してやり直した）。再生成（`cargo fetch`・生成スクリプト）は実行していない。
+
+| 実行 | 手順書 | 順序 | 終了値 | 止まった箇所 | 負荷（開始→終了） |
+| --- | --- | --- | ---: | --- | --- |
+| `before/` | 修正前 e2d0d81 | 旧 B5,B6,B7,B12,B10,B11 | 1 | NSIS：`failed to run 'cargo metadata' … rustup could not choose a version of cargo to run … no default is configured` | 5.60→6.60（00:59:40Z〜01:00:01Z） |
+| `before-rustup-only/`（診断） | 修正前＋NSIS 直前に `export RUSTUP_HOME` だけ追加 | 同上 | 1 | NSIS：`failed to bundle project: cannot find binary path`（`makensis` なし、第100の1回目と同じ） | 10.34→11.13（01:00:25Z〜01:00:46Z） |
+| `after/` | 修正後 | B5,B6,B7,B9,B13,B11,B12 | 0 | — | 9.45→10.20（01:01:27Z〜01:02:36Z） |
+
+修正前は B12（第93 verify）が NSIS より前に走るため、表示の verify は2回とも 23/23 で終了0、止まったのは NSIS。
+
+**修正後の出力**（`target/batch101/after/package/`。ビルド用クローンは B5 が選ぶ `0c79142`、表示検証用クローンは `e2d0d81`。B7 が第89 ZIP から13件を取り出した）:
+
+- NSIS `Office Editor_0.1.0_x64-setup.exe`：7,127,390 B、SHA-256 `f4913ab4a69850ba22902ef063ce5ec9533661defaffe8042f466bcc6261b23a`、Security Directory 0（未署名）、中身31件・38,413,305 B。
+- `verify` はステージ・NSIS 展開先・ZIP 展開先の3か所とも終了0（23/23）。
+- ZIP `batch92-windows-x64-unsigned.zip`：106,147,634 B、`b5d0312e…590b`、28件。第92保管品と `cmp` でバイト一致。
+
+**保管品との比較**（`target/batch101/compare/members.txt`）:
+
+- 第100保管 NSIS と：31件対31件、パス集合一致、30件一致。違うのは `office-desktop.exe` だけ（34,150,123 B 対 34,152,360 B、合計 38,413,305 B 対 38,415,542 B）。再利用経路は手順書の表どおり第89の単体品 `07fc5d74…` を詰め、第100は `4035303` からの再ビルド品を詰めたため。
+- 第92保管 NSIS と：31件すべて一致。インストーラー自体のバイト（7,127,390 対 7,127,645）が違うのは、手順書に記載のとおり NSIS の出力が決定的でないため。
+- 第100保管 ZIP の展開物と：24件一致、EXE 4本だけ違う（第89単体品と再ビルド品の違い）。
+
+第92・第100の保管品は変わっていない（第100は `sha256sum -c` 2件 OK、第92は 106,147,634 B `b5d0312e…`・7,127,645 B `0f22cbd0…`）。
+
+### 3. 全回帰
+
+キャッシュは第100の `regression/cargo`・`package/cargo` を複製し、`diff -rq` で2つとも同一を確認した。
+
+**1回目は途中で止まった（無効、記録として保存）。** 01:04:50Z（負荷 7.49）に開始し、19段のうち14段が終了0だったが、サービス段（02:08:27Z 開始）の途中で、機械のメモリー不足（61 GB 中、使える空き約3 GB。別プロジェクトの cargo が並行していた）により Claude Code がバックグラウンドジョブを強制終了した。製品の失敗ではない。監督の再開指示を受け、ログを `regression/logs-attempt1-oom-killed/`、実行用バイナリを `regression/runtime-attempt1-oom-killed/`、全体ログを `logs/regress-all-attempt1-oom-killed.log` に退避し、最初から実行し直した。コンパイル済みの target ディレクトリは再利用した（試験・fmt・clippy はすべて再実行）。
+
+**2回目**は 02:16:42Z（負荷 15.56）に起動し、各段は1分負荷16以下を確認してから始めた（30秒ごとの確認で待つ）。02:16:47Z〜03:20:29Z。各段の開始時の負荷は 12.53〜15.85、終了時は 12.53〜17.12。19段すべて終了0。
+
+| 区分 | 成功 | 失敗 | 無視 | 第100との名前差 |
+| --- | ---: | ---: | ---: | --- |
+| 製品（release） | 360 | 0 | 0 | 追加0・欠落0 |
+| デスクトップ GUI 有効 | 6 | 0 | 0 | 追加0・欠落0 |
+| デスクトップ GUI 無効 | 6 | 0 | 0 | 追加0・欠落0 |
+| 共同編集 | 79 | 0 | 0 | 追加0・欠落0 |
+| Python サービス | 39 | 0 | 0 | 追加0・欠落0 |
+| ブラウザー | 5 | 0 | 0 | 追加0・欠落0 |
+| スキーマ JS | 2 | 0 | 0 | 追加0・欠落0 |
+| 合計 | 497 | 0 | 0 | 追加0・欠落0 |
+
+fmt は3構成とも出力 0 B。clippy は製品・デスクトップ GUI 有効・無効・共同編集・Windows GNU の製品・デスクトップの6構成とも警告0。HTTP スモークは `weekly-report.jmd`・`invoice.jsheet`・`proposal.jslide`・`empty-notes.jslide` の4文書とも成功。集計は `target/batch101/regression-summary.json`（5,372 B、`5196cfcbd2c54afabacf29dd8e9fa15c43be5fff07ac4dd11c4018e2ec542fc9`）。
+
+### 4. 変更範囲と対象外
+
+変えたのは `docs/WINDOWS_CROSS_BUILD.md` と本 WORKLOG だけ。製品コード・依存・ビルド設定・索引・ツールの変更は0件。署名、Windows 実機確認、ベータ送付、製品名・識別子・版番号の確定、法務判断、空キャッシュ完全オフライン再生成には手を付けていない。第100判定の留意2（文言のみ）は、監督の決定どおり直していない。
+
+push の三者一致照合票は `target/batch101/push-verification.json`。
+
+**第101バッチの D-013 独立判定は監督側の手配待ち。**
