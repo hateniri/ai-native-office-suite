@@ -68,6 +68,7 @@ code, pre { font-family: "Noto Sans Mono CJK JP", ui-monospace, monospace; font-
 .table-wrap { overflow-x: auto; margin: 1.1rem 0; }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: .45rem .8rem; border: 1px solid var(--line); text-align: left; }
+.table-wrap td, .table-wrap th { white-space: pre-line; }
 th { background: #f0f4f1; font-weight: 700; }
 .align-center { text-align: center; }
 .align-right { text-align: right; }
@@ -156,6 +157,82 @@ textarea[data-changed] { border-left: 4px solid var(--accent); }
 .sheet-tabs button { min-height: 36px; padding: 0 1.1rem; background: transparent; color: var(--muted); white-space: nowrap; }
 .sheet-tabs button:focus-visible { outline-offset: -3px; }
 .sheet-tabs [aria-current] { background: white; color: var(--accent); font-weight: 700; box-shadow: inset 0 -3px var(--accent); }
+/* Actions shared by the entrance page, dialogs and the signing panel. */
+.primary, .secondary { padding: .45rem 1.2rem; border-radius: 5px; font-weight: 700; }
+.primary { color: white; background: var(--accent); }
+.primary:hover { background: #0e443a; }
+.secondary { color: var(--accent); background: white; border: 1px solid var(--line); font-weight: 500; }
+input:not([type]) { font: inherit; width: 100%; min-height: 44px; padding: .4rem .7rem; border: 1px solid #899d93; border-radius: 4px; color: var(--ink); background: white; }
+#home { display: flex; align-items: center; min-height: 44px; color: var(--accent); white-space: nowrap; font-size: .9rem; }
+.menu { position: relative; }
+.menu summary { display: flex; align-items: center; padding: .35rem .6rem; font-weight: 500; color: var(--muted); list-style: none; white-space: nowrap; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after { content: "▾"; margin-left: .3rem; }
+.menu > div { position: absolute; z-index: 5; left: 0; min-width: 12rem; padding: .3rem; background: white; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px #0002; }
+.menu > div button { display: block; width: 100%; padding: .4rem .8rem; text-align: left; background: none; color: var(--ink); border-radius: 4px; }
+.menu > div button:hover { background: #e3eee7; }
+dialog { width: min(30rem, calc(100vw - 2rem)); padding: 1.4rem 1.6rem; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); box-shadow: 0 12px 40px #0003; }
+dialog::backdrop { background: #16302a66; }
+dialog h2 { margin: 0; font-size: 1.2rem; }
+dialog p { margin: .5rem 0 1rem; color: var(--muted); font-size: .88rem; line-height: 1.7; }
+dialog label { display: block; margin-bottom: .3rem; font-weight: 650; font-size: .88rem; }
+dialog .dialog-error { margin: .6rem 0 0; color: #792f18; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: .7rem; margin-top: 1.2rem; }
+.dialog-actions [data-cancel] { padding: .45rem 1.1rem; background: none; color: var(--muted); }
+
+/* Entrance page */
+.home main { max-width: 70rem; margin: 0 auto; padding: clamp(1.2rem, 4vw, 2.8rem) clamp(.9rem, 3vw, 3rem) 4rem; }
+.home h1 { margin: 0; font-size: 1.7rem; }
+.lead { margin: .4rem 0 1.8rem; color: var(--muted); }
+#tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1.2rem; align-items: start; }
+.tool { display: flex; flex-direction: column; background: white; border: 1px solid var(--line); border-radius: 8px; padding: 1.2rem 1.3rem; height: 100%; }
+.tool-head { display: flex; align-items: center; gap: .9rem; }
+.tool-head svg { flex: none; width: 44px; height: 44px; padding: 8px; border-radius: 8px; background: #e3eee7; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+[data-tool="contract"] .tool-head svg { background: #fbeae4; stroke: #a0330f; }
+.tool h2 { margin: 0; font-size: 1.2rem; }
+.tool-head p { margin: .1rem 0 0; color: var(--muted); font-size: .85rem; }
+.files { list-style: none; margin: .9rem 0 .7rem; padding: 0; }
+.files li { border-top: 1px solid var(--line); }
+.files li:last-child { border-bottom: 1px solid var(--line); }
+.files a { display: block; padding: .65rem .5rem; color: inherit; text-decoration: none; }
+.files a:hover { background: #edf4ee; }
+.files a:hover .file-title { text-decoration: underline; }
+.file-title { display: block; font-weight: 650; color: #104d40; overflow-wrap: anywhere; }
+.file-detail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.empty { color: var(--muted); font-size: .88rem; }
+.create { align-self: flex-start; margin-top: auto; padding: .3rem 1rem; color: var(--accent); background: white; border: 1px solid var(--line); border-radius: 5px; }
+.create:hover { background: #edf4ee; }
+.damaged { grid-column: 1 / -1; color: #792f18; font-size: .88rem; }
+.damaged h2 { font-size: 1rem; }
+
+/* Names and seals at the end of a contract, and the signing steps beside it */
+.signature-field { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin: 1.4rem 0; }
+.party { position: relative; padding: 1rem 1.1rem; border: 1px solid #9fb0a8; scroll-margin: calc(var(--bar-height) + 1rem); line-height: 1.7; }
+.party[data-next] { outline: 3px solid #c98a12; outline-offset: 2px; background: #fffaf0; }
+.party h3 { margin: 0 0 .4rem; font-size: .95rem; color: var(--accent); }
+#blocks .party p { margin: .15rem 0; }
+#blocks .party .signer { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 68px; margin-top: .4rem; border-bottom: 1px solid var(--ink); }
+.seal, .seal-place { flex: none; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; line-height: 1.1; }
+.seal { border: 2.5px solid #c3291c; color: #c3291c; font-family: "Noto Serif CJK JP", "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 700; font-size: 1.15rem; writing-mode: vertical-rl; }
+.seal-place { border: 1.5px dashed #9fb0a8; color: var(--muted); font-size: .85rem; }
+#blocks .party .signed-at { font-size: .8rem; color: var(--muted); }
+.sign-mode .sidebar { display: none; }
+.sign-mode .workspace { grid-template-columns: minmax(0, 210mm) minmax(17rem, 21rem); }
+#signing { position: sticky; top: calc(var(--bar-height) + 1rem); max-height: calc(100vh - var(--bar-height) - 2rem); overflow: auto; padding: 1.2rem 1.3rem; background: white; border: 1px solid var(--line); border-top: 3px solid #c3291c; scroll-margin-top: calc(var(--bar-height) + 1rem); }
+.signing-panel h2 { margin: 0; font-size: 1.15rem; }
+.signing-panel h2:focus { outline: none; }
+.signing-panel p { font-size: .88rem; line-height: 1.7; }
+.steps { margin: 1rem 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .7rem; padding: .55rem .5rem .55rem 2.5rem; border-top: 1px solid var(--line); counter-increment: step; }
+.steps li::before { content: counter(step); position: absolute; left: .3rem; top: .8rem; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: #e3eee7; color: var(--accent); font-weight: 700; font-size: .85rem; }
+.steps [aria-current]::before { background: #c98a12; color: white; }
+.place { padding: 0; background: none; color: #135c71; text-decoration: underline; text-underline-offset: .15em; font-size: .88rem; }
+.step-state { width: 100%; font-size: .82rem; color: var(--muted); }
+.steps [aria-current] .step-state { color: #855500; font-weight: 700; }
+.sign-form label { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-size: .92rem; }
+.sign-form input { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
+.signing-panel > .primary, .sign-form .primary, .signing-panel > .secondary { width: 100%; margin-top: .5rem; }
+.signing-panel .limits { margin: 1rem 0 0; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
 @media (max-width: 760px) {
   :root { --bar-height: 6rem; }
   .workspace { display: block; padding: .8rem; }
@@ -167,6 +244,10 @@ textarea[data-changed] { border-left: 4px solid var(--accent); }
   .modes button { min-width: 3.15rem; }
   #status { margin-left: auto; }
   .paper { padding: 1.25rem; }
+  .menu { margin-left: auto; }
+  .menu > div { left: auto; right: 0; }
+  .modes button { white-space: nowrap; padding-inline: .4rem; }
+  #signing { position: static; max-height: none; margin-top: .8rem; }
 }
 @media (max-height: 550px) {
   .appbar, .sidebar { position: static; }

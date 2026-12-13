@@ -208,7 +208,7 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
             .map(|g| &mut g.items)
             .chain(std::iter::once(&mut s.notes_blocks))
     });
-    Ok(edit_blocks(groups, blocks, crate::Format::Jslide)? || changed)
+    Ok(edit_blocks(groups, blocks)? || changed)
 }
 
 // Structural changes can intentionally remove keys. Verify the unedited source

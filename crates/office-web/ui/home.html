@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文書の一覧 ｜ 文書エディター</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/home.js"></script>
+</head>
+<body class="home">
+  <header class="appbar">
+    <div class="toolbar"><div class="identity"><span class="file-icon" aria-hidden="true"></span><span>文書エディター</span></div></div>
+    <div id="error" role="alert" hidden></div>
+  </header>
+  <main>
+    <h1>文書の一覧</h1>
+    <p class="lead">開きたい文書を選んでください。サンプルは自由に書き換えて試せます。</p>
+    <noscript>一覧の表示には JavaScript を有効にしてください。</noscript>
+    <div id="tools" aria-busy="true"></div>
+  </main>
+  <dialog id="create" aria-labelledby="create-title">
+    <form method="dialog">
+      <h2 id="create-title"></h2>
+      <p>サンプルと同じ内容から始めます。文書の題名とファイル名に、同じ名前を付けます。</p>
+      <label for="create-name">名前</label>
+      <input id="create-name" maxlength="60" autocomplete="off" required>
+      <p class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" data-cancel>やめる</button><button type="submit" class="primary">作って開く</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

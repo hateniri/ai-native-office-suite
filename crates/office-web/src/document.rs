@@ -1,4 +1,5 @@
 mod view;
+use crate::signing;
 use office_core::{Document, FileEdit, Format, content_hash, edit_file, load};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -83,6 +84,12 @@ pub struct View {
     pub content_hash: String,
 }
 
+fn digest(doc: &Document) -> Result<String, Error> {
+    let digest = content_hash(doc).map_err(|e| Error::new(422, e))?;
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("sha256:{hex}"))
+}
+
 fn revision(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -99,6 +106,13 @@ impl Editor {
     }
 
     pub fn open_with_view(path: &Path) -> Result<(Self, View), Error> {
+        let editor = Self::at(path)?;
+        let view = editor.get()?;
+        Ok((editor, view))
+    }
+
+    /// Select a file without reading it. Each request then reads it once.
+    pub(crate) fn at(path: &Path) -> Result<Self, Error> {
         let name = path
             .file_name()
             .ok_or_else(|| Error::new(422, "文書のファイル名を指定してください。"))?
@@ -111,12 +125,10 @@ impl Editor {
         if !path.is_file() {
             return Err(Error::new(422, "文書の通常ファイルを指定してください。"));
         }
-        let editor = Self { path, name, format };
-        let view = editor.get()?;
-        Ok((editor, view))
+        Ok(Self { path, name, format })
     }
 
-    fn decode(&self, bytes: &[u8]) -> Result<Document, Error> {
+    pub(crate) fn decode(&self, bytes: &[u8]) -> Result<Document, Error> {
         let doc = load(bytes).map_err(|e| Error::new(422, e))?;
         if doc.format() != self.format {
             return Err(Error::new(
@@ -132,13 +144,12 @@ impl Editor {
     }
 
     fn view(&self, doc: Document, revision: String) -> Result<View, Error> {
-        let digest = content_hash(&doc).map_err(|e| Error::new(422, e))?;
-        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let content_hash = digest(&doc)?;
         Ok(View {
             file_name: self.name.clone(),
             content: Content::from(doc),
             revision,
-            content_hash: format!("sha256:{hex}"),
+            content_hash,
         })
     }
 
@@ -151,15 +162,67 @@ impl Editor {
         self.view(self.decode(&bytes)?, revision(&bytes))
     }
 
-    pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
-        let original = fs::read(&self.path)?;
-        let base = revision(&original);
-        if base != request.base_revision {
+    pub(crate) fn document(&self) -> Result<Document, Error> {
+        self.decode(&fs::read(&self.path)?)
+    }
+
+    /// The stored bytes, provided they are still the ones the client has seen.
+    pub(crate) fn unchanged(&self, base_revision: &str) -> Result<Vec<u8>, Error> {
+        let bytes = fs::read(&self.path)?;
+        if revision(&bytes) != base_revision {
             return Err(Error::conflict());
         }
+        Ok(bytes)
+    }
+
+    pub fn signing(&self, action: Option<&signing::Action>) -> Result<signing::State, Error> {
+        let doc = self.document()?;
+        let hash = digest(&doc)?;
+        match action {
+            Some(action) => signing::act(&self.path, &doc, hash, action),
+            None => signing::state(&self.path, &doc, hash),
+        }
+    }
+
+    pub(crate) fn pdf_name(&self) -> String {
+        let stem = Path::new(&self.name).file_stem().unwrap_or_default();
+        format!("{}.pdf", stem.to_string_lossy())
+    }
+
+    /// Render the stored file with the office-pdf program installed beside this
+    /// one, so the bundled fonts are not embedded in every application.
+    pub fn pdf(&self) -> Result<Vec<u8>, Error> {
+        let program = std::env::current_exe()?
+            .with_file_name(format!("office-pdf{}", std::env::consts::EXE_SUFFIX));
+        if !program.is_file() {
+            return Err(Error::new(
+                503,
+                "PDF の書き出しには、office-web と同じ場所に office-pdf が必要です。",
+            ));
+        }
+        let id = office_core::Id::generate().map_err(|e| Error::new(500, e))?;
+        let output = std::env::temp_dir().join(format!("office-web-{id}.pdf"));
+        let run = std::process::Command::new(program)
+            .arg(&self.path)
+            .arg(&output)
+            .output()?;
+        let bytes = fs::read(&output);
+        let _ = fs::remove_file(&output);
+        if !run.status.success() {
+            let reason = String::from_utf8_lossy(&run.stderr);
+            return Err(Error::new(
+                422,
+                format!("PDF を書き出せませんでした。{}", reason.trim()),
+            ));
+        }
+        Ok(bytes?)
+    }
+
+    pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
+        let original = self.unchanged(&request.base_revision)?;
         let Some(bytes) = edit_file(&original, &request.edits).map_err(|e| Error::new(422, e))?
         else {
-            return self.view(self.decode(&original)?, base);
+            return self.view(self.decode(&original)?, revision(&original));
         };
         let next = self.view(self.decode(&bytes)?, revision(&bytes))?;
         self.replace(&bytes, &original)?;
@@ -168,10 +231,7 @@ impl Editor {
 
     /// Recalculate with the pending edits. Nothing is written.
     pub fn evaluate(&self, request: &SaveRequest) -> Result<Evaluation, Error> {
-        let original = fs::read(&self.path)?;
-        if revision(&original) != request.base_revision {
-            return Err(Error::conflict());
-        }
+        let original = self.unchanged(&request.base_revision)?;
         let edited = match edit_file(&original, &request.edits) {
             Ok(bytes) => bytes,
             Err(e) => {

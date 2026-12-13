@@ -1,10 +1,10 @@
 import { element } from "./dom.js";
-export function setupTemplates() {
+export function setupTemplates(base) {
     const panel = document.querySelector("#templates");
     const list = document.querySelector("#pack-list");
     const file = document.querySelector("#pack-file");
     const status = document.querySelector("#pack-status");
-    const api = "/api/templates";
+    const api = base + "/api/templates";
     panel.hidden = false;
     async function request(url, options) {
         const response = await fetch(url, options);

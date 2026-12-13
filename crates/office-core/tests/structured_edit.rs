@@ -267,3 +267,30 @@ fn display_formats_group_digits_keep_a_unit_and_leave_other_values_alone() {
         );
     }
 }
+
+#[test]
+fn document_table_cells_are_editable_without_changing_the_table() {
+    let source = include_bytes!("../../office-web/samples/contract.jmd");
+    let blocks = |bytes: &[u8]| match office_core::load(bytes).unwrap() {
+        office_core::Document::Doc(doc) => serde_json::to_value(doc.blocks).unwrap(),
+        _ => unreachable!(),
+    };
+    let before = blocks(source);
+    let table = before.as_array().unwrap().last().unwrap();
+    let cell = &table["children"][3]["children"][0];
+    let edit = |text: &str| {
+        serde_json::from_value(json!([
+            {"block_id": cell["id"], "inline_path": [0], "text": text}
+        ]))
+        .map(|edits: Vec<office_core::FileEdit>| office_core::edit_file(source, &edits))
+        .unwrap()
+    };
+    // Pipes and line breaks are escaped in the table source.
+    let name = "代表取締役　緑川 | 花子\n㊞";
+    let after = blocks(&edit(name).unwrap().unwrap());
+    let saved = after.as_array().unwrap().last().unwrap();
+    assert_eq!(saved["attrs"], table["attrs"]);
+    let mut expected = table["children"].clone();
+    expected[3]["children"][0]["content"][0]["text"] = json!(name);
+    assert_eq!(saved["children"], expected);
+}

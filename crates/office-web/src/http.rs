@@ -1,4 +1,8 @@
-use crate::document::{Editor, Error, SaveRequest, View};
+use crate::{
+    document::{Editor, Error, SaveRequest, View},
+    library::Library,
+};
+use serde::{Serialize, de::DeserializeOwned};
 use std::{
     borrow::Cow,
     io::{self, BufRead, Read, Write},
@@ -11,6 +15,41 @@ pub struct Reply {
     status: u16,
     media: &'static str,
     body: Cow<'static, [u8]>,
+    download: Option<String>,
+}
+
+/// What this server shares: one file, or every document in one folder.
+#[derive(Clone, Copy)]
+pub enum Site<'a> {
+    File(&'a Editor),
+    Folder(&'a Library),
+}
+
+/// Addresses accepted in the Host header. Anything else could be another site
+/// reaching this server through the reader's browser.
+pub struct Access {
+    pub port: u16,
+    /// The origin of a trusted reverse proxy, such as `https://host.example:8443`.
+    pub origin: Option<String>,
+}
+
+impl Access {
+    fn allows(&self, host: &str, origin: Option<&String>) -> bool {
+        let port = self.port;
+        let loopback = ["127.0.0.1", "localhost"].iter().any(|name| {
+            host.eq_ignore_ascii_case(&format!("{name}:{port}"))
+                || (port == 80 && host.eq_ignore_ascii_case(name))
+        });
+        let same = |own: &str| origin.is_none_or(|o| o.eq_ignore_ascii_case(own));
+        if loopback {
+            return same(&format!("http://{host}"));
+        }
+        self.origin.as_deref().is_some_and(|own| {
+            own.split_once("://")
+                .is_some_and(|(_, name)| host.eq_ignore_ascii_case(name))
+                && same(own)
+        })
+    }
 }
 
 impl Reply {
@@ -19,6 +58,7 @@ impl Reply {
             status: 200,
             media,
             body: Cow::Borrowed(bytes),
+            download: None,
         }
     }
     fn json(status: u16, body: Vec<u8>) -> Self {
@@ -26,13 +66,17 @@ impl Reply {
             status,
             media: "application/json; charset=utf-8",
             body: Cow::Owned(body),
+            download: None,
         }
     }
-    fn document(view: View) -> Result<Self, Error> {
+    fn value(value: &impl Serialize) -> Result<Self, Error> {
         Ok(Self::json(
             200,
-            serde_json::to_vec(&view).map_err(|e| Error::new(500, e))?,
+            serde_json::to_vec(value).map_err(|e| Error::new(500, e))?,
         ))
+    }
+    fn document(view: View) -> Result<Self, Error> {
+        Self::value(&view)
     }
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         let reason = match self.status {
@@ -47,21 +91,30 @@ impl Reply {
             415 => "Unsupported Media Type",
             422 => "Unprocessable Content",
             431 => "Request Header Fields Too Large",
+            503 => "Service Unavailable",
             _ => "Internal Server Error",
         };
         write!(
             out,
-            "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n\r\n",
+            "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n",
             self.status,
             self.media,
             self.body.len()
         )?;
+        if let Some(name) = &self.download {
+            write!(
+                out,
+                "Content-Disposition: attachment; filename*=UTF-8''{}\r\n",
+                percent_encoded(name)
+            )?;
+        }
+        out.write_all(b"\r\n")?;
         out.write_all(&self.body)
     }
 }
 
-pub fn handle(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Reply {
-    route(reader, editor, port).unwrap_or_else(|err| {
+pub fn handle(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Reply {
+    route(reader, site, access).unwrap_or_else(|err| {
         Reply::json(
             err.status,
             serde_json::json!({"error":err.message})
@@ -86,11 +139,7 @@ fn header_line(reader: &mut impl BufRead, remaining: &mut usize) -> Result<Strin
         .map_err(|_| Error::new(400, "ヘッダーの文字コードが不正です。"))
 }
 
-fn read_body(
-    reader: &mut impl BufRead,
-    headers: &std::collections::HashMap<String, String>,
-    limit: usize,
-) -> Result<Vec<u8>, Error> {
+fn read_body(reader: &mut impl BufRead, headers: &Headers, limit: usize) -> Result<Vec<u8>, Error> {
     if headers.contains_key("transfer-encoding") {
         return Err(Error::new(400, "Content-Length で送信してください。"));
     }
@@ -113,8 +162,17 @@ fn read_body(
     Ok(body)
 }
 
-fn pack_name(encoded: &str) -> Result<String, Error> {
-    let invalid = || Error::new(400, "パッケージのファイル名が不正です。");
+fn percent_encoded(name: &str) -> String {
+    name.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn file_name(encoded: &str) -> Result<String, Error> {
+    let invalid = || Error::new(400, "ファイル名が不正です。");
     let mut name = Vec::new();
     let mut bytes = encoded.bytes();
     while let Some(c) = bytes.next() {
@@ -145,7 +203,7 @@ fn pack_error(err: office_core::pack::Error) -> Error {
     Error::new(status, err)
 }
 
-fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply, Error> {
+fn route(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Result<Reply, Error> {
     let mut remaining = MAX_HEADERS;
     let first = header_line(reader, &mut remaining)?;
     let mut words = first.split_whitespace();
@@ -154,7 +212,7 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
     else {
         return Err(Error::new(400, "リクエスト行が不正です。"));
     };
-    let mut headers = std::collections::HashMap::new();
+    let mut headers = Headers::new();
     loop {
         let line = header_line(reader, &mut remaining)?;
         if line.is_empty() {
@@ -173,48 +231,96 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
         }
     }
     let host = headers.get("host").map(String::as_str).unwrap_or("");
-    let loopback = ["127.0.0.1", "localhost"].iter().any(|name| {
-        host.eq_ignore_ascii_case(&format!("{name}:{port}"))
-            || (port == 80 && host.eq_ignore_ascii_case(name))
-    });
-    if !loopback
-        || headers
-            .get("origin")
-            .is_some_and(|o| !o.eq_ignore_ascii_case(&format!("http://{host}")))
-    {
+    if !access.allows(host, headers.get("origin")) {
         return Err(Error::new(
             403,
             "この文書を開いたローカルのアドレスから操作してください。",
         ));
     }
+    if let Some(asset) = asset(path) {
+        return match method {
+            "GET" => Ok(asset),
+            _ => Err(not_allowed()),
+        };
+    }
+    let library = match site {
+        Site::File(editor) => return document_route(reader, &headers, method, path, editor, None),
+        Site::Folder(library) => library,
+    };
+    if let Some((name, rest)) = path.strip_prefix("/files/").and_then(|p| p.split_once('/')) {
+        let editor = library.editor(&file_name(name)?)?;
+        let path = format!("/{rest}");
+        return document_route(reader, &headers, method, &path, &editor, Some(library));
+    }
+    match (method, path) {
+        ("GET", "/") => Ok(Reply::asset(
+            "text/html; charset=utf-8",
+            include_bytes!("../ui/home.html"),
+        )),
+        ("GET", "/api/library") => Reply::value(&serde_json::json!({"files":library.entries()?})),
+        ("POST", "/api/library") => {
+            let request = json_body(reader, &headers)?;
+            Reply::value(&serde_json::json!({"name":library.create(&request)?}))
+        }
+        (_, "/" | "/api/library") => Err(not_allowed()),
+        _ => Err(not_found()),
+    }
+}
+
+fn not_allowed() -> Error {
+    Error::new(405, "この操作は使用できません。")
+}
+fn not_found() -> Error {
+    Error::new(404, "指定のページはありません。")
+}
+
+fn asset(path: &str) -> Option<Reply> {
+    const SCRIPT: &str = "text/javascript; charset=utf-8";
+    let (media, bytes): (_, &[u8]) = match path {
+        "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
+        "/app.js" => (SCRIPT, include_bytes!("../ui/app.js")),
+        "/dom.js" => (SCRIPT, include_bytes!("../ui/dom.js")),
+        "/grid.js" => (SCRIPT, include_bytes!("../ui/grid.js")),
+        "/home.js" => (SCRIPT, include_bytes!("../ui/home.js")),
+        "/sheets.js" => (SCRIPT, include_bytes!("../ui/sheets.js")),
+        "/signing.js" => (SCRIPT, include_bytes!("../ui/signing.js")),
+        "/templates.js" => (SCRIPT, include_bytes!("../ui/templates.js")),
+        _ => return None,
+    };
+    Some(Reply::asset(media, bytes))
+}
+
+type Headers = std::collections::HashMap<String, String>;
+
+fn json_body<T: DeserializeOwned>(
+    reader: &mut impl BufRead,
+    headers: &Headers,
+) -> Result<T, Error> {
+    if !headers
+        .get("content-type")
+        .and_then(|h| h.split(';').next())
+        .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
+    {
+        return Err(Error::new(415, "JSON のリクエストが必要です。"));
+    }
+    let body = read_body(reader, headers, MAX_BODY)?;
+    serde_json::from_slice(&body)
+        .map_err(|e| Error::new(400, format!("編集データが不正です ({e})")))
+}
+
+/// Requests about one document. Only a folder can hold a copy beside it.
+fn document_route(
+    reader: &mut impl BufRead,
+    headers: &Headers,
+    method: &str,
+    path: &str,
+    editor: &Editor,
+    library: Option<&Library>,
+) -> Result<Reply, Error> {
     match (method, path) {
         ("GET", "/") => Ok(Reply::asset(
             "text/html; charset=utf-8",
             include_bytes!("../ui/index.html"),
-        )),
-        ("GET", "/style.css") => Ok(Reply::asset(
-            "text/css; charset=utf-8",
-            include_bytes!("../ui/style.css"),
-        )),
-        ("GET", "/app.js") => Ok(Reply::asset(
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/app.js"),
-        )),
-        ("GET", "/dom.js") => Ok(Reply::asset(
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/dom.js"),
-        )),
-        ("GET", "/sheets.js") => Ok(Reply::asset(
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/sheets.js"),
-        )),
-        ("GET", "/grid.js") => Ok(Reply::asset(
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/grid.js"),
-        )),
-        ("GET", "/templates.js") => Ok(Reply::asset(
-            "text/javascript; charset=utf-8",
-            include_bytes!("../ui/templates.js"),
         )),
         ("GET", "/api/templates") => {
             let packs = editor.packs().list().map_err(pack_error)?;
@@ -230,9 +336,9 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
                     "パッケージは application/octet-stream で送信してください。",
                 ));
             }
-            let name = pack_name(&path["/api/templates/packs/".len()..])?;
+            let name = file_name(&path["/api/templates/packs/".len()..])?;
             // ZIP headers and compressed data have a separate transport budget.
-            let bytes = read_body(reader, &headers, 512 << 20)?;
+            let bytes = read_body(reader, headers, 512 << 20)?;
             let pack = editor.packs().import(&name, &bytes).map_err(pack_error)?;
             Ok(Reply::json(200, pack.to_string().into_bytes()))
         }
@@ -244,32 +350,34 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             Ok(Reply::json(200, b"{}".to_vec()))
         }
         ("GET", "/api/document") => Reply::document(editor.get()?),
-        ("POST", "/api/document" | "/api/evaluate") => {
-            if !headers
-                .get("content-type")
-                .and_then(|h| h.split(';').next())
-                .is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"))
-            {
-                return Err(Error::new(415, "JSON のリクエストが必要です。"));
-            }
-            let body = read_body(reader, &headers, MAX_BODY)?;
-            let request: SaveRequest = serde_json::from_slice(&body)
-                .map_err(|e| Error::new(400, format!("編集データが不正です ({e})")))?;
-            if path == "/api/evaluate" {
-                let result = editor.evaluate(&request)?;
-                return Ok(Reply::json(
-                    200,
-                    serde_json::to_vec(&result).map_err(|e| Error::new(500, e))?,
-                ));
-            }
+        ("POST", "/api/document") => {
+            let request: SaveRequest = json_body(reader, headers)?;
             Reply::document(editor.save(&request)?)
         }
-        (
-            _,
-            "/" | "/app.js" | "/dom.js" | "/grid.js" | "/sheets.js" | "/style.css"
-            | "/api/document" | "/api/evaluate",
-        ) => Err(Error::new(405, "この操作は使用できません。")),
-        _ => Err(Error::new(404, "指定のページはありません。")),
+        ("POST", "/api/evaluate") => {
+            let request: SaveRequest = json_body(reader, headers)?;
+            Reply::value(&editor.evaluate(&request)?)
+        }
+        ("GET", "/api/signing") => Reply::value(&editor.signing(None)?),
+        ("POST", "/api/signing") => {
+            let action = json_body(reader, headers)?;
+            Reply::value(&editor.signing(Some(&action))?)
+        }
+        ("GET", "/api/pdf") => Ok(Reply {
+            status: 200,
+            media: "application/pdf",
+            body: Cow::Owned(editor.pdf()?),
+            download: Some(editor.pdf_name()),
+        }),
+        ("POST", "/api/copy") if library.is_some() => {
+            let request = json_body(reader, headers)?;
+            let name = library.expect("folder").copy(editor, &request)?;
+            Reply::value(&serde_json::json!({"name":name}))
+        }
+        (_, "/" | "/api/document" | "/api/evaluate" | "/api/signing" | "/api/pdf") => {
+            Err(not_allowed())
+        }
+        _ => Err(not_found()),
     }
 }
 

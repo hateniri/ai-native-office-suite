@@ -269,7 +269,29 @@ cargo test --locked --manifest-path "$app" --no-default-features
 
 ## ブラウザーで文書・表・スライドを編集する
 
-`office-web` は起動時に選んだ1ファイルを開きます。拡張子と内容が一致する `.jmd`・`.jsheet`・`.jslide` に対応し、単体テキストと ZIP パッケージのどちらも元の形式で保存します。週報はコピーを作って起動できます。
+### 入口から始める
+
+フォルダーを指定すると、JK文章・JK表計算・JKプレゼン・JK契約書の4つが並ぶ入口が開きます。文書のないフォルダーには、サンプルを1点ずつ作ります。
+
+```sh
+cargo build --locked --release -p office-web -p office-pdf
+target/release/office-web --folder ~/帳場 3000
+```
+
+- 入口では、フォルダーの直下にある文書を道具ごとに一覧します。記名押印欄のある文書は契約書に入ります。
+- 「新しい…を作る」は、サンプルと同じ内容の文書に新しい名前を付けて作ります。
+- 文書の「ファイル」から、別名での保存と PDF の書き出しができます。PDF には `office-web` と同じ場所の `office-pdf` を使います。
+- 保存していない変更があるまま一覧へ戻ると、破棄してよいかを確認します。
+
+他の端末から使うときは、HTTPS の中継（リバースプロキシー）を前に置き、ブラウザーで開くアドレスを `--origin https://名前:ポート` で指定します。本体は常に `127.0.0.1` で待ち受け、指定した名前以外からの操作を拒否します。**ログインの仕組みはないため、開ける人を中継側で限ってください。**
+
+```sh
+office-web --folder ~/帳場 --origin https://my-pc.example.ts.net:18107 18107
+```
+
+### 1つのファイルを開く
+
+`office-web` にファイルを指定すると、その1ファイルを開きます。拡張子と内容が一致する `.jmd`・`.jsheet`・`.jslide` に対応し、単体テキストと ZIP パッケージのどちらも元の形式で保存します。週報はコピーを作って起動できます。
 
 ```sh
 cp tests/fixtures/weekly-report.jmd /tmp/weekly-report.jmd
@@ -284,7 +306,17 @@ cargo run --locked -p office-web -- /tmp/weekly-report.jmd 3000
 2. 「編集」で見出し・段落・リスト項目の入力欄が開きます。ルビの親文字と読み、リンクの表示名、書式のある文字列は個別に直せます。閲覧に切り替えると、保存前の内容も確認できます。
 3. 「保存」または Ctrl+S（macOS は ⌘+S）で同じファイルに反映し、画面に内容の SHA-256 を表示します。変更がなければ入力ファイルのバイト列を維持します。変更時はコアが正規形で書き戻すため、手書きの記号やフロントマターの書式・コメントは正規化の対象になります。
 
-未知のディレクティブは「原文を保持」から確認できます。表・参照・埋め込みは閲覧用です。保存して再度開いたときに構造や未知の値が失われる編集はエラーになります。他のタブやツールが先にファイルを更新した場合は、入力欄の変更を控えてからページを再読み込みしてください。
+未知のディレクティブは「原文を保持」から確認できます。表のセルも書き換えられます。参照・埋め込みは閲覧用です。保存して再度開いたときに構造や未知の値が失われる編集はエラーになります。他のタブやツールが先にファイルを更新した場合は、入力欄の変更を控えてからページを再読み込みしてください。
+
+### 契約書（.jmd）
+
+記名押印欄のある文書は契約書として扱い、末尾に当事者ごとの欄を表示します。欄の書き方は [FORMAT_SPEC 3.4](docs/FORMAT_SPEC.md) にあります。「署名」を選ぶと、次の順に進みます。
+
+1. 署名者の氏名と順番を確かめ、「この順番で署名を始める」を選びます。
+2. 番の来た署名者が内容への合意を選び、「記名押印する」を選ぶと、その人の欄に印が付きます。
+3. 全員が終わると完了です。途中で契約書の内容が変わると、それまでの記録は無効になり、最初からやり直します。
+
+**この画面は流れを確かめるためのものです。** 本人確認、相手への送付、法的な電子署名は行いません。記録は文書と同じフォルダーの `.signing/` に置き、契約書のファイルと PDF には入りません。
 
 ### 表（.jsheet）
 
@@ -324,9 +356,9 @@ cargo run --locked -p office-web -- /tmp/proposal.jslide 3000
 
 ### 実装と動作確認
 
-`GET /api/document` はファイル名、`format`、ヘッダー、元バイト列の `revision`、正規形の `content_hash` と、形式に応じて `blocks`・`sheets`・`slides` を返します。`sheets` の `display` は計算と書式を反映した表示文字列、`figures` は名前付きの帳票セルです。`POST /api/evaluate` は同じ `base_revision` と `edits` を受け取り、ファイルに書かずに計算結果を返します。保存できない編集は `rejected` に理由が入ります。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。本文はブロック ULID とインライン位置、表のセルはシート・行・列の ULID、帳票セルはシート ULID とセル参照で指定します。数値は API 上で `{"kind":"number","value":"3.25"}` のように渡し、JSON ファイルには数値として保存します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit/structured.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
+`GET /api/document` はファイル名、`format`、ヘッダー、元バイト列の `revision`、正規形の `content_hash` と、形式に応じて `blocks`・`sheets`・`slides` を返します。`sheets` の `display` は計算と書式を反映した表示文字列、`figures` は名前付きの帳票セルです。フォルダーを開いたときは、一覧が `GET /api/library`、新規作成が `POST /api/library`、各文書の API が `/files/<ファイル名>/api/` の下にあります。`POST /api/evaluate` は同じ `base_revision` と `edits` を受け取り、ファイルに書かずに計算結果を返します。保存できない編集は `rejected` に理由が入ります。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。本文はブロック ULID とインライン位置、表のセルはシート・行・列の ULID、帳票セルはシート ULID とセル参照で指定します。数値は API 上で `{"kind":"number","value":"3.25"}` のように渡し、JSON ファイルには数値として保存します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit/structured.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
 
-UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは TypeScript を編集し、`tsc -p crates/office-web/ui` で同梱の JavaScript を更新します。[画面と保存操作](crates/office-web/ui/app.ts)・[シートの表示と操作](crates/office-web/ui/sheets.ts)・[セルの移動と入力の読み取り](crates/office-web/ui/grid.ts)
+UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは TypeScript を編集し、`tsc -p crates/office-web/ui` で同梱の JavaScript を更新します。[画面と保存操作](crates/office-web/ui/app.ts)・[シートの表示と操作](crates/office-web/ui/sheets.ts)・[セルの移動と入力の読み取り](crates/office-web/ui/grid.ts)・[入口](crates/office-web/ui/home.ts)・[署名の流れ](crates/office-web/ui/signing.ts)
 
 ```sh
 cargo test --locked --workspace

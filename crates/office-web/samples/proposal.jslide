@@ -1,0 +1,402 @@
+{
+  "format": "jslide",
+  "format_version": "1.0",
+  "id": "01KCD10000000000000000000B",
+  "meta": {
+    "title": "点検記録のデジタル化 ご提案",
+    "description": "紙の点検表をタブレット入力に置き換える提案。数値と会社名は架空です。",
+    "language": "ja-JP",
+    "created_at": "2026-12-14T09:00:00+09:00",
+    "updated_at": "2026-12-14T09:00:00+09:00",
+    "tags": [
+      "提案",
+      "サンプル"
+    ]
+  },
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "theme": "business-default",
+  "layouts": [],
+  "slides": [
+    {
+      "id": "01KCD1000000000000000D0030",
+      "layout": "title",
+      "title": "点検記録のデジタル化 ご提案",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000D0010",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "青葉設備株式会社 御中"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000D0020",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "2026年12月14日"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "あいさつの後、今日の結論を先に伝える。",
+      "hidden": false
+    },
+    {
+      "id": "01KCD1000000000000000D00B0",
+      "layout": "title-and-body",
+      "title": "いまの困りごと",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000D0040",
+              "type": "list",
+              "attrs": {
+                "ordered": false
+              },
+              "children": [
+                {
+                  "id": "01KCD1000000000000000D0050",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D0060",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "紙の点検表を、事務所で打ち直している"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D0070",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D0080",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "写真と点検表が別々で、探すのに時間がかかる"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D0090",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D00A0",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "記入もれに気づくのが翌日になる"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "現場の声として、打ち直しに1日約40分かかっている話をする。",
+      "hidden": false
+    },
+    {
+      "id": "01KCD1000000000000000D00Y0",
+      "layout": "title-and-body",
+      "title": "ご提案",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000D00C0",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "現場でタブレットに入力し、その場で報告書にします。",
+                  "marks": [
+                    "bold"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000D00D0",
+              "type": "table",
+              "attrs": {
+                "caption": "導入の前と後"
+              },
+              "children": [
+                {
+                  "id": "01KCD1000000000000000D00E0",
+                  "type": "table_row",
+                  "attrs": {
+                    "header": true
+                  },
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D00F0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "作業"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00G0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "いま"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00H0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "導入後"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D00J0",
+                  "type": "table_row",
+                  "attrs": {
+                    "header": false
+                  },
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D00K0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "記入と清書"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00M0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "40分"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00N0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "10分"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D00P0",
+                  "type": "table_row",
+                  "attrs": {
+                    "header": false
+                  },
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D00Q0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "写真の整理"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00R0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "20分"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00S0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "自動"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D00T0",
+                  "type": "table_row",
+                  "attrs": {
+                    "header": false
+                  },
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D00V0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "記入もれの確認"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00W0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "翌日"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "01KCD1000000000000000D00X0",
+                      "type": "table_cell",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "その場"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "数値は試算であることを必ず伝える。",
+      "hidden": false
+    },
+    {
+      "id": "01KCD1000000000000000D0170",
+      "layout": "title-and-body",
+      "title": "進め方",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000D00Z0",
+              "type": "list",
+              "attrs": {
+                "ordered": true
+              },
+              "children": [
+                {
+                  "id": "01KCD1000000000000000D0100",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D0110",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "1月：2つの現場で試す"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D0120",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D0130",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "2月：点検表を御社の様式に合わせる"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "01KCD1000000000000000D0140",
+                  "type": "list_item",
+                  "children": [
+                    {
+                      "id": "01KCD1000000000000000D0150",
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "t": "text",
+                          "text": "3月：全現場で始める"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000D0160",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "まず1月の試行について、対象の現場をお決めください。"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "次回の打ち合わせ日をその場で決める。",
+      "hidden": false
+    }
+  ]
+}

@@ -1,25 +1,31 @@
 import { setupTemplates } from "./templates.js";
-import { element } from "./dom.js";
+import { element, nameDialog, request as webRequest, toolNames } from "./dom.js";
+import { SigningPanel, signatureField } from "./signing.js";
 import { SheetGrid } from "./sheets.js";
 const desktop = window.__TAURI__?.core;
 function byId(id) {
     return document.getElementById(id);
 }
+/** "/files/<name>" when the document belongs to a folder, otherwise empty. */
+const base = /^\/files\/[^/]+/.exec(location.pathname)?.[0] ?? "";
 let model;
 let editing = false;
+let signing = false;
+let leaving = false;
 let busy;
 const changes = new Map();
 const grid = new SheetGrid({
     evaluate: edits => {
         const request = { base_revision: model.revision, edits };
         return desktop ? desktop.invoke("evaluate_document", { selection: model.selection, request })
-            : webRequest("/api/evaluate", request);
+            : webRequest(base + "/api/evaluate", request);
     },
     changed: dirty, failed: showError,
 });
 const hasChanges = () => changes.size > 0 || grid.dirty();
 const readButton = byId("read");
 const editButton = byId("edit");
+const signButton = byId("sign");
 const saveButton = byId("save");
 const openButton = byId("open-file");
 const sampleButton = byId("open-sample");
@@ -30,6 +36,20 @@ const receipt = byId("receipt");
 const errorBox = byId("error");
 const mobile = matchMedia("(max-width: 760px)");
 byId("outline").open = !mobile.matches;
+const signingBox = byId("signing");
+const panel = new SigningPanel({
+    request: payload => webRequest(base + "/api/signing", payload),
+    ready: async () => !hasChanges() || (confirm("未保存の変更を保存してから続けますか？") && await save()),
+    changed: () => { if (model && !editing)
+        render(); },
+    failed: showError,
+});
+signingBox.append(panel.element);
+const isSignature = (b) => b.type === "table" && Array.isArray(b.attrs?.classes) && b.attrs.classes.includes("signature");
+const isContract = (view) => view.format === "jmd" && view.blocks.some(isSignature);
+function toolOf(view) {
+    return isContract(view) ? "contract" : { jmd: "document", jsheet: "sheet", jslide: "slides" }[view.format];
+}
 function key(id, path, part) {
     return [id, ...path, part].join("-");
 }
@@ -38,8 +58,9 @@ function current(id, path, part, original = "") {
 }
 function controls() {
     openButton.disabled = sampleButton.disabled = !!busy;
-    readButton.disabled = editButton.disabled = saveButton.disabled = !!busy || !model;
-    readButton.setAttribute("aria-pressed", String(!editing));
+    readButton.disabled = editButton.disabled = signButton.disabled = saveButton.disabled = !!busy || !model;
+    readButton.setAttribute("aria-pressed", String(!editing && !signing));
+    signButton.setAttribute("aria-pressed", String(signing));
     editButton.setAttribute("aria-pressed", String(editing));
     status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
         !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : hasChanges() ? "未保存の変更あり" : "保存済み";
@@ -219,6 +240,11 @@ function blockNode(b, inItem = false) {
                 root.append(inlineNodes([{ t: "text", text: "" }], b.id, editing ? "箇条書きの本文" : undefined));
             break;
         case "table": {
+            if (!editing && isSignature(b)) {
+                const rows = children.map(row => (row.children ?? []).map(cell => textOf(cell.content ?? [], cell.id)));
+                root = signatureField(rows[0] ?? [], rows.slice(1), panel.state);
+                break;
+            }
             root = element("div", undefined, "table-wrap");
             const table = element("table");
             if (typeof a.caption === "string")
@@ -236,7 +262,7 @@ function blockNode(b, inItem = false) {
                         td.className = "align-" + align[n];
                     const content = cell.content ?? [];
                     const nested = cell.children ?? [];
-                    if (model?.format === "jslide" && editing && cell.type === "table_cell" && (content.length || !nested.length)) {
+                    if (editing && cell.type === "table_cell" && (content.length || !nested.length)) {
                         const runs = hasEditableText(content) ? content : [...content, { t: "text", text: "" }];
                         td.append(inlineNodes(runs, cell.id, "表のセル " + (tr.rowIndex + 1) + " 行 " + (n + 1) + " 列"));
                     }
@@ -346,6 +372,11 @@ function render() {
         jslide: "タイトル、本文、発表者ノートを編集し、「保存」で反映します。" }[model.format];
     byId("edit-hint").hidden = !editing || model.format === "jsheet";
     document.body.classList.toggle("sheet-mode", model.format === "jsheet");
+    document.body.classList.toggle("sign-mode", signing);
+    signButton.hidden = !!desktop || !isContract(model);
+    signingBox.hidden = !signing;
+    if (!desktop)
+        byId("tool-name").textContent = toolNames[toolOf(model)];
     toc.replaceChildren();
     const blocks = byId("blocks");
     switch (model.format) {
@@ -375,19 +406,10 @@ function showError(e) {
     errorBox.hidden = false;
 }
 function webDocument(payload) {
-    return webRequest("/api/document", payload);
+    return webRequest(base + "/api/document", payload);
 }
-async function webRequest(url, payload) {
-    const res = await fetch(url, payload && {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!res.ok)
-        throw new Error(data.error ?? "文書を読み書きできませんでした。");
-    return data;
-}
-function mode(next) {
-    if (next === editing || !model || busy)
+function mode(next, sign = false) {
+    if ((next === editing && sign === signing) || !model || busy)
         return;
     if (model.format === "jsheet") {
         if (!grid.commit())
@@ -398,14 +420,36 @@ function mode(next) {
         return;
     }
     editing = next;
+    signing = sign;
     render();
+    if (sign) {
+        panel.element.querySelector("h2")?.focus({ preventScroll: true });
+        if (mobile.matches)
+            signingBox.scrollIntoView();
+    }
+}
+/** Marks belong to the stored contract, so they are read again after each save. */
+async function loadSigning() {
+    if (!model || desktop || !isContract(model)) {
+        panel.clear();
+        return;
+    }
+    try {
+        await panel.load();
+    }
+    catch (e) {
+        showError(e);
+    }
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
 function show(view) {
     model = view;
     editing = view.format === "jsheet";
+    signing = false;
     changes.clear();
+    panel.clear();
     render();
+    void loadSigning();
     if (view.format === "jsheet")
         grid.focus();
 }
@@ -434,7 +478,7 @@ async function openFile(command) {
 }
 async function save() {
     if (!model || busy || !grid.commit())
-        return;
+        return false;
     const active = document.activeElement;
     const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
         [active.selectionStart, active.selectionEnd] : null;
@@ -444,7 +488,7 @@ async function save() {
     controls();
     try {
         if (!await grid.settle())
-            return;
+            return false;
         const request = { base_revision: model.revision, edits: [...changes.values(), ...grid.edits()] };
         model = desktop ? await desktop.invoke("save_document", { selection: model.selection, request })
             : await webDocument(request);
@@ -452,9 +496,12 @@ async function save() {
         render();
         byId("hash").textContent = model.content_hash;
         receipt.hidden = false;
+        await loadSigning();
+        return true;
     }
     catch (e) {
         showError(e);
+        return false;
     }
     finally {
         busy = undefined;
@@ -470,7 +517,66 @@ async function save() {
 }
 readButton.addEventListener("click", () => mode(false));
 editButton.addEventListener("click", () => mode(true));
+signButton.addEventListener("click", () => mode(false, true));
 saveButton.addEventListener("click", save);
+const fileMenu = byId("file-menu");
+const homeLink = byId("home");
+fileMenu.hidden = !!desktop;
+homeLink.hidden = byId("save-as").hidden = !base;
+homeLink.addEventListener("click", e => {
+    // Safari on iOS does not ask before leaving, so ask here in every browser.
+    if (hasChanges() && !confirm("保存していない変更があります。破棄して一覧へ戻りますか？")) {
+        e.preventDefault();
+        return;
+    }
+    leaving = true;
+});
+document.addEventListener("click", e => { if (!fileMenu.contains(e.target))
+    fileMenu.open = false; });
+fileMenu.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+        fileMenu.open = false;
+        fileMenu.querySelector("summary").focus();
+    }
+});
+const askCopyName = nameDialog(byId("copy"), async (name) => {
+    if (!model)
+        return;
+    const copy = await webRequest(base + "/api/copy", { name, base_revision: model.revision, edits: [...changes.values(), ...grid.edits()] });
+    leaving = true;
+    location.href = "/files/" + encodeURIComponent(copy.name) + "/";
+});
+byId("save-as").addEventListener("click", async () => {
+    fileMenu.open = false;
+    if (!model || busy || !grid.commit() || !await grid.settle())
+        return;
+    askCopyName(model.file_name.replace(/\.[^.]+$/, "") + " のコピー");
+});
+byId("export-pdf").addEventListener("click", async () => {
+    fileMenu.open = false;
+    if (!model || busy)
+        return;
+    if (hasChanges() && !(confirm("未保存の変更を保存してから PDF を書き出しますか？") && await save()))
+        return;
+    errorBox.hidden = true;
+    status.textContent = "PDF を作成中…";
+    try {
+        const res = await fetch(base + "/api/pdf");
+        if (!res.ok)
+            throw new Error((await res.json()).error);
+        const link = element("a");
+        link.href = URL.createObjectURL(await res.blob());
+        link.download = model.file_name.replace(/\.[^.]+$/, "") + ".pdf";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    }
+    catch (e) {
+        showError(e);
+    }
+    finally {
+        controls();
+    }
+});
 openButton.hidden = sampleButton.hidden = !desktop;
 openButton.addEventListener("click", () => openFile("open_document"));
 sampleButton.addEventListener("click", () => openFile("open_sample"));
@@ -481,7 +587,7 @@ document.addEventListener("keydown", e => {
     }
 });
 window.addEventListener("beforeunload", e => {
-    if (hasChanges()) {
+    if (hasChanges() && !leaving) {
         e.preventDefault();
         e.returnValue = "";
     }
@@ -508,5 +614,5 @@ async function loadDocument() {
     }
 }
 void loadDocument();
-if (location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname))
-    setupTemplates();
+if (!desktop)
+    setupTemplates(base);

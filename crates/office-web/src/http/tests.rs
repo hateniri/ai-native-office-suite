@@ -1,5 +1,5 @@
 use super::*;
-use office_core::Id;
+use office_core::{Id, load};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -7,6 +7,11 @@ const REPORT: &[u8] = include_bytes!("../../../../tests/fixtures/weekly-report.j
 const INVOICE: &[u8] = include_bytes!("../../../../tests/fixtures/invoice.jsheet");
 const PROPOSAL: &[u8] = include_bytes!("../../../../tests/fixtures/proposal.jslide");
 const GOLDEN: &str = "sha256:c7a21cc7a9bec37de6639f963d4a074768a692630d7034c83ff8bb9467f2d435";
+
+const LOCAL: Access = Access {
+    port: 3000,
+    origin: None,
+};
 
 struct Sample {
     directory: PathBuf,
@@ -42,7 +47,7 @@ impl Sample {
             body.len()
         );
         let request = head + &body;
-        handle(&mut request.as_bytes(), &self.editor, 3000)
+        handle(&mut request.as_bytes(), Site::File(&self.editor), &LOCAL)
     }
     fn save(&self, model: &Value, edits: Value) -> Reply {
         self.request(
@@ -99,6 +104,7 @@ fn serves_the_bundled_ui_and_document_model() {
         ("/app.js", "/api/document"),
         ("/sheets.js", "SheetGrid"),
         ("/grid.js", "parseInput"),
+        ("/signing.js", "SigningPanel"),
         ("/dom.js", "createElement"),
         ("/style.css", ".paper"),
     ] {
@@ -870,4 +876,280 @@ fn rich_cells_show_their_text_and_stay_protected() {
     let saved: Value = serde_json::from_slice(&fs::read(&sample.file).unwrap()).unwrap();
     assert_eq!(saved["sheets"][1], source["sheets"][1]);
     assert_eq!(shown(&sample.model(), "A3")["text"], "498,400 円");
+}
+
+struct Folder {
+    directory: PathBuf,
+    library: Library,
+}
+impl Folder {
+    fn new() -> Self {
+        let directory =
+            std::env::temp_dir().join(format!("office-web-folder-{}", Id::generate().unwrap()));
+        let library = Library::open(&directory).unwrap();
+        Self { directory, library }
+    }
+    fn raw(&self, head: &str, access: &Access) -> Reply {
+        handle(&mut head.as_bytes(), Site::Folder(&self.library), access)
+    }
+    fn request(&self, method: &str, path: &str, payload: Option<&Value>) -> (u16, Value) {
+        let body = payload.map(Value::to_string).unwrap_or_default();
+        let reply = self.raw(
+            &format!(
+                "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:3000\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ),
+            &LOCAL,
+        );
+        (
+            reply.status,
+            serde_json::from_slice(&reply.body).unwrap_or(Value::Null),
+        )
+    }
+    fn ok(&self, method: &str, path: &str, payload: Option<&Value>) -> Value {
+        let (status, body) = self.request(method, path, payload);
+        assert_eq!(status, 200, "{method} {path}: {body}");
+        body
+    }
+    fn entries(&self) -> Vec<Value> {
+        self.ok("GET", "/api/library", None)["files"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+    /// The address of the sample belonging to one tool.
+    fn sample(&self, tool: &str) -> String {
+        let entry = self.entries().into_iter().find(|e| e["tool"] == tool);
+        address(entry.unwrap()["name"].as_str().unwrap())
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+fn address(name: &str) -> String {
+    format!("/files/{}/api", percent_encoded(name))
+}
+
+#[test]
+fn a_new_folder_offers_one_sample_for_each_of_the_four_tools() {
+    let folder = Folder::new();
+    let mut tools: Vec<_> = folder
+        .entries()
+        .iter()
+        .map(|e| e["tool"].as_str().unwrap().to_owned())
+        .collect();
+    tools.sort();
+    assert_eq!(tools, ["contract", "document", "sheet", "slides"]);
+    let mut ids = Vec::new();
+    for tool in tools {
+        let view = folder.ok("GET", &format!("{}/document", folder.sample(&tool)), None);
+        assert!(view["header"]["title"].is_string());
+        let name = view["file_name"].as_str().unwrap();
+        let doc = load(&fs::read(folder.directory.join(name)).unwrap());
+        ids.push(doc.unwrap().id().to_string());
+    }
+    let other = Folder::new();
+    for entry in other.entries() {
+        let bytes = fs::read(other.directory.join(entry["name"].as_str().unwrap())).unwrap();
+        assert!(!ids.contains(&load(&bytes).unwrap().id().to_string()));
+    }
+    // A removed sample stays removed, and a damaged file is listed with its reason.
+    fs::remove_file(folder.directory.join("見積書サンプル.jsheet")).unwrap();
+    fs::write(folder.directory.join("壊れた表.jsheet"), b"{").unwrap();
+    fs::write(folder.directory.join("メモ.txt"), b"x").unwrap();
+    Library::open(&folder.directory).unwrap();
+    let entries = folder.entries();
+    assert_eq!(entries.len(), 4);
+    let damaged = entries.iter().find(|e| e["name"] == "壊れた表.jsheet");
+    assert!(damaged.unwrap()["error"].is_string() && damaged.unwrap()["tool"].is_null());
+}
+
+#[test]
+fn documents_are_created_and_copied_without_replacing_any_file() {
+    let folder = Folder::new();
+    for (tool, name) in [
+        ("document", "議事録.jmd"),
+        ("sheet", "議事録.jsheet"),
+        ("slides", "議事録.jslide"),
+        ("contract", "覚書: \"A\".jmd"),
+    ] {
+        let title = name.rsplit_once('.').unwrap().0;
+        let request = json!({"tool":tool, "title":title});
+        if tool == "contract" {
+            assert_eq!(
+                folder.request("POST", "/api/library", Some(&request)).0,
+                422
+            );
+            continue;
+        }
+        let made = folder.ok("POST", "/api/library", Some(&request));
+        assert_eq!(made["name"], name);
+        let view = folder.ok("GET", &format!("{}/document", address(name)), None);
+        assert_eq!(view["header"]["title"], "議事録");
+        let (status, body) = folder.request("POST", "/api/library", Some(&request));
+        assert_eq!(status, 409);
+        assert!(body["error"].as_str().unwrap().contains(name));
+    }
+    let api = folder.sample("sheet");
+    let source = folder.directory.join("議事録.jmd");
+    let original = fs::read(&source).unwrap();
+    let api_doc = address("議事録.jmd");
+    let view = folder.ok("GET", &format!("{api_doc}/document"), None);
+    let copy = |name: &str, revision: &Value| {
+        folder.request(
+            "POST",
+            &format!("{api_doc}/copy"),
+            Some(&json!({"name":name, "base_revision":revision, "edits":[heading(&view, "写し")]})),
+        )
+    };
+    assert_eq!(copy("写し.jmd", &view["revision"]).1["name"], "写し.jmd");
+    let copied = folder.ok("GET", &format!("{}/document", address("写し.jmd")), None);
+    assert_eq!(copied["blocks"][0]["content"][0]["text"], "写し");
+    assert_eq!(fs::read(&source).unwrap(), original);
+    let id = |path: PathBuf| load(&fs::read(path).unwrap()).unwrap().id();
+    assert_ne!(id(source.clone()), id(folder.directory.join("写し.jmd")));
+    assert_eq!(copy("写し", &view["revision"]).0, 409);
+    assert_eq!(copy("別の写し", &json!("0")).0, 409);
+    for name in [
+        "",
+        "../外",
+        "a/b",
+        ".隠し",
+        "a:b",
+        "改\n行",
+        &"長".repeat(61),
+    ] {
+        assert_eq!(copy(name, &view["revision"]).0, 422, "{name}");
+    }
+    assert_eq!(folder.entries().len(), 8);
+    assert_ne!(api, api_doc);
+}
+
+#[test]
+fn a_folder_serves_only_its_own_documents_to_the_addresses_it_was_given() {
+    let folder = Folder::new();
+    let outside = Sample::new(REPORT);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside.file, folder.directory.join("外.jmd")).unwrap();
+    for name in ["外.jmd", "ない.jmd", "../x.jmd", ".signing", "メモ.txt"] {
+        let path = format!("{}/document", address(name));
+        assert!(
+            matches!(folder.request("GET", &path, None).0, 400 | 404),
+            "{name}"
+        );
+    }
+    let access = Access {
+        port: 3000,
+        origin: Some("https://office.example:8443".into()),
+    };
+    let status = |host: &str, origin: &str| {
+        let origin = match origin {
+            "" => String::new(),
+            o => format!("Origin: {o}\r\n"),
+        };
+        folder
+            .raw(
+                &format!("GET /api/library HTTP/1.1\r\nHost: {host}\r\n{origin}\r\n"),
+                &access,
+            )
+            .status
+    };
+    assert_eq!(status("office.example:8443", ""), 200);
+    assert_eq!(
+        status("office.example:8443", "https://office.example:8443"),
+        200
+    );
+    assert_eq!(status("127.0.0.1:3000", "http://127.0.0.1:3000"), 200);
+    for (host, origin) in [
+        ("office.example:8443", "http://office.example:8443"),
+        ("office.example:8443", "https://other.example"),
+        ("office.example", ""),
+        ("other.example:8443", ""),
+        ("127.0.0.1:3000", "https://office.example:8443"),
+    ] {
+        assert_eq!(status(host, origin), 403, "{host} {origin}");
+    }
+}
+
+#[test]
+fn contract_signing_follows_the_order_and_ends_when_the_text_changes() {
+    let folder = Folder::new();
+    let api = folder.sample("contract");
+    let signing = format!("{api}/signing");
+    let act = |action: Value| folder.request("POST", &signing, Some(&action));
+    let state = folder.ok("GET", &signing, None);
+    assert_eq!(
+        state["parties"],
+        json!([{"label":"甲（委託者）","name":"緑川 葉子"},{"label":"乙（受託者）","name":"青葉 実"}])
+    );
+    assert_eq!(state["started"], false);
+    let hash = &state["content_hash"];
+    let sign =
+        |position: usize| act(json!({"action":"sign","content_hash":hash,"position":position}));
+    assert_eq!(sign(0).0, 409);
+    let start =
+        |signers: Value| act(json!({"action":"start","content_hash":hash,"signers":signers}));
+    for wrong in [
+        json!([]),
+        json!([{"party":0,"name":"緑川"}]),
+        json!([{"party":0,"name":"緑川"},{"party":0,"name":"青葉"}]),
+        json!([{"party":0,"name":"緑川"},{"party":1,"name":" "}]),
+    ] {
+        assert_eq!(start(wrong.clone()).0, 422, "{wrong}");
+    }
+    let view = folder.ok("GET", &format!("{api}/document"), None);
+    let file = folder.directory.join(view["file_name"].as_str().unwrap());
+    let before = fs::read(&file).unwrap();
+    // The second party signs first.
+    let order = json!([{"party":1,"name":"青葉 実"},{"party":0,"name":"緑川 葉子"}]);
+    assert_eq!(start(order.clone()).0, 200);
+    assert_eq!(start(order).0, 409);
+    assert_eq!(sign(1).0, 409);
+    let first = sign(0).1;
+    assert!(first["signers"][0]["signed_at"].is_string());
+    assert!(first["signers"][1]["signed_at"].is_null());
+    assert_eq!(sign(0).0, 409);
+    assert_eq!(sign(1).0, 200);
+    assert_eq!(
+        fs::read(&file).unwrap(),
+        before,
+        "signing never writes the contract"
+    );
+
+    let edit = json!({"base_revision":view["revision"], "edits":[heading(&view, "変更後の前文")]});
+    folder.ok("POST", &format!("{api}/document"), Some(&edit));
+    let changed = folder.ok("GET", &signing, None);
+    assert_eq!(
+        (&changed["started"], &changed["stale"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(act(json!({"action":"reset"})).0, 200);
+    assert_eq!(folder.ok("GET", &signing, None)["started"], false);
+    // A document without the signature table has no parties to start with.
+    let plain = format!("{}/signing", folder.sample("document"));
+    assert_eq!(folder.ok("GET", &plain, None)["parties"], json!([]));
+}
+
+#[test]
+fn pdf_export_names_the_missing_program_and_downloads_keep_japanese_names() {
+    let sample = Sample::new(REPORT);
+    let reply = sample.request("GET", "/api/pdf", None);
+    assert_eq!(reply.status, 503);
+    assert!(String::from_utf8_lossy(&reply.body).contains("office-pdf"));
+    let reply = Reply {
+        status: 200,
+        media: "application/pdf",
+        body: Cow::Borrowed(b"%PDF"),
+        download: Some("契約 書.pdf".into()),
+    };
+    let mut wire = Vec::new();
+    reply.write_to(&mut wire).unwrap();
+    let wire = String::from_utf8(wire).unwrap();
+    let (head, body) = wire.split_once("\r\n\r\n").unwrap();
+    assert!(head.contains(
+        "\r\nContent-Disposition: attachment; filename*=UTF-8''%E5%A5%91%E7%B4%84%20%E6%9B%B8.pdf"
+    ));
+    assert_eq!(body, "%PDF");
 }

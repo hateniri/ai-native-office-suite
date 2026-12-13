@@ -12,12 +12,12 @@ interface CorruptPack {
   status:"corrupt"; pack_id:string | null; reason:string; templates:[];
 }
 
-export function setupTemplates(): void {
+export function setupTemplates(base: string): void {
   const panel = document.querySelector<HTMLDetailsElement>("#templates")!;
   const list = document.querySelector<HTMLElement>("#pack-list")!;
   const file = document.querySelector<HTMLInputElement>("#pack-file")!;
   const status = document.querySelector<HTMLElement>("#pack-status")!;
-  const api = "/api/templates";
+  const api = base + "/api/templates";
   panel.hidden = false;
 
   async function request(url:string, options?:RequestInit) {

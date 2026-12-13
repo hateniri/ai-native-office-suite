@@ -465,6 +465,9 @@ fn block(node: Node<'_>, lines: &[&str], markers: &BTreeMap<usize, Marker>) -> B
         BlockKind::Paragraph | BlockKind::Heading | BlockKind::TableCell
     ) {
         b.content = inlines(node, lines, &[]);
+        // An escaped character is a node of its own in CommonMark. Left apart,
+        // "13:30" would come back from a save as three runs to edit.
+        crate::edit::join_text(&mut b.content);
     } else {
         b.children = children(node, lines, markers);
     }

@@ -1,8 +1,8 @@
 //! Text edits target a leaf of an existing block. Inline markup, attributes
 //! and opaque source stay with the original model rather than coming from a UI.
 use crate::{
-    Block, BlockKind, CURRENT_VERSION, DocFile, Document, Format, Id, Inline, InlineKind,
-    InlineValue, KnownBlock, SaveError, load, save,
+    Block, BlockKind, CURRENT_VERSION, DocFile, Document, Id, Inline, InlineKind, InlineValue,
+    KnownBlock, SaveError, load, save,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -46,7 +46,7 @@ fn edit_jmd<'a>(
     mut expected: DocFile,
     edits: impl IntoIterator<Item = &'a TextEdit>,
 ) -> Result<Option<Vec<u8>>, SaveError> {
-    if !edit_blocks([&mut expected.blocks], edits, Format::Jmd)? {
+    if !edit_blocks([&mut expected.blocks], edits)? {
         return Ok(None);
     }
     checked_jmd_save(expected).map(Some)
@@ -75,7 +75,6 @@ pub(crate) fn checked_jmd_save(expected: DocFile) -> Result<Vec<u8>, SaveError> 
 fn edit_blocks<'a, 'b>(
     groups: impl IntoIterator<Item = &'b mut Vec<Block>>,
     edits: impl IntoIterator<Item = &'a TextEdit>,
-    format: Format,
 ) -> Result<bool, SaveError> {
     let mut pending: HashMap<Id, Vec<&TextEdit>> = HashMap::new();
     let mut seen = HashSet::new();
@@ -94,7 +93,7 @@ fn edit_blocks<'a, 'b>(
     let mut found = HashSet::new();
     let mut changed = false;
     for group in groups {
-        apply(group, &pending, &mut found, &mut changed, format)?;
+        apply(group, &pending, &mut found, &mut changed)?;
     }
     if let Some(id) = pending.keys().find(|id| !found.contains(id)) {
         return Err(SaveError(format!("指定のブロックが見つかりません ({id})")));
@@ -107,7 +106,6 @@ fn apply(
     pending: &HashMap<Id, Vec<&TextEdit>>,
     found: &mut HashSet<Id>,
     changed: &mut bool,
-    format: Format,
 ) -> Result<(), SaveError> {
     for block in blocks {
         if let Some(id) = block.id()
@@ -124,10 +122,7 @@ fn apply(
                 )));
             };
             match block.kind {
-                BlockKind::Heading | BlockKind::Paragraph => {
-                    *changed |= edit_content(&mut block.content, edits)?;
-                }
-                BlockKind::TableCell if format == Format::Jslide => {
+                BlockKind::Heading | BlockKind::Paragraph | BlockKind::TableCell => {
                     *changed |= edit_content(&mut block.content, edits)?;
                 }
                 BlockKind::ListItem if block.children.is_empty() => {
@@ -151,7 +146,7 @@ fn apply(
             }
         }
         if let Block::Known(block) = block {
-            apply(&mut block.children, pending, found, changed, format)?;
+            apply(&mut block.children, pending, found, changed)?;
         }
     }
     Ok(())
@@ -225,7 +220,8 @@ fn normalize_runs(blocks: &mut [Block]) {
     }
 }
 
-fn join_text(items: &mut Vec<Inline>) {
+/// Merge neighboring text of the same style, including inside links.
+pub(crate) fn join_text(items: &mut Vec<Inline>) {
     for mut item in std::mem::take(items) {
         if let InlineKind::Known(InlineValue::Link { content, .. }) = &mut item.kind {
             join_text(content);

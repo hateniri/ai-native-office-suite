@@ -1,5 +1,6 @@
 import {setupTemplates} from "./templates.js";
-import {element} from "./dom.js";
+import {element, nameDialog, request as webRequest, toolNames, type Tool} from "./dom.js";
+import {SigningPanel, signatureField, type SigningState} from "./signing.js";
 import {SheetGrid, type CellEdit, type Evaluation, type Figure, type Sheet} from "./sheets.js";
 
 interface Inline {
@@ -30,21 +31,26 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
+/** "/files/<name>" when the document belongs to a folder, otherwise empty. */
+const base = /^\/files\/[^/]+/.exec(location.pathname)?.[0] ?? "";
 let model: DocumentView | undefined;
 let editing = false;
+let signing = false;
+let leaving = false;
 let busy: "open" | "save" | undefined;
 const changes = new Map<string, Edit>();
 const grid = new SheetGrid({
   evaluate: edits => {
     const request = {base_revision:model!.revision,edits};
     return desktop ? desktop.invoke<Evaluation>("evaluate_document",{selection:model!.selection,request})
-      : webRequest<Evaluation>("/api/evaluate",request);
+      : webRequest<Evaluation>(base + "/api/evaluate",request);
   },
   changed: dirty, failed: showError,
 });
 const hasChanges = (): boolean => changes.size > 0 || grid.dirty();
 const readButton = byId<HTMLButtonElement>("read");
 const editButton = byId<HTMLButtonElement>("edit");
+const signButton = byId<HTMLButtonElement>("sign");
 const saveButton = byId<HTMLButtonElement>("save");
 const openButton = byId<HTMLButtonElement>("open-file");
 const sampleButton = byId<HTMLButtonElement>("open-sample");
@@ -56,6 +62,21 @@ const errorBox = byId("error");
 const mobile = matchMedia("(max-width: 760px)");
 byId<HTMLDetailsElement>("outline").open = !mobile.matches;
 
+const signingBox = byId("signing");
+const panel = new SigningPanel({
+  request: payload => webRequest<SigningState>(base + "/api/signing", payload),
+  ready: async () => !hasChanges() || (confirm("未保存の変更を保存してから続けますか？") && await save()),
+  changed: () => { if (model && !editing) render(); },
+  failed: showError,
+});
+signingBox.append(panel.element);
+
+const isSignature = (b: Block): boolean => b.type === "table" && Array.isArray(b.attrs?.classes) && b.attrs.classes.includes("signature");
+const isContract = (view: DocumentView): boolean => view.format === "jmd" && view.blocks.some(isSignature);
+function toolOf(view: DocumentView): Tool {
+  return isContract(view) ? "contract" : ({jmd:"document",jsheet:"sheet",jslide:"slides"} as const)[view.format];
+}
+
 function key(id: string, path: number[], part: Part): string {
   return [id, ...path, part].join("-");
 }
@@ -64,8 +85,9 @@ function current(id: string, path: number[], part: Part, original = ""): string 
 }
 function controls(): void {
   openButton.disabled = sampleButton.disabled = !!busy;
-  readButton.disabled = editButton.disabled = saveButton.disabled = !!busy || !model;
-  readButton.setAttribute("aria-pressed", String(!editing));
+  readButton.disabled = editButton.disabled = signButton.disabled = saveButton.disabled = !!busy || !model;
+  readButton.setAttribute("aria-pressed", String(!editing && !signing));
+  signButton.setAttribute("aria-pressed", String(signing));
   editButton.setAttribute("aria-pressed", String(editing));
   status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
     !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : hasChanges() ? "未保存の変更あり" : "保存済み";
@@ -228,6 +250,11 @@ function blockNode(b: Block, inItem = false): HTMLElement {
       else root.append(inlineNodes([{t:"text", text:""}], b.id, editing ? "箇条書きの本文" : undefined));
       break;
     case "table": {
+      if (!editing && isSignature(b)) {
+        const rows = children.map(row => (row.children ?? []).map(cell => textOf(cell.content ?? [], cell.id)));
+        root = signatureField(rows[0] ?? [], rows.slice(1), panel.state);
+        break;
+      }
       root = element("div", undefined, "table-wrap");
       const table = element("table");
       if (typeof a.caption === "string") table.append(element("caption", a.caption));
@@ -242,7 +269,7 @@ function blockNode(b: Block, inItem = false): HTMLElement {
           if (align[n] === "right" || align[n] === "center") td.className = "align-" + align[n];
           const content = cell.content ?? [];
           const nested = cell.children ?? [];
-          if (model?.format === "jslide" && editing && cell.type === "table_cell" && (content.length || !nested.length)) {
+          if (editing && cell.type === "table_cell" && (content.length || !nested.length)) {
             const runs = hasEditableText(content) ? content : [...content,{t:"text",text:""}];
             td.append(inlineNodes(runs,cell.id,"表のセル " + (tr.rowIndex + 1) + " 行 " + (n + 1) + " 列"));
           } else {
@@ -343,6 +370,10 @@ function render(): void {
     jslide:"タイトル、本文、発表者ノートを編集し、「保存」で反映します。"}[model.format];
   byId("edit-hint").hidden = !editing || model.format === "jsheet";
   document.body.classList.toggle("sheet-mode",model.format === "jsheet");
+  document.body.classList.toggle("sign-mode",signing);
+  signButton.hidden = !!desktop || !isContract(model);
+  signingBox.hidden = !signing;
+  if (!desktop) byId("tool-name").textContent = toolNames[toolOf(model)];
   toc.replaceChildren();
   const blocks = byId("blocks");
   switch (model.format) {
@@ -368,18 +399,10 @@ function showError(e: unknown): void {
   errorBox.hidden = false;
 }
 function webDocument(payload?: SaveRequest): Promise<DocumentView> {
-  return webRequest("/api/document",payload);
+  return webRequest(base + "/api/document",payload);
 }
-async function webRequest<T>(url: string, payload?: SaveRequest): Promise<T> {
-  const res = await fetch(url, payload && {
-    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error ?? "文書を読み書きできませんでした。");
-  return data as T;
-}
-function mode(next: boolean): void {
-  if (next === editing || !model || busy) return;
+function mode(next: boolean, sign = false): void {
+  if ((next === editing && sign === signing) || !model || busy) return;
   if (model.format === "jsheet") {
     if (!grid.commit()) return;
     editing = next;
@@ -388,14 +411,27 @@ function mode(next: boolean): void {
     return;
   }
   editing = next;
+  signing = sign;
   render();
+  if (sign) {
+    panel.element.querySelector<HTMLElement>("h2")?.focus({preventScroll:true});
+    if (mobile.matches) signingBox.scrollIntoView();
+  }
+}
+/** Marks belong to the stored contract, so they are read again after each save. */
+async function loadSigning(): Promise<void> {
+  if (!model || desktop || !isContract(model)) { panel.clear(); return; }
+  try { await panel.load(); } catch (e) { showError(e); }
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
 function show(view: DocumentView): void {
   model = view;
   editing = view.format === "jsheet";
+  signing = false;
   changes.clear();
+  panel.clear();
   render();
+  void loadSigning();
   if (view.format === "jsheet") grid.focus();
 }
 async function openFile(command: "open_document" | "open_sample"): Promise<void> {
@@ -412,8 +448,8 @@ async function openFile(command: "open_document" | "open_sample"): Promise<void>
   } catch (e) { showError(e); }
   finally { busy = undefined; paper.inert = false; controls(); }
 }
-async function save(): Promise<void> {
-  if (!model || busy || !grid.commit()) return;
+async function save(): Promise<boolean> {
+  if (!model || busy || !grid.commit()) return false;
   const active = document.activeElement;
   const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
     [active.selectionStart, active.selectionEnd] : null;
@@ -422,7 +458,7 @@ async function save(): Promise<void> {
   errorBox.hidden = receipt.hidden = true;
   controls();
   try {
-    if (!await grid.settle()) return;
+    if (!await grid.settle()) return false;
     const request = {base_revision:model.revision, edits:[...changes.values(),...grid.edits()]};
     model = desktop ? await desktop.invoke<DocumentView>("save_document", {selection:model.selection, request})
       : await webDocument(request);
@@ -430,7 +466,9 @@ async function save(): Promise<void> {
     render();
     byId("hash").textContent = model.content_hash;
     receipt.hidden = false;
-  } catch (e) { showError(e); }
+    await loadSigning();
+    return true;
+  } catch (e) { showError(e); return false; }
   finally {
     busy = undefined;
     paper.inert = false;
@@ -444,7 +482,51 @@ async function save(): Promise<void> {
 }
 readButton.addEventListener("click", () => mode(false));
 editButton.addEventListener("click", () => mode(true));
+signButton.addEventListener("click", () => mode(false, true));
 saveButton.addEventListener("click", save);
+
+const fileMenu = byId<HTMLDetailsElement>("file-menu");
+const homeLink = byId<HTMLAnchorElement>("home");
+fileMenu.hidden = !!desktop;
+homeLink.hidden = byId("save-as").hidden = !base;
+homeLink.addEventListener("click", e => {
+  // Safari on iOS does not ask before leaving, so ask here in every browser.
+  if (hasChanges() && !confirm("保存していない変更があります。破棄して一覧へ戻りますか？")) { e.preventDefault(); return; }
+  leaving = true;
+});
+document.addEventListener("click", e => { if (!fileMenu.contains(e.target as Node)) fileMenu.open = false; });
+fileMenu.addEventListener("keydown", e => {
+  if (e.key === "Escape") { fileMenu.open = false; fileMenu.querySelector("summary")!.focus(); }
+});
+const askCopyName = nameDialog(byId<HTMLDialogElement>("copy"), async name => {
+  if (!model) return;
+  const copy = await webRequest<{name:string}>(base + "/api/copy",
+    {name, base_revision:model.revision, edits:[...changes.values(),...grid.edits()]});
+  leaving = true;
+  location.href = "/files/" + encodeURIComponent(copy.name) + "/";
+});
+byId("save-as").addEventListener("click", async () => {
+  fileMenu.open = false;
+  if (!model || busy || !grid.commit() || !await grid.settle()) return;
+  askCopyName(model.file_name.replace(/\.[^.]+$/, "") + " のコピー");
+});
+byId("export-pdf").addEventListener("click", async () => {
+  fileMenu.open = false;
+  if (!model || busy) return;
+  if (hasChanges() && !(confirm("未保存の変更を保存してから PDF を書き出しますか？") && await save())) return;
+  errorBox.hidden = true;
+  status.textContent = "PDF を作成中…";
+  try {
+    const res = await fetch(base + "/api/pdf");
+    if (!res.ok) throw new Error((await res.json()).error);
+    const link = element("a");
+    link.href = URL.createObjectURL(await res.blob());
+    link.download = model.file_name.replace(/\.[^.]+$/, "") + ".pdf";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  } catch (e) { showError(e); }
+  finally { controls(); }
+});
 openButton.hidden = sampleButton.hidden = !desktop;
 openButton.addEventListener("click", () => openFile("open_document"));
 sampleButton.addEventListener("click", () => openFile("open_sample"));
@@ -454,7 +536,7 @@ document.addEventListener("keydown", e => {
   }
 });
 window.addEventListener("beforeunload", e => {
-  if (hasChanges()) { e.preventDefault(); e.returnValue = ""; }
+  if (hasChanges() && !leaving) { e.preventDefault(); e.returnValue = ""; }
 });
 async function loadDocument(): Promise<void> {
   busy = "open";
@@ -473,4 +555,4 @@ async function loadDocument(): Promise<void> {
 }
 void loadDocument();
 
-if (location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname)) setupTemplates();
+if (!desktop) setupTemplates(base);

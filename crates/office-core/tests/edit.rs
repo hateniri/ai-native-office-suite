@@ -152,3 +152,23 @@ fn editing_a_link_label_preserves_its_marks_destination_title_and_nearby_raw_htm
             .contains("<kbd>Enter</kbd>")
     );
 }
+
+#[test]
+fn saved_punctuation_comes_back_as_one_editable_run() {
+    let source = include_bytes!("../../office-web/samples/report.jmd");
+    let content = |bytes: &[u8]| match load(bytes).unwrap() {
+        Document::Doc(doc) => serde_json::to_value(doc.blocks).unwrap(),
+        _ => unreachable!(),
+    };
+    let before = content(source);
+    let last = before.as_array().unwrap().last().unwrap().clone();
+    let text = "会議は13:30〜14:00、資料は[A-1] *最新*版 (v2.0) です。{{ref:x}} {a|b} <c> a_b #1";
+    let edits: Vec<office_core::FileEdit> = serde_json::from_value(serde_json::json!([
+        {"block_id": last["id"], "inline_path": [0], "text": text}
+    ]))
+    .unwrap();
+    let saved = office_core::edit_file(source, &edits).unwrap().unwrap();
+    let after = content(&saved);
+    let content = &after.as_array().unwrap().last().unwrap()["content"];
+    assert_eq!(*content, serde_json::json!([{"t":"text","text":text}]));
+}
