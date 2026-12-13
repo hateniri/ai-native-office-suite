@@ -156,10 +156,10 @@ fn edit_cells(book: &mut SheetFile, edits: &[FileEdit]) -> Result<bool, SaveErro
                 t,
                 *row_id,
                 crate::Extra::from_iter([(column_id.to_string(), next)]),
-                CellWrite::ExistingScalar,
+                CellWrite::Scalar,
             ),
             (Sheet::Layout(s), CellTarget::Layout { reference }) => {
-                set_layout_cell(s, reference, next, CellWrite::ExistingScalar)
+                set_layout_cell(s, reference, next, CellWrite::Scalar)
             }
             _ => {
                 return Err(SaveError(

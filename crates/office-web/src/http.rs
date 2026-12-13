@@ -208,6 +208,10 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/sheets.js"),
         )),
+        ("GET", "/grid.js") => Ok(Reply::asset(
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/grid.js"),
+        )),
         ("GET", "/templates.js") => Ok(Reply::asset(
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/templates.js"),
@@ -240,7 +244,7 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             Ok(Reply::json(200, b"{}".to_vec()))
         }
         ("GET", "/api/document") => Reply::document(editor.get()?),
-        ("POST", "/api/document") => {
+        ("POST", "/api/document" | "/api/evaluate") => {
             if !headers
                 .get("content-type")
                 .and_then(|h| h.split(';').next())
@@ -251,11 +255,20 @@ fn route(reader: &mut impl BufRead, editor: &Editor, port: u16) -> Result<Reply,
             let body = read_body(reader, &headers, MAX_BODY)?;
             let request: SaveRequest = serde_json::from_slice(&body)
                 .map_err(|e| Error::new(400, format!("編集データが不正です ({e})")))?;
+            if path == "/api/evaluate" {
+                let result = editor.evaluate(&request)?;
+                return Ok(Reply::json(
+                    200,
+                    serde_json::to_vec(&result).map_err(|e| Error::new(500, e))?,
+                ));
+            }
             Reply::document(editor.save(&request)?)
         }
-        (_, "/" | "/app.js" | "/dom.js" | "/sheets.js" | "/style.css" | "/api/document") => {
-            Err(Error::new(405, "この操作は使用できません。"))
-        }
+        (
+            _,
+            "/" | "/app.js" | "/dom.js" | "/grid.js" | "/sheets.js" | "/style.css"
+            | "/api/document" | "/api/evaluate",
+        ) => Err(Error::new(405, "この操作は使用できません。")),
         _ => Err(Error::new(404, "指定のページはありません。")),
     }
 }

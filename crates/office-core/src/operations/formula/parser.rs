@@ -1,6 +1,7 @@
 mod aggregate;
 mod scalar;
 mod text_format;
+pub(crate) use text_format::display;
 
 use super::*;
 use num_traits::ToPrimitive;
@@ -323,7 +324,11 @@ impl<'s> Parser<'s, '_, '_> {
                 };
                 limit(BigRational::from_integer(method.integer(&(n * &factor))) / factor)?
             }
-            _ => return Err(Problem::unsupported(format!("関数 {name} は未評価です。"))),
+            _ => {
+                return Err(Problem::unsupported(format!(
+                    "関数 {name} には対応していません。"
+                )));
+            }
         };
         self.expect(')')?;
         Ok(v)

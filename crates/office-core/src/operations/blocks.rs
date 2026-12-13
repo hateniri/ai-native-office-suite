@@ -142,6 +142,14 @@ pub(crate) fn cell_text(v: &Value) -> Option<CellText> {
         CellText::Filled(out)
     })
 }
+/// The printed text of a rich cell. None for a value that has no such text,
+/// including one with a template field that is still to be filled.
+pub fn rich_cell_text(v: &Value) -> Option<String> {
+    match cell_text(v)? {
+        CellText::Filled(text) => Some(text),
+        CellText::Unfilled => None,
+    }
+}
 fn locate(blocks: &[Block], id: Id) -> Result<Vec<usize>> {
     fn visit(
         blocks: &[Block],

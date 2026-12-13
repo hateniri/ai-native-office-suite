@@ -97,7 +97,8 @@ fn serves_the_bundled_ui_and_document_model() {
     for (path, expected) in [
         ("/", "文書エディター"),
         ("/app.js", "/api/document"),
-        ("/sheets.js", "sheetSection"),
+        ("/sheets.js", "SheetGrid"),
+        ("/grid.js", "parseInput"),
         ("/dom.js", "createElement"),
         ("/style.css", ".paper"),
     ] {
@@ -626,4 +627,247 @@ fn external_changes_and_cross_format_edits_never_replace_sheet_or_slide_files() 
         assert_eq!(s.save(&m, json!([valid])).status, 409);
         assert_eq!(fs::read(&s.file).unwrap(), external);
     }
+}
+
+fn cell(view: &Value, row: usize, column: usize, value: Value) -> Value {
+    let sheet = &view["sheets"][0];
+    json!({"sheet_id":sheet["id"],"target":{"kind":"table","row_id":sheet["rows"][row]["id"],
+        "column_id":sheet["columns"][column]["id"]},"value":value})
+}
+fn layout(view: &Value, reference: &str, value: Value) -> Value {
+    json!({"sheet_id":view["sheets"][1]["id"],"target":{"kind":"layout","reference":reference},"value":value})
+}
+fn shown<'a>(view: &'a Value, reference: &str) -> &'a Value {
+    let cells = view["sheets"][1]["cells"].as_array().unwrap();
+    &cells.iter().find(|c| c["ref"] == reference).unwrap()["display"]
+}
+fn estimate() -> Sample {
+    let file = std::env::temp_dir().join(format!("{}.jsheet", Id::generate().unwrap()));
+    crate::create_sample(&file).unwrap();
+    let bytes = fs::read(&file).unwrap();
+    fs::remove_file(file).unwrap();
+    Sample::named("見積書.jsheet", &bytes)
+}
+fn evaluate(sample: &Sample, view: &Value, edits: Value) -> Value {
+    let reply = sample.request(
+        "POST",
+        "/api/evaluate",
+        Some(&json!({"base_revision":view["revision"],"edits":edits})),
+    );
+    let body = String::from_utf8_lossy(&reply.body);
+    assert_eq!(reply.status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+#[test]
+fn the_sample_estimate_has_its_own_id_and_every_formula_is_calculated() {
+    let sample = estimate();
+    let view = sample.model();
+    let amounts: Vec<_> = view["sheets"][0]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let column = view["sheets"][0]["columns"][5]["id"].as_str().unwrap();
+            assert_eq!(row["cells"][column], json!({"kind":"empty"}));
+            row["display"][column]["text"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(
+        amounts,
+        [
+            "¥70,000",
+            "¥360,000",
+            "¥48,000",
+            "¥38,400",
+            "¥10,800",
+            "¥5,280",
+            "¥36,800",
+            "¥5,600"
+        ]
+    );
+    for (reference, text) in [
+        ("E4", "2026年12月14日"),
+        ("E5", "2027年1月31日"),
+        ("B10", "¥564,000"),
+        ("C10", "¥56,400"),
+        ("B11", "¥5,280"),
+        ("C11", "¥422"),
+        ("B12", "¥5,600"),
+        ("B13", "¥574,880"),
+        ("C13", "¥56,822"),
+        ("B14", "¥631,702"),
+        ("B7", "¥631,702"),
+    ] {
+        assert_eq!(shown(&view, reference)["text"], text, "{reference}");
+    }
+    let names: Vec<_> = view["figures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["小計", "消費税額", "見積合計"]);
+    let bytes = fs::read(&sample.file).unwrap();
+    assert_eq!(
+        crate::create_sample(&sample.file).unwrap_err().status,
+        500,
+        "an existing file is kept"
+    );
+    assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    let other = estimate();
+    let id = |s: &Sample| {
+        serde_json::from_slice::<Value>(&fs::read(&s.file).unwrap()).unwrap()["id"].clone()
+    };
+    assert_ne!(id(&sample), id(&other));
+}
+
+#[test]
+fn pending_edits_are_calculated_without_writing_then_saved_with_the_same_results() {
+    let sample = estimate();
+    let before = sample.model();
+    let bytes = fs::read(&sample.file).unwrap();
+    let edits = json!([
+        cell(&before, 1, 1, json!({"kind":"number","value":"4"})),
+        cell(&before, 2, 3, json!({"kind":"number","value":"50000"})),
+        layout(
+            &before,
+            "B17",
+            json!({"kind":"text","value":"= 見積合計 - 1702"})
+        ),
+    ]);
+    let live = evaluate(&sample, &before, edits.clone());
+    assert_eq!(shown(&live, "B14")["text"], "¥765,902");
+    assert_eq!(
+        shown(&live, "B17"),
+        &json!({"kind":"number","text":"764200"})
+    );
+    assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    assert_eq!(
+        evaluate(&sample, &before, json!([]))["sheets"],
+        before["sheets"]
+    );
+
+    assert_eq!(sample.save(&before, edits).status, 200);
+    let reopened = Editor::open(&sample.file).unwrap();
+    let after = serde_json::to_value(reopened.get().unwrap()).unwrap();
+    assert_eq!(after["sheets"], live["sheets"]);
+    assert_eq!(after["figures"], live["figures"]);
+    // Only the three edits reach the file; computed amounts are never stored.
+    let mut expected: Value = serde_json::from_slice(&bytes).unwrap();
+    let key = |n: usize| before["sheets"][0]["columns"][n]["id"].as_str().unwrap();
+    expected["sheets"][0]["rows"][1]["cells"][key(1)] = json!(4);
+    expected["sheets"][0]["rows"][2]["cells"][key(3)] = json!(50000);
+    expected["sheets"][1]["cells"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"ref":"B17","value":"= 見積合計 - 1702"}));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn calculation_errors_carry_a_reason_and_the_cell_where_they_started() {
+    let sample = estimate();
+    let view = sample.model();
+    let formula =
+        |reference: &str, text: &str| layout(&view, reference, json!({"kind":"text","value":text}));
+    let live = evaluate(
+        &sample,
+        &view,
+        json!([
+            formula("F1", "= 1 / 0"),
+            formula("F2", "= F1 + 1"),
+            formula("F3", "= F4"),
+            formula("F4", "= F3"),
+            formula("F5", "= SUM(明細.存在しない列)"),
+            formula("F6", "= XIRR(1)"),
+            formula("F7", "= 1 +"),
+            formula("F8", "= A1 * 2"),
+            formula("F9", "= 1 / 3"),
+        ]),
+    );
+    for (reference, text, detail) in [
+        ("F1", "0で割っています", "見積書 F1"),
+        ("F2", "0で割っています", "見積書 F1"),
+        ("F3", "循環参照", "循環"),
+        ("F5", "参照先なし", "存在しない列"),
+        ("F6", "対応外の式", "関数 XIRR には対応していません"),
+        ("F7", "式の誤り", "見積書 F7"),
+        ("F8", "型が合いません", "見積書 F8"),
+        ("F9", "対応外の式", "循環小数"),
+    ] {
+        let cell = shown(&live, reference);
+        assert_eq!(cell["kind"], "error", "{reference}");
+        assert_eq!(cell["text"], text, "{reference}");
+        let reason = cell["detail"].as_str().unwrap();
+        assert!(reason.contains(detail), "{reference}: {reason}");
+    }
+    assert!(!live.to_string().contains("未評価"));
+
+    // An error reaches the totals with the address where it started.
+    let broken = evaluate(&sample, &view, json!([formula("B13", "= 1 / 0")]));
+    assert_eq!(shown(&broken, "B14")["kind"], "error");
+    let reason = shown(&broken, "B14")["detail"].as_str().unwrap();
+    assert!(reason.contains("見積書 B13"), "{reason}");
+    // An empty operand is not an error, but the empty amount still says why.
+    let empty = evaluate(
+        &sample,
+        &view,
+        json!([cell(&view, 0, 1, json!({"kind":"empty"}))]),
+    );
+    let column = view["sheets"][0]["columns"][5]["id"].as_str().unwrap();
+    let amount = &empty["sheets"][0]["rows"][0]["display"][column];
+    assert_eq!(amount["kind"], "blank");
+    assert!(amount["detail"].as_str().unwrap().contains("空のため"));
+    assert_eq!(shown(&empty, "B14")["text"], "¥554,702");
+}
+
+#[test]
+fn refused_edits_stale_files_and_other_formats_never_evaluate_or_write() {
+    let sample = estimate();
+    let view = sample.model();
+    let bytes = fs::read(&sample.file).unwrap();
+    for edit in [
+        cell(&view, 0, 1, json!({"kind":"text","value":"三"})),
+        cell(&view, 0, 5, json!({"kind":"number","value":"1"})),
+        layout(&view, "I1", json!({"kind":"number","value":"1"})),
+        layout(&view, "A31", json!({"kind":"number","value":"1"})),
+    ] {
+        let reply = evaluate(&sample, &view, json!([edit]));
+        assert!(!reply["rejected"].as_str().unwrap().is_empty());
+        assert!(reply.get("sheets").is_none());
+    }
+    let stale = json!({"base_revision":"0","edits":[]});
+    let post = |s: &Sample, body: &Value| s.request("POST", "/api/evaluate", Some(body)).status;
+    assert_eq!(post(&sample, &stale), 409);
+    assert_eq!(sample.request("GET", "/api/evaluate", None).status, 405);
+    assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    let report = Sample::new(REPORT);
+    let body = json!({"base_revision":report.model()["revision"],"edits":[]});
+    assert_eq!(post(&report, &body), 422);
+}
+
+#[test]
+fn rich_cells_show_their_text_and_stay_protected() {
+    let mut source: Value = serde_json::from_slice(INVOICE).unwrap();
+    source["sheets"][1]["cells"][0]["value"] =
+        json!([{"t":"text","text":"御請求書","marks":["bold"]}]);
+    source["sheets"][1]["cells"][0]["x-note"] = json!({"keep":[1]});
+    let sample = Sample::named("invoice.jsheet", &serde_json::to_vec(&source).unwrap());
+    let view = sample.model();
+    assert_eq!(
+        shown(&view, "A1"),
+        &json!({"kind":"protected","text":"御請求書"})
+    );
+    assert_eq!(shown(&view, "A3")["text"], "378,400 円");
+    assert_eq!(
+        sample.save(&view, json!([quantity(&view, "4")])).status,
+        200
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(&sample.file).unwrap()).unwrap();
+    assert_eq!(saved["sheets"][1], source["sheets"][1]);
+    assert_eq!(shown(&sample.model(), "A3")["text"], "498,400 円");
 }

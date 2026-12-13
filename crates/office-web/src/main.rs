@@ -1,4 +1,4 @@
-use office_web::{Editor, serve_one};
+use office_web::{Editor, create_sample, serve_one};
 use std::{
     env,
     error::Error,
@@ -17,9 +17,17 @@ fn client(stream: TcpStream, editor: &Editor, port: u16) -> std::io::Result<()> 
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    const USAGE: &str = "使い方: office-web <ファイル.jmd|.jsheet|.jslide> [ポート]";
+    const USAGE: &str = "使い方: office-web <ファイル.jmd|.jsheet|.jslide> [ポート]
+        office-web --sample <作成する見積書.jsheet> [ポート]";
     let mut args = env::args_os().skip(1);
-    let path = args.next().ok_or(USAGE)?;
+    let mut path = args.next().ok_or(USAGE)?;
+    if path == "--sample" {
+        path = args.next().ok_or(USAGE)?;
+        // Opening the same sample again continues the edited copy.
+        if !Path::new(&path).exists() {
+            create_sample(Path::new(&path))?;
+        }
+    }
     let port: u16 = args
         .next()
         .map(|p| {

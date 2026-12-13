@@ -288,14 +288,28 @@ cargo run --locked -p office-web -- /tmp/weekly-report.jmd 3000
 
 ### 表（.jsheet）
 
+見積書のサンプルを作って開きます。指定したファイルが既にあれば、上書きせずにそのファイルを開きます。
+
 ```sh
-cp tests/fixtures/invoice.jsheet /tmp/invoice.jsheet
-cargo run --locked -p office-web -- /tmp/invoice.jsheet 3000
+cargo run --locked -p office-web -- --sample /tmp/見積書サンプル.jsheet 3000
 ```
 
-「シート一覧」で「明細」と「請求書」に移れます。明細は列と行を表で、帳票レイアウトは定義済みのセルを A1 形式の位置と値で表示します。「編集」でセルを選び、表の下の入力欄に新しい値を入れて「保存」します。Esc で選んだセルに戻れます。「値の種類」では空セルと空文字列を区別でき、金額は最小単位の整数、数値は十進表記で入力します。
+手元の表は `office-web -- <ファイル.jsheet>` で開きます。デスクトップ版は「開く」と「見積書サンプル」から選べます。
 
-明細の「金額」には列式 `= 数量 * 単価`、請求書の A3 にはセル式 `= SUM(明細.金額)` が表示されます。列式の保存値は `null`、計算状態は「未評価」です。帳票セルの式は文字列として編集できます。構造化セルと未知の列型は閲覧用です。
+開くと列見出し（A、B、C…）と行番号のある格子が表示され、そのまま入力できます。シートは下のタブで切り替えます。「明細」の数量や単価を書き換えると、金額と、上に並ぶ小計・消費税額・見積合計が計算し直されます。計算は画面の入力に対して行い、ファイルは「保存」または Ctrl+S（macOS は ⌘+S）まで変わりません。
+
+| 操作 | キー・マウス |
+|---|---|
+| 選択を動かす | クリック、矢印、Tab／Shift+Tab、Enter／Shift+Enter、Home／End、PageUp／PageDown。Ctrl を付けた矢印・Home・End は端まで |
+| 入力する | そのまま入力（置き換え）、F2 またはダブルクリック（続きから）、上の数式バー |
+| 確定・取り消し | Enter で下、Tab で右へ進む。Esc で取り消す。セル内の改行は Alt+Enter |
+| 消す | Delete または Backspace |
+| 格子から出る | 入力していないときの Esc（シートのタブへ移る） |
+
+- 表のシートの数式は列ごとに設定されています（例 `= 数量 * 単価`）。計算列のセルを選ぶと、数式バーに列の式が出ます。画面から列の式は変更できません。
+- 帳票のシートでは、`=` で始めるとセルの数式になります（例 `= SUM(明細.金額)`）。定義済みの範囲内なら、空いているセルにも入力できます。数字を文字として残すときは `'` を先頭に付けます。
+- 計算できないセルには「0で割っています」などの理由を表示します。選ぶと、数式バーの下に説明と原因のセルが出ます。計算に使うセルが空のときの結果は「—」です。
+- 全角の数字や `¥120,000` は数値として読みます。表の金額は最小単位の整数で入力します。書式付きの文章など構造のあるセルと、未知の列型は読み取り専用で、保存時もそのまま保持します。
 
 ### スライド（.jslide）
 
@@ -310,9 +324,9 @@ cargo run --locked -p office-web -- /tmp/proposal.jslide 3000
 
 ### 実装と動作確認
 
-`GET /api/document` はファイル名、`format`、ヘッダー、元バイト列の `revision`、正規形の `content_hash` と、形式に応じて `blocks`・`sheets`・`slides` を返します。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。本文はブロック ULID とインライン位置、表のセルはシート・行・列の ULID、帳票セルはシート ULID とセル参照で指定します。数値は API 上で `{"kind":"number","value":"3.25"}` のように渡し、JSON ファイルには数値として保存します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit/structured.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
+`GET /api/document` はファイル名、`format`、ヘッダー、元バイト列の `revision`、正規形の `content_hash` と、形式に応じて `blocks`・`sheets`・`slides` を返します。`sheets` の `display` は計算と書式を反映した表示文字列、`figures` は名前付きの帳票セルです。`POST /api/evaluate` は同じ `base_revision` と `edits` を受け取り、ファイルに書かずに計算結果を返します。保存できない編集は `rejected` に理由が入ります。`POST /api/document` は `base_revision` と `edits` を受け取り、保存後の同じ形式の応答を返します。本文はブロック ULID とインライン位置、表のセルはシート・行・列の ULID、帳票セルはシート ULID とセル参照で指定します。数値は API 上で `{"kind":"number","value":"3.25"}` のように渡し、JSON ファイルには数値として保存します。保存先はサーバー起動時に確定します。[コアの編集操作](crates/office-core/src/edit/structured.rs)・[ファイルの読み書き](crates/office-web/src/document.rs)
 
-UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは TypeScript を編集し、`tsc -p crates/office-web/ui` で同梱の JavaScript を更新します。[画面と保存操作](crates/office-web/ui/app.ts)・[シートの表示と入力](crates/office-web/ui/sheets.ts)
+UI の HTML・CSS・JavaScript は実行ファイルに同梱され、Cargo のビルドだけで使えます。画面の動作を変更するときは TypeScript を編集し、`tsc -p crates/office-web/ui` で同梱の JavaScript を更新します。[画面と保存操作](crates/office-web/ui/app.ts)・[シートの表示と操作](crates/office-web/ui/sheets.ts)・[セルの移動と入力の読み取り](crates/office-web/ui/grid.ts)
 
 ```sh
 cargo test --locked --workspace

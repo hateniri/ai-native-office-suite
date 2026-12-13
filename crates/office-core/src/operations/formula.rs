@@ -319,6 +319,12 @@ impl<'a> Evaluator<'a> {
     }
 }
 
+/// Apply a column or cell `format` to a value for display. See FORMAT_SPEC 4.5 for
+/// the accepted patterns; None means that the plain value should be shown.
+pub fn display_text(value: &Value, pattern: &str) -> Option<String> {
+    parser::display(value, pattern)
+}
+
 /// A single-table caller can evaluate row-local expressions without a workbook.
 pub fn computed_rows(table: &TableSheet) -> Result<Vec<Row>> {
     Evaluator::with_book(None).rows(table)

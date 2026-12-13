@@ -226,3 +226,44 @@ fn slide_table_cells_and_child_headings_keep_their_formats_and_positions() {
     cells[1]["children"][0]["content"][0]["text"] = json!("確認");
     assert_eq!(after, expected);
 }
+
+#[test]
+fn an_empty_layout_position_is_created_only_inside_the_grid_and_only_with_a_value() {
+    let original = parse(INVOICE);
+    let filled = layout(&original, "b5", json!({"kind":"number","value":"12"}));
+    let mut expected = original.clone();
+    expected["sheets"][1]["cells"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"ref":"B5","value":12}));
+    let output = apply(&original, vec![filled]).unwrap().unwrap();
+    assert_eq!(parse(&output), expected);
+    let clear = layout(&original, "B5", json!({"kind":"empty"}));
+    assert!(apply(&original, vec![clear]).unwrap().is_none());
+    for outside in ["M1", "A41", "A0", "5"] {
+        let op = layout(&original, outside, json!({"kind":"number","value":"1"}));
+        assert!(apply(&original, vec![op]).is_err(), "{outside}");
+    }
+}
+
+#[test]
+fn display_formats_group_digits_keep_a_unit_and_leave_other_values_alone() {
+    use office_core::operations::display_text;
+    for (value, format, expected) in [
+        (json!(1234567), "#,##0 円", Some("1,234,567 円")),
+        (json!(-1234), "¥#,##0", Some("-¥1,234")),
+        (json!(0.085), "0.0%", Some("8.5%")),
+        (json!("2026-12-14"), "yyyy年m月d日", Some("2026年12月14日")),
+        (json!("未定"), "yyyy年m月d日", None),
+        (json!("本文"), "#,##0", None),
+        (json!(null), "#,##0", None),
+        (json!(1), "General", None),
+        (json!(1), "", None),
+    ] {
+        assert_eq!(
+            display_text(&value, format).as_deref(),
+            expected,
+            "{value} {format}"
+        );
+    }
+}

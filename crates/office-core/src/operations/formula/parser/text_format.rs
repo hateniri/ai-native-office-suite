@@ -86,6 +86,26 @@ impl NumberFormat {
     }
 }
 
+/// Render a stored or calculated value with a cell or column display format. A
+/// number format may end with a literal unit, such as `#,##0 円`. None leaves the
+/// value to the caller when the pattern or the value is outside the TEXT set.
+pub(crate) fn display(value: &Value, pattern: &str) -> Option<String> {
+    let end = pattern.rfind(['0', '%']).map_or(pattern.len(), |i| i + 1);
+    let (body, unit) = match Format::parse(pattern) {
+        Some(_) => (pattern, ""),
+        None => pattern.split_at(end),
+    };
+    match (value, Format::parse(body)?) {
+        (Value::Number(n), Format::Number(number)) => {
+            Some(number.render(super::exact(n).ok()?) + unit)
+        }
+        (Value::String(s), Format::Date(date)) => {
+            Some(calendar_date(s, mismatch).ok()?.format(date).to_string())
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn format(value: Scalar, format: Scalar) -> Result<Scalar> {
     let Scalar::Stored(Value::String(pattern)) = format else {
         return Err(mismatch());

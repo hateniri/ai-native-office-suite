@@ -1,6 +1,6 @@
 import { setupTemplates } from "./templates.js";
 import { element } from "./dom.js";
-import { sheetSection } from "./sheets.js";
+import { SheetGrid } from "./sheets.js";
 const desktop = window.__TAURI__?.core;
 function byId(id) {
     return document.getElementById(id);
@@ -9,11 +9,20 @@ let model;
 let editing = false;
 let busy;
 const changes = new Map();
-const cellChanges = new Map();
+const grid = new SheetGrid({
+    evaluate: edits => {
+        const request = { base_revision: model.revision, edits };
+        return desktop ? desktop.invoke("evaluate_document", { selection: model.selection, request })
+            : webRequest("/api/evaluate", request);
+    },
+    changed: dirty, failed: showError,
+});
+const hasChanges = () => changes.size > 0 || grid.dirty();
 const readButton = byId("read");
 const editButton = byId("edit");
 const saveButton = byId("save");
 const openButton = byId("open-file");
+const sampleButton = byId("open-sample");
 const status = byId("status");
 const paper = byId("document");
 const toc = byId("contents");
@@ -28,12 +37,12 @@ function current(id, path, part, original = "") {
     return changes.get(key(id, path, part))?.text ?? original;
 }
 function controls() {
-    openButton.disabled = !!busy;
+    openButton.disabled = sampleButton.disabled = !!busy;
     readButton.disabled = editButton.disabled = saveButton.disabled = !!busy || !model;
     readButton.setAttribute("aria-pressed", String(!editing));
     editButton.setAttribute("aria-pressed", String(editing));
     status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
-        !model ? "「開く」で文書を選択してください" : changes.size || cellChanges.size ? "未保存の変更あり" : "保存済み";
+        !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : hasChanges() ? "未保存の変更あり" : "保存済み";
 }
 function dirty() { receipt.hidden = true; controls(); }
 function input(id, path, part, original, label) {
@@ -315,6 +324,7 @@ function slideSection(slide, i) {
     }
     return root;
 }
+let shown = "";
 function render() {
     if (!model)
         return;
@@ -332,26 +342,31 @@ function render() {
     byId("outline-name").textContent = outlineName;
     toc.setAttribute("aria-label", outlineName);
     byId("edit-hint").textContent = { jmd: "本文の入力欄を編集し、「保存」でファイルに反映します。",
-        jsheet: "変更するセルを選んで値を入力し、「保存」で反映します。数式は未評価のまま表示します。",
+        jsheet: "",
         jslide: "タイトル、本文、発表者ノートを編集し、「保存」で反映します。" }[model.format];
-    byId("edit-hint").hidden = !editing;
+    byId("edit-hint").hidden = !editing || model.format === "jsheet";
+    document.body.classList.toggle("sheet-mode", model.format === "jsheet");
     toc.replaceChildren();
     const blocks = byId("blocks");
     switch (model.format) {
         case "jmd":
             blocks.replaceChildren(...model.blocks.map(b => blockNode(b)));
             break;
-        case "jsheet":
-            blocks.replaceChildren(...model.sheets.map(s => {
-                outlineEntry(s.name, "sheet-" + s.id);
-                return sheetSection(s, editing, cellChanges, dirty);
-            }));
+        case "jsheet": {
+            // Replacing the element would lose the scroll position after a save.
+            const keep = blocks.firstElementChild === grid.element && shown === model.file_name + (model.selection ?? "");
+            if (blocks.firstElementChild !== grid.element)
+                blocks.replaceChildren(grid.element);
+            grid.setEditable(editing);
+            grid.load(model.sheets, model.figures, keep);
             break;
+        }
         case "jslide":
             blocks.replaceChildren(...model.slides.map(slideSection));
             break;
     }
     byId("outline").hidden = !toc.childElementCount;
+    shown = model.file_name + (model.selection ?? "");
     paper.setAttribute("aria-busy", "false");
     controls();
 }
@@ -359,8 +374,11 @@ function showError(e) {
     errorBox.textContent = e instanceof Error ? e.message : String(e);
     errorBox.hidden = false;
 }
-async function webDocument(payload) {
-    const res = await fetch("/api/document", payload && {
+function webDocument(payload) {
+    return webRequest("/api/document", payload);
+}
+async function webRequest(url, payload) {
+    const res = await fetch(url, payload && {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
     const data = await res.json();
@@ -371,27 +389,39 @@ async function webDocument(payload) {
 function mode(next) {
     if (next === editing || !model || busy)
         return;
+    if (model.format === "jsheet") {
+        if (!grid.commit())
+            return;
+        editing = next;
+        grid.setEditable(next);
+        controls();
+        return;
+    }
     editing = next;
     render();
 }
-async function openFile() {
+/** A sheet starts ready for input; the other formats start in the reading view. */
+function show(view) {
+    model = view;
+    editing = view.format === "jsheet";
+    changes.clear();
+    render();
+    if (view.format === "jsheet")
+        grid.focus();
+}
+async function openFile(command) {
     if (!desktop || busy)
         return;
     busy = "open";
     paper.inert = true;
     controls();
     try {
-        const view = await desktop.invoke("open_document", {
-            hasChanges: changes.size + cellChanges.size > 0
-        });
+        const view = await desktop.invoke(command, { hasChanges: hasChanges() });
         if (!view)
             return;
-        model = view;
-        editing = false;
-        changes.clear();
-        cellChanges.clear();
         errorBox.hidden = receipt.hidden = true;
-        render();
+        paper.inert = false;
+        show(view);
     }
     catch (e) {
         showError(e);
@@ -403,7 +433,7 @@ async function openFile() {
     }
 }
 async function save() {
-    if (!model || busy)
+    if (!model || busy || !grid.commit())
         return;
     const active = document.activeElement;
     const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
@@ -413,11 +443,12 @@ async function save() {
     errorBox.hidden = receipt.hidden = true;
     controls();
     try {
-        const request = { base_revision: model.revision, edits: [...changes.values(), ...cellChanges.values()] };
+        if (!await grid.settle())
+            return;
+        const request = { base_revision: model.revision, edits: [...changes.values(), ...grid.edits()] };
         model = desktop ? await desktop.invoke("save_document", { selection: model.selection, request })
             : await webDocument(request);
         changes.clear();
-        cellChanges.clear();
         render();
         byId("hash").textContent = model.content_hash;
         receipt.hidden = false;
@@ -440,8 +471,9 @@ async function save() {
 readButton.addEventListener("click", () => mode(false));
 editButton.addEventListener("click", () => mode(true));
 saveButton.addEventListener("click", save);
-openButton.hidden = !desktop;
-openButton.addEventListener("click", openFile);
+openButton.hidden = sampleButton.hidden = !desktop;
+openButton.addEventListener("click", () => openFile("open_document"));
+sampleButton.addEventListener("click", () => openFile("open_sample"));
 document.addEventListener("keydown", e => {
     if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -449,7 +481,7 @@ document.addEventListener("keydown", e => {
     }
 });
 window.addEventListener("beforeunload", e => {
-    if (changes.size || cellChanges.size) {
+    if (hasChanges()) {
         e.preventDefault();
         e.returnValue = "";
     }
@@ -460,10 +492,8 @@ async function loadDocument() {
     try {
         const view = desktop ? await desktop.invoke("current_document") : await webDocument();
         busy = undefined;
-        if (view) {
-            model = view;
-            render();
-        }
+        if (view)
+            show(view);
         else
             controls();
     }

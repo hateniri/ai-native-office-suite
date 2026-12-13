@@ -129,11 +129,12 @@ pub(crate) fn new_row(table: &TableSheet, input: Extra, require_all: bool) -> Re
         extra: Extra::new(),
     })
 }
-/// The Web text editor restricts writes to existing scalar values. Model
-/// clients can also supply validated rich cells and create layout positions.
+/// The Web grid writes scalars and never replaces a structured cell. Model
+/// clients can also supply validated rich cells. Both may fill an empty
+/// position inside a layout grid.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum CellWrite {
-    ExistingScalar,
+    Scalar,
     Model,
 }
 
@@ -158,7 +159,7 @@ pub(crate) fn set_row_cells(
 }
 
 fn assign(current: &mut Value, next: Value, mode: CellWrite) -> Result<bool> {
-    if mode == CellWrite::ExistingScalar && (current.is_array() || current.is_object()) {
+    if mode == CellWrite::Scalar && (current.is_array() || current.is_object()) {
         return Err(Problem::invalid("/value", "構造化セルは読み取り専用です。"));
     }
     if *current == next {
@@ -174,11 +175,13 @@ pub(crate) fn set_layout_cell(
     mut next: Value,
     mode: CellWrite,
 ) -> Result<bool> {
+    let (rows, columns) = (sheet.grid.rows, sheet.grid.columns);
+    let in_grid = || match cell_address(reference)? {
+        (col, row) if row <= rows && col <= columns => Ok(()),
+        _ => Err(Problem::invalid("/ref", "帳票のグリッド範囲外です。")),
+    };
     if mode == CellWrite::Model {
-        let (col, row) = cell_address(reference)?;
-        if row > sheet.grid.rows || col > sheet.grid.columns {
-            return Err(Problem::invalid("/ref", "帳票のグリッド範囲外です。"));
-        }
+        in_grid()?;
     }
     crate::normalize_value(&mut next, "/value", &mut false)
         .map_err(|e| Problem::invalid(&e.location, e.message))?;
@@ -189,7 +192,10 @@ pub(crate) fn set_layout_cell(
         .filter_map(|(i, c)| c.reference.eq_ignore_ascii_case(reference).then_some(i));
     match unique(indices, "/ref", reference) {
         Ok(i) => assign(&mut sheet.cells[i].value, next, mode),
-        Err(p) if p.code == "not_found" && mode == CellWrite::Model => {
+        // Clearing a position that was never stored is not a change.
+        Err(p) if p.code == "not_found" && mode == CellWrite::Scalar && next.is_null() => Ok(false),
+        Err(p) if p.code == "not_found" => {
+            in_grid()?;
             sheet.cells.push(Cell {
                 reference: reference.to_ascii_uppercase(),
                 value: next,

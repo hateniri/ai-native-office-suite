@@ -1,4 +1,4 @@
-use office_web::{Editor, SaveRequest, View};
+use office_web::{Editor, Evaluation, SaveRequest, View};
 use serde::Serialize;
 use std::{
     path::Path,
@@ -56,14 +56,33 @@ impl Documents {
             .transpose()
     }
 
+    /// Create the bundled estimate and make it the active file.
+    pub fn open_sample(&self, path: &Path) -> Result<OpenDocument, String> {
+        office_web::create_sample(path)
+            .map_err(|e| format!("{} を作成できませんでした。{e}", path.display()))?;
+        self.open(path)
+    }
+
+    pub fn evaluate(&self, selection: u64, request: &SaveRequest) -> Result<Evaluation, String> {
+        self.selected(selection, |editor| editor.evaluate(request))
+    }
+
     pub fn save(&self, selection: u64, request: &SaveRequest) -> Result<OpenDocument, String> {
+        let view = self.selected(selection, |editor| editor.save(request))?;
+        Ok(OpenDocument { selection, view })
+    }
+
+    fn selected<T>(
+        &self,
+        selection: u64,
+        run: impl FnOnce(&Editor) -> Result<T, office_web::EditorError>,
+    ) -> Result<T, String> {
         let active = self.active()?;
         let editor = active.editor.as_ref().ok_or("先に文書を開いてください。")?;
         // Two different files can have the same base revision (identical bytes).
         if selection != active.selection {
             return Err("開いている文書が切り替わりました。再読み込みしてください。".into());
         }
-        let view = editor.save(request).map_err(|e| e.to_string())?;
-        Ok(OpenDocument { selection, view })
+        run(editor).map_err(|e| e.to_string())
     }
 }

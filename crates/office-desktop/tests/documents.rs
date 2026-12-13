@@ -168,3 +168,29 @@ fn failed_opens_keep_the_active_file_and_old_selections_cannot_save() {
     assert_eq!(fs::read(&first).unwrap(), REPORT);
     assert_eq!(fs::read(&second).unwrap(), REPORT);
 }
+
+#[test]
+fn sample_is_created_evaluated_and_saved_only_for_the_current_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("見積書.jsheet");
+    let docs = Documents::default();
+    let before = view(docs.open_sample(&path).unwrap());
+    let bytes = fs::read(&path).unwrap();
+    assert!(
+        docs.open_sample(&path)
+            .unwrap_err()
+            .contains("見積書.jsheet")
+    );
+    assert_eq!(view(docs.current().unwrap().unwrap()), before);
+    let table = &before["sheets"][0];
+    let edit = json!({"sheet_id":table["id"],"target":{"kind":"table","row_id":table["rows"][1]["id"],
+        "column_id":table["columns"][1]["id"]},"value":{"kind":"number","value":"4"}});
+    let selection = before["selection"].as_u64().unwrap();
+    let pending = request(&before, std::slice::from_ref(&edit));
+    let live = serde_json::to_value(docs.evaluate(selection, &pending).unwrap()).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(docs.evaluate(selection + 1, &pending).is_err());
+    let after = save(&docs, &before, &[edit]);
+    assert_eq!(after["sheets"], live["sheets"]);
+    assert_ne!(after["sheets"], before["sheets"]);
+}

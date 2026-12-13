@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use office_desktop::{Documents, OpenDocument};
-use office_web::SaveRequest;
+use office_web::{Evaluation, SaveRequest};
 use tauri::{State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
@@ -20,17 +20,53 @@ async fn open_document(
     else {
         return Ok(None);
     };
-    if has_changes
-        && !dialog
-            .message("開いている文書の未保存の変更を破棄しますか？")
-            .parent(&window)
-            .buttons(MessageDialogButtons::OkCancel)
-            .blocking_show()
-    {
+    if !may_replace(&window, has_changes) {
         return Ok(None);
     }
     let path = file.into_path().map_err(|e| e.to_string())?;
     documents.open(&path).map(Some)
+}
+
+fn may_replace(window: &WebviewWindow, has_changes: bool) -> bool {
+    !has_changes
+        || window
+            .dialog()
+            .message("開いている文書の未保存の変更を破棄しますか？")
+            .parent(window)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+}
+
+#[tauri::command]
+async fn open_sample(
+    window: WebviewWindow,
+    documents: State<'_, Documents>,
+    has_changes: bool,
+) -> Result<Option<OpenDocument>, String> {
+    let Some(file) = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("表計算", &["jsheet"])
+        .set_file_name("見積書サンプル.jsheet")
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    if !may_replace(&window, has_changes) {
+        return Ok(None);
+    }
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    documents.open_sample(&path).map(Some)
+}
+
+#[tauri::command]
+async fn evaluate_document(
+    documents: State<'_, Documents>,
+    selection: u64,
+    request: SaveRequest,
+) -> Result<Evaluation, String> {
+    documents.evaluate(selection, &request)
 }
 
 #[tauri::command]
@@ -53,6 +89,8 @@ fn main() {
         .manage(Documents::default())
         .invoke_handler(tauri::generate_handler![
             open_document,
+            open_sample,
+            evaluate_document,
             current_document,
             save_document
         ])

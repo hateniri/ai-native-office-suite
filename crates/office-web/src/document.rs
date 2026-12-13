@@ -6,7 +6,7 @@ use std::{
     fmt, fs, io,
     path::{Path, PathBuf},
 };
-use view::Content;
+use view::{Content, Figures, SheetView};
 
 #[derive(Debug)]
 pub struct Error {
@@ -44,6 +44,32 @@ impl std::error::Error for Error {}
 pub struct SaveRequest {
     pub base_revision: String,
     pub edits: Vec<FileEdit>,
+}
+
+/// Calculated values with unsaved edits applied. `rejected` names the reason an
+/// edit cannot be stored, so a client can return the cell to the person typing.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Evaluation {
+    Calculated {
+        sheets: Vec<SheetView>,
+        figures: Figures,
+    },
+    Rejected {
+        rejected: String,
+    },
+}
+
+/// The estimate offered as a starting point by the local applications.
+const SAMPLE: &str = include_str!("../samples/estimate.jsheet");
+const SAMPLE_ID: &str = "01KCB0E0000000000000000000";
+
+/// Write a new estimate with its own document ID. An existing file is kept.
+pub fn create_sample(path: &Path) -> Result<(), Error> {
+    use std::io::Write;
+    let id = office_core::Id::generate().map_err(|e| Error::new(500, e))?;
+    let mut file = fs::File::create_new(path)?;
+    Ok(file.write_all(SAMPLE.replacen(SAMPLE_ID, &id.to_string(), 1).as_bytes())?)
 }
 
 #[derive(Debug, Serialize)]
@@ -138,6 +164,29 @@ impl Editor {
         let next = self.view(self.decode(&bytes)?, revision(&bytes))?;
         self.replace(&bytes, &original)?;
         Ok(next)
+    }
+
+    /// Recalculate with the pending edits. Nothing is written.
+    pub fn evaluate(&self, request: &SaveRequest) -> Result<Evaluation, Error> {
+        let original = fs::read(&self.path)?;
+        if revision(&original) != request.base_revision {
+            return Err(Error::conflict());
+        }
+        let edited = match edit_file(&original, &request.edits) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                return Ok(Evaluation::Rejected {
+                    rejected: e.to_string(),
+                });
+            }
+        };
+        match self.decode(edited.as_deref().unwrap_or(&original))? {
+            Document::Sheet(book) => {
+                let (sheets, figures) = view::calculate(&book);
+                Ok(Evaluation::Calculated { sheets, figures })
+            }
+            _ => Err(Error::new(422, "表計算の文書を指定してください。")),
+        }
     }
 
     fn replace(&self, bytes: &[u8], original: &[u8]) -> Result<(), Error> {

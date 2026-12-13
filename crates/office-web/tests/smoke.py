@@ -79,7 +79,7 @@ def one_edit(view):
 def verify(file, request):
     title, original_hash, changed_hash, counts = SAMPLES[file.name]
     assert 'id="document"' in request("/").decode()
-    for path in ("/app.js", "/sheets.js", "/dom.js", "/style.css"):
+    for path in ("/app.js", "/sheets.js", "/grid.js", "/dom.js", "/style.css"):
         assert request(path), path
     print("GET / and bundled assets 200")
     api = "/api/document"
