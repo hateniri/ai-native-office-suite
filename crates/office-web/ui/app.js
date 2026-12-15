@@ -62,8 +62,13 @@ function controls() {
     readButton.setAttribute("aria-pressed", String(!editing && !signing));
     signButton.setAttribute("aria-pressed", String(signing));
     editButton.setAttribute("aria-pressed", String(editing));
+    const unsaved = !busy && !!model && hasChanges();
+    if (unsaved)
+        status.dataset.state = "dirty";
+    else
+        delete status.dataset.state;
     status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
-        !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : hasChanges() ? "未保存の変更あり" : "保存済み";
+        !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : unsaved ? "未保存の変更あり" : "保存済み";
 }
 function dirty() { receipt.hidden = true; controls(); }
 function input(id, path, part, original, label) {
@@ -283,7 +288,8 @@ function blockNode(b, inItem = false) {
             break;
         case "callout":
             root = element("aside", undefined, "callout");
-            root.append(caption(a.kind === "decision" ? "決定事項" : a.kind === "warning" ? "注意" : "補足"), ...children.map(c => blockNode(c)));
+            root.dataset.kind = typeof a.kind === "string" ? a.kind : "note";
+            root.append(caption(a.kind === "decision" ? "決定事項" : a.kind === "warning" ? "⚠ 注意" : "補足"), ...children.map(c => blockNode(c)));
             break;
         case "code":
             root = element("pre");
@@ -375,8 +381,10 @@ function render() {
     document.body.classList.toggle("sign-mode", signing);
     signButton.hidden = !!desktop || !isContract(model);
     signingBox.hidden = !signing;
+    const tool = toolOf(model);
+    document.body.dataset.tool = tool;
     if (!desktop)
-        byId("tool-name").textContent = toolNames[toolOf(model)];
+        byId("tool-name").textContent = toolNames[tool];
     toc.replaceChildren();
     const blocks = byId("blocks");
     switch (model.format) {

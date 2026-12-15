@@ -41,6 +41,7 @@ async function open(t, viewport = {width: 1280, height: 860}) {
             await page.goto(url);
             await page.locator(`[data-tool="${tool}"] .files a`).first().click();
             await page.locator("#status", {hasText: "保存済み"}).waitFor();
+            assert.equal(await page.locator("body").getAttribute("data-tool"), tool);
         },
         save: async () => { await page.locator("#save").click(); await page.locator("#receipt").waitFor(); },
         read: name => fs.readFile(path.join(dir, name), "utf8"),
@@ -126,8 +127,10 @@ test("new documents and copies get their own names, and a taken name is explaine
 test("leaving with unsaved input asks first, and PDF export saves it and downloads the file", async t => {
     const s = await open(t), {page} = s;
     await s.enter("document");
+    await page.locator('.callout[data-kind="decision"] .block-label', {hasText: "決定事項"}).waitFor();
     await page.locator("#edit").click();
     await page.locator("#blocks textarea").first().fill("書きかけの見出し");
+    assert.equal(await page.locator("#status").getAttribute("data-state"), "dirty");
     page.answer = false;
     await page.locator("#home").click();
     assert.match(page.asked.at(-1), /破棄して一覧へ/);
@@ -141,6 +144,7 @@ test("leaving with unsaved input asks first, and PDF export saves it and downloa
     assert.equal(download.suggestedFilename(), "週次報告サンプル.pdf");
     assert.equal((await fs.readFile(await download.path())).subarray(0, 5).toString(), "%PDF-");
     assert.ok((await s.read(samples.document)).includes("書きかけの見出し"));
+    assert.equal(await page.locator("#status").getAttribute("data-state"), null);
     const count = page.asked.length;
     await page.locator("#home").click();
     await page.locator(".tool").first().waitFor();
@@ -166,6 +170,7 @@ test("the contract shows its seal places and takes each signer in the chosen ord
     await button(page, "青葉 実 として記名押印する").click();
     await page.locator("#party-1 .seal", {hasText: "青葉"}).waitFor();
     assert.equal(await page.locator("#party-0 .seal").count(), 0);
+    assert.deepEqual(await page.locator('.steps [data-state="done"] strong').allTextContents(), ["青葉 実"]);
     await page.reload();
     await page.locator("#party-1 .seal").waitFor();
     await page.locator("#sign").click();
@@ -180,6 +185,7 @@ test("the contract shows its seal places and takes each signer in the chosen ord
     await s.save();
     await page.locator("#signing h2", {hasText: "契約書が変わりました"}).waitFor();
     assert.equal(await page.locator(".seal").count(), 0);
+    assert.equal(await page.locator('.steps [data-state="done"], .steps [aria-current]').count(), 0);
     await button(page, "最初からやり直す").click();
     await button(page, "この順番で署名を始める").waitFor();
     for (const tool of ["document", "sheet", "slides"]) {

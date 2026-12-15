@@ -114,6 +114,7 @@ export class SigningPanel {
         const item = element("li");
         const current = !state.stale && n === next;
         if (current) item.setAttribute("aria-current", "step");
+        if (!state.stale && s.signed_at) item.dataset.state = "done";
         item.append(element("strong", s.name), this.place(s.party),
           element("span", state.stale ? "無効" : s.signed_at ? signed(s.signed_at) : current ? "この人の番です" : "順番待ち", "step-state"));
         return item;
