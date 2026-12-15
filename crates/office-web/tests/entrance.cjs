@@ -136,6 +136,11 @@ test("leaving with unsaved input asks first, and PDF export saves it and downloa
     assert.match(page.asked.at(-1), /破棄して一覧へ/);
     assert.equal(await page.locator("#blocks textarea").first().inputValue(), "書きかけの見出し");
     page.answer = true;
+    let pendingState;
+    await page.route("**/api/document", async route => {
+        pendingState = await page.locator("#status").getAttribute("data-state");
+        await route.continue();
+    }, {times: 1});
     const waiting = page.waitForEvent("download");
     await page.locator("#file-menu summary").click();
     await button(page, "PDFを書き出す").click();
@@ -144,6 +149,7 @@ test("leaving with unsaved input asks first, and PDF export saves it and downloa
     assert.equal(download.suggestedFilename(), "週次報告サンプル.pdf");
     assert.equal((await fs.readFile(await download.path())).subarray(0, 5).toString(), "%PDF-");
     assert.ok((await s.read(samples.document)).includes("書きかけの見出し"));
+    assert.equal(pendingState, "dirty", "the change remains unsaved while its save request is pending");
     assert.equal(await page.locator("#status").getAttribute("data-state"), null);
     const count = page.asked.length;
     await page.locator("#home").click();

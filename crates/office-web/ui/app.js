@@ -62,7 +62,7 @@ function controls() {
     readButton.setAttribute("aria-pressed", String(!editing && !signing));
     signButton.setAttribute("aria-pressed", String(signing));
     editButton.setAttribute("aria-pressed", String(editing));
-    const unsaved = !busy && !!model && hasChanges();
+    const unsaved = hasChanges();
     if (unsaved)
         status.dataset.state = "dirty";
     else
