@@ -658,3 +658,58 @@ fn reading_neighbors_cannot_change_iferror_results_after_a_cycle() {
         }
     }
 }
+
+#[test]
+fn layout_rectangles_include_the_edges_and_evaluate_sparse_cells_and_formulas() {
+    let mut book = model();
+    set_cell(&mut book, "B10", json!(1));
+    set_cell(&mut book, "B11", json!("= B10 + 2"));
+    set_cell(&mut book, "B12", json!(0.5));
+    book["named_ranges"].as_array_mut().unwrap().push(json!({
+        "name":"試験範囲","target":{"sheet":"請求書","range":"B10:C12"}
+    }));
+    check(
+        &mut book,
+        &[
+            ("SUM(B10:B12)", json!(4.5)),
+            ("SUM(請求書.B10:C12)", json!(4.5)),
+            ("AVERAGE(試験範囲)", json!(1.5)),
+            ("COUNT(B10:C12)", json!(3)),
+            ("MIN(B10:C12)", json!(0.5)),
+            ("MAX(B10:C12)", json!(3)),
+            ("SUM(C10:C12)", json!(0)),
+            ("COUNTA(C10:C12)", json!(0)),
+        ],
+    );
+    errors(
+        &mut book,
+        &[
+            ("SUM(B10:B13)", "circular_reference"),
+            ("SUM(B12:B10)", "unresolved_reference"),
+            ("SUM(B10:B9999999)", "unresolved_reference"),
+        ],
+    );
+}
+
+#[test]
+fn ordered_and_unequal_expressions_preserve_precision_and_equality_semantics() {
+    let mut book = model();
+    check(
+        &mut book,
+        &[
+            ("0.1+0.2>=0.3", json!(true)),
+            ("9007199254740993>9007199254740992", json!(true)),
+            ("3<=2", json!(false)),
+            ("-2 < -1", json!(true)),
+            ("2<>2.0", json!(false)),
+            ("IF(3>2,7,1/0)", json!(7)),
+            (r#""あ"<"い""#, json!(true)),
+            (r#"1<>"1""#, json!(true)),
+            ("true<>false", json!(true)),
+        ],
+    );
+    errors(
+        &mut book,
+        &[(r#"1>"1""#, "type_mismatch"), ("C1<=2", "type_mismatch")],
+    );
+}

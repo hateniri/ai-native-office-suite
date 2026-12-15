@@ -136,7 +136,7 @@ textarea[data-changed] { border-left: 4px solid var(--notice-edge); }
 #blocks .sheet-app p { margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .formula-bar { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--formula-bar); }
-.cell-address { flex: none; width: 5rem; display: grid; place-items: center; font-weight: 700; border-right: 1px solid var(--line); }
+.cell-address { flex: none; min-width: 5rem; padding-inline: .4rem; white-space: nowrap; display: grid; place-items: center; font-weight: 700; border-right: 1px solid var(--line); }
 .fx { flex: none; width: 2.6rem; display: grid; place-items: center; font-style: italic; color: var(--muted); }
 #formula-input { flex: 1; min-height: 34px; height: 34px; padding: .3rem .6rem; border: 0; border-left: 1px solid var(--line); border-radius: 0; resize: vertical; line-height: 1.5; font-family: "Noto Sans Mono CJK JP", ui-monospace, monospace; font-size: .92rem; }
 #formula-input:focus-visible { outline-offset: -3px; }
@@ -411,3 +411,14 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
   .tool-head svg { background: white; stroke: black; }
   dialog::backdrop { background: transparent; }
 }
+
+.sheet-tools { display:flex; flex-wrap:wrap; gap:0.35rem; align-items:center; margin-block:0.4rem; }
+.sheet-tools[hidden] { display:none; }
+.sheet-tools button { padding:0.2rem 0.55rem; font:inherit; }
+.sheet-tools input { width:4.5em; }
+@media print { .sheet-tools { display:none; } }
+
+.grid[data-range] td[aria-selected] { background: var(--tool-current); outline: 1px solid var(--tool-text); outline-offset: -1px; }
+.sheet-tools select, .sheet-tools input { font: inherit; }
+.sheet-app dialog form { display: grid; gap: .65rem; }
+.sheet-app dialog h2 { margin: 0; }

@@ -1,6 +1,6 @@
 mod view;
 use crate::signing;
-use office_core::{Document, FileEdit, Format, content_hash, edit_file, load};
+use office_core::{Document, FileEdit, Format, content_hash, edit_file_with_inverse, load};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,16 +9,28 @@ use std::{
 };
 use view::{Content, Figures, SheetView};
 
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct Error {
+    #[serde(skip)]
     pub status: u16,
+    #[serde(rename = "error")]
     pub message: String,
+    #[serde(flatten)]
+    pub details: Option<office_core::StructureError>,
 }
 impl Error {
     pub fn new(status: u16, message: impl ToString) -> Self {
         Self {
             status,
+            details: None,
             message: message.to_string(),
+        }
+    }
+    pub(crate) fn edit(error: office_core::SheetEditError) -> Self {
+        Self {
+            status: 422,
+            message: error.to_string(),
+            details: error.details().cloned(),
         }
     }
     fn conflict() -> Self {
@@ -66,9 +78,13 @@ pub enum Evaluation {
     Calculated {
         sheets: Vec<SheetView>,
         figures: Figures,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        inverse: Vec<FileEdit>,
     },
     Rejected {
         rejected: String,
+        #[serde(flatten)]
+        details: Option<office_core::StructureError>,
     },
 }
 
@@ -93,6 +109,9 @@ pub struct View {
     pub revision: String,
     /// Canonical single-text hash, as reported by office-inspect.
     pub content_hash: String,
+    /// Executable inverse for a structural or range edit, in application order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inverse: Vec<FileEdit>,
 }
 
 fn digest(doc: &Document) -> Result<String, Error> {
@@ -161,6 +180,7 @@ impl Editor {
             content: Content::from(doc),
             revision,
             content_hash,
+            inverse: Vec::new(),
         })
     }
 
@@ -233,11 +253,13 @@ impl Editor {
 
     pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
         let original = self.unchanged(&request.base_revision)?;
-        let Some(bytes) = edit_file(&original, &request.edits).map_err(|e| Error::new(422, e))?
-        else {
+        let (bytes, inverse) =
+            edit_file_with_inverse(&original, &request.edits).map_err(Error::edit)?;
+        let Some(bytes) = bytes else {
             return self.view(self.decode(&original)?, revision(&original));
         };
-        let next = self.view(self.decode(&bytes)?, revision(&bytes))?;
+        let mut next = self.view(self.decode(&bytes)?, revision(&bytes))?;
+        next.inverse = inverse;
         self.replace(&bytes, &original)?;
         Ok(next)
     }
@@ -245,18 +267,23 @@ impl Editor {
     /// Recalculate with the pending edits. Nothing is written.
     pub fn evaluate(&self, request: &SaveRequest) -> Result<Evaluation, Error> {
         let original = self.unchanged(&request.base_revision)?;
-        let edited = match edit_file(&original, &request.edits) {
+        let (edited, inverse) = match edit_file_with_inverse(&original, &request.edits) {
             Ok(bytes) => bytes,
             Err(e) => {
                 return Ok(Evaluation::Rejected {
                     rejected: e.to_string(),
+                    details: e.details().cloned(),
                 });
             }
         };
         match self.decode(edited.as_deref().unwrap_or(&original))? {
             Document::Sheet(book) => {
                 let (sheets, figures) = view::calculate(&book);
-                Ok(Evaluation::Calculated { sheets, figures })
+                Ok(Evaluation::Calculated {
+                    sheets,
+                    figures,
+                    inverse,
+                })
             }
             _ => Err(Error::new(422, "表計算の文書を指定してください。")),
         }

@@ -244,6 +244,10 @@
         "formula": {
           "type": "string"
         },
+        "width_px": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "currency": {
           "type": "string"
         },
@@ -289,6 +293,11 @@
         },
         "page": {
           "$ref": "#/$defs/page"
+        },
+        "column_widths_px": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Z]+$" },
+          "additionalProperties": { "type": "number", "exclusiveMinimum": 0 }
         }
       },
       "additionalProperties": true

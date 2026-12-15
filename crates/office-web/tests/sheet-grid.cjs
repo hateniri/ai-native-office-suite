@@ -355,3 +355,86 @@ test("the desktop entry opens the sample and evaluates through its commands", as
     await s.save();
     assert.deepEqual(await page.evaluate(() => window.calls), ["current_document", "open_sample", "evaluate_document", "save_document"]);
 });
+
+test("rectangular selection and quoted TSV round-trip across reversed selections and empty rows", async () => {
+    const {rectangle,clipboardText,clipboardRows,pasteArea}=await logic;
+    assert.deepEqual(rectangle({row:4,column:2},{row:1,column:1}),{top:1,bottom:4,left:1,right:2});
+    for(const rows of [[["1","日本語"],["= B10",'短い"引用"']], [["a\tb","c\nd"]], [["末尾"],[""]], [[""]]]) {
+        assert.deepEqual(clipboardRows(clipboardText(rows)),rows);
+    }
+    assert.deepEqual(clipboardRows("a\tb\r\nc\td\r\n"),[["a","b"],["c","d"]]);
+    assert.equal(clipboardRows("a\tb\nc"),undefined);
+    assert.deepEqual(pasteArea({row:1,column:1},{row:2,column:2},[["入力"]],{rows:3,columns:3}),
+        {top:1,left:1,rows:2,columns:2});
+    assert.equal(pasteArea({row:1,column:1},{row:1,column:1},[["a","b"]],{rows:2,columns:2}),undefined);
+});
+
+test("Web grid copies formulas literally and pastes a selected rectangle as one reversible edit", async t=>{
+    const s=await open(t), {page}=s;
+    await s.tab("見積書");
+    await s.cell(19,"B").click();
+    await s.press("Shift+ArrowRight","Shift+ArrowDown");
+    assert.equal(await s.at(),"B19:C20");
+    assert.equal(await page.locator(".grid td[aria-selected=true]").count(),4);
+    const preview=page.waitForResponse(r=>r.url().endsWith("/api/evaluate") && r.request().method()==="POST");
+    await page.evaluate(()=>{
+        const data=new DataTransfer();data.setData("text/plain","= B10\t3\n4\t5");
+        document.querySelector("#cell-editor").dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+    });
+    const view=await (await preview).json();
+    assert.equal(view.inverse[0].operation.kind,"paste");
+    await shows(s.cell(20,"C"),"5");
+    await s.cell(19,"B").click();await s.cell(20,"C").click({modifiers:["Shift"]});
+    const copied=await page.evaluate(()=>{
+        const data=new DataTransfer();
+        document.querySelector("#cell-editor").dispatchEvent(new ClipboardEvent("copy",{clipboardData:data,bubbles:true,cancelable:true}));
+        return data.getData("text/plain");
+    });
+    assert.equal(copied,"= B10\t3\n4\t5");
+    await page.context().grantPermissions(["clipboard-read","clipboard-write"],{origin:new URL(s.url).origin});
+    await s.press("Control+c");
+    assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),copied);
+    await s.cell(19,"D").click();
+    const transfer=page.waitForResponse(r=>r.url().endsWith("/api/evaluate") && r.request().method()==="POST");
+    await s.press("Control+v");
+    assert.equal((await (await transfer).json()).inverse[0].operation.cells.length,4);
+    await shows(s.cell(20,"E"),"5");
+    await s.save();
+    const values=(await s.json()).sheets[1].cells;
+    for (const at of ["B19","D19"]) assert.ok(values.some(c=>c.ref===at && c.value==="= B10"));
+});
+
+test("sheet toolbar edits table and layout dimensions and persists manual and automatic widths", async t=>{
+    const s=await open(t), {page}=s;
+    const button=name=>page.getByRole("button",{name,exact:true});
+    const action=async name=>{
+        const response=page.waitForResponse(r=>r.url().endsWith("/api/evaluate") && r.request().method()==="POST");
+        await button(name).click();
+        const body=await (await response).json();assert.ok(body.inverse?.length,body.rejected);
+        await page.waitForFunction(()=>!document.querySelector(".sheet-tools button").disabled);
+    };
+    const baseline=await s.json(), table=baseline.sheets[0];
+    await action("行を追加");
+    assert.equal(await page.locator(".grid").getAttribute("aria-rowcount"),String(table.rows.length+3));
+    await s.cell(2,"A").click();await action("行を削除");
+    await button("列を追加").click();
+    await page.getByRole("dialog").getByLabel("列名").fill("納品先");
+    await action("追加");
+    await s.cell(1,"B").click();await page.getByLabel("列幅 (px)").fill("192");await action("幅を適用");
+    await s.save();
+    await page.reload();await page.locator(".grid td[aria-selected]").waitFor();
+    assert.equal((await s.json()).sheets[0].columns[1].width_px,192);
+    assert.equal(await page.locator(".grid col").nth(2).evaluate(c=>c.style.width),"192px");
+    await s.cell(1,"B").click();await action("自動幅");await action("列を削除");
+    await s.tab("見積書");await s.cell(2,"B").click();
+    await page.getByLabel("列幅 (px)").fill("12");await action("幅を適用");
+    assert.equal(await page.locator(".grid col").nth(2).evaluate(c=>c.style.width),"24px");
+    await action("行を追加");await action("列を追加");await s.save();
+    const persisted=(await s.json()).sheets;
+    assert.deepEqual(persisted[0],table);
+    assert.equal(persisted[1].grid.column_widths_px.B,12);
+    assert.equal(persisted[1].grid.rows,baseline.sheets[1].grid.rows+1);
+    assert.equal(persisted[1].grid.columns,baseline.sheets[1].grid.columns+1);
+    await page.reload();await s.tab("見積書");await s.cell(2,"B").click();await action("自動幅");await s.save();
+    assert.equal((await s.json()).sheets[1].grid.column_widths_px,undefined);
+});

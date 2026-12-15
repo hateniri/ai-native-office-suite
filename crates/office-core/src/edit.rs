@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 mod structured;
 pub use structured::{
-    CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, edit_file,
+    CellEdit, CellPatch, CellTarget, CellValue, FileEdit, LayoutUndo, Referrer, SheetAxis,
+    SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField, SlideTextEdit,
+    StructureError, edit_file, edit_file_with_inverse,
 };
 pub(crate) use structured::{check_json_source, checked_json_save};
 

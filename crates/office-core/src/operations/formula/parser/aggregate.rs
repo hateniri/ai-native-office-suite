@@ -72,19 +72,15 @@ impl<'b> Parser<'_, '_, 'b> {
         if !self.input.trim_start().starts_with(')') {
             return Err(syntax("集計対象の列を1つ指定してください。"));
         }
-        let (table, col) = self.evaluator.range_column(self.scope, name)?;
-        if op != "COUNTA" && !numeric_column(col) {
-            return Err(mismatch());
-        }
         let mut count = 0usize;
         let mut total = BigRational::zero();
         let mut extreme = None;
-        for row in &table.rows {
-            match self.evaluator.row_value(table, row, col)? {
-                Scalar::Stored(Value::Null) => continue,
+        let mut collect = |value: Scalar| -> Result<()> {
+            match value {
+                Scalar::Stored(Value::Null) => return Ok(()),
                 _ if op == "COUNTA" => {}
                 Scalar::Number(n) => match op {
-                    "AVERAGE" => total += n,
+                    "SUM" | "AVERAGE" => total += n,
                     "MIN" if extreme.as_ref().is_none_or(|v| &n < v) => extreme = Some(n),
                     "MAX" if extreme.as_ref().is_none_or(|v| &n > v) => extreme = Some(n),
                     _ => {}
@@ -92,8 +88,28 @@ impl<'b> Parser<'_, '_, 'b> {
                 _ => return Err(mismatch()),
             }
             count += 1;
+            Ok(())
+        };
+        match self.evaluator.range_column(self.scope, name) {
+            Ok((table, col)) => {
+                if op != "COUNTA" && !numeric_column(col) {
+                    return Err(mismatch());
+                }
+                for row in &table.rows {
+                    collect(self.evaluator.row_value(table, row, col)?)?;
+                }
+            }
+            Err(column_error) => {
+                let Some((layout, area)) = self.evaluator.layout_range(self.scope, name)? else {
+                    return Err(column_error);
+                };
+                for cell in area {
+                    collect(self.evaluator.layout_value(layout, cell)?)?;
+                }
+            }
         }
         match op {
+            "SUM" => limit(total),
             "AVERAGE" if count == 0 => {
                 Err(error("div_by_zero", "平均の対象となる数値がありません。"))
             }
@@ -160,7 +176,6 @@ impl<'b> Parser<'_, '_, 'b> {
         let (t, first) = self.evaluator.range_column(self.scope, name)?;
         let mut criteria = Vec::new();
         let sum = match op {
-            "SUM" => Some(first),
             "SUMIF" | "COUNTIF" => {
                 criteria.push(self.criterion(first, depth)?);
                 if op == "SUMIF" {

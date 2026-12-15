@@ -14,8 +14,9 @@ pub mod snapshot;
 mod validation;
 
 pub use edit::{
-    CellEdit, CellTarget, CellValue, FileEdit, SlideField, SlideTextEdit, TextEdit, TextPart,
-    edit_file, edit_jmd_text,
+    CellEdit, CellPatch, CellTarget, CellValue, FileEdit, LayoutUndo, Referrer, SheetAxis,
+    SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField, SlideTextEdit,
+    StructureError, TextEdit, TextPart, edit_file, edit_file_with_inverse, edit_jmd_text,
 };
 pub use error::{Issue, IssueTarget, LoadError, SaveError};
 pub use migration::migrate;
@@ -137,7 +138,12 @@ fn load_text(bytes: &[u8]) -> Result<Document, LoadError> {
         let mut value = json::parse(&text)?;
         normalize_value(&mut value, "", &mut changed)
             .map_err(|e| json::error(&text, &e.location, e.message))?;
-        json::decode(&text, value)?
+        let mut doc = json::decode(&text, value)?;
+        if let Document::Sheet(book) = &mut doc {
+            book.read_width_spellings(&text)
+                .map_err(|e| json::error(&text, "/sheets", e))?;
+        }
+        doc
     };
     if changed {
         doc.warnings_mut()
@@ -165,6 +171,7 @@ fn save_text(doc: &Document) -> Result<Vec<u8>, SaveError> {
         Document::Doc(d) => markdown::encode(d)?,
         Document::Sheet(s) => {
             let mut book = normalized_model(s)?;
+            book.copy_width_spellings(s);
             book.prepare_cells_for_save();
             serde_json::to_string_pretty(&book).map_err(|e| SaveError(e.to_string()))?
         }

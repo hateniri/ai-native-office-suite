@@ -1,6 +1,10 @@
 use super::{Extra, Format, Id, Meta, Page, Version};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::Value;
+use std::collections::BTreeMap;
+mod widths;
+pub(crate) use widths::read_column_spelling;
+pub use widths::{WidthPx, column_letters};
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SheetFile {
@@ -67,9 +71,21 @@ impl<'de> Deserialize<'de> for Sheet {
             Some("table") => crate::json::typed::<TableSheet>(&Value::Object(raw))
                 .map(Self::Table)
                 .map_err(de::Error::custom),
-            Some("layout") => crate::json::typed::<LayoutSheet>(&Value::Object(raw))
-                .map(Self::Layout)
-                .map_err(de::Error::custom),
+            Some("layout") => {
+                let sheet = crate::json::typed::<LayoutSheet>(&Value::Object(raw))
+                    .map_err(de::Error::custom)?;
+                if sheet
+                    .grid
+                    .column_widths_px
+                    .keys()
+                    .any(|k| *k > sheet.grid.columns)
+                {
+                    return Err(de::Error::custom(
+                        "column_widths_px の列がグリッドの範囲外です。",
+                    ));
+                }
+                Ok(Self::Layout(sheet))
+            }
             Some(_) => {
                 raw.get("id")
                     .and_then(Value::as_str)
@@ -108,6 +124,12 @@ pub struct Column {
     pub values: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formula: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "widths::optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub width_px: Option<WidthPx>,
     #[serde(flatten)]
     pub extra: Extra,
 }
@@ -165,6 +187,8 @@ pub struct Grid {
     pub rows: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<Page>,
+    #[serde(default, with = "widths", skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_widths_px: std::sync::Arc<BTreeMap<u32, WidthPx>>,
     #[serde(flatten)]
     pub extra: Extra,
 }

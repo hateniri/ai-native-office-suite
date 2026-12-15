@@ -69,7 +69,7 @@ impl<'s> Parser<'s, '_, '_> {
         self.input = self.input.trim_start();
         let end = self
             .input
-            .find(['+', '-', '*', '/', '(', ')', ',', '"', '='])
+            .find(['+', '-', '*', '/', '(', ')', ',', '"', '=', '<', '>'])
             .unwrap_or(self.input.len());
         let (raw, tail) = self.input.split_at(end);
         let name = raw.trim_end();
@@ -132,7 +132,8 @@ impl<'s> Parser<'s, '_, '_> {
             !name.is_empty()
                 && self.input.strip_prefix(name).is_some_and(|tail| {
                     let tail = tail.trim_start();
-                    tail.is_empty() || tail.starts_with(['+', '-', '*', '/', ')', ',', '='])
+                    tail.is_empty()
+                        || tail.starts_with(['+', '-', '*', '/', ')', ',', '=', '<', '>'])
                 })
         };
         if let Scope::Row(t, r) = self.scope
@@ -213,13 +214,36 @@ impl<'s> Parser<'s, '_, '_> {
     }
     fn comparison(&mut self, depth: usize) -> Result<Scalar> {
         let left = self.expression(1, depth)?;
-        if self.take('=') {
-            Ok(Scalar::Stored(Value::Bool(
-                left.equals(&self.expression(1, depth)?),
-            )))
-        } else {
-            Ok(left)
-        }
+        self.input = self.input.trim_start();
+        let Some(op) = ["<>", "<=", ">=", "=", "<", ">"]
+            .into_iter()
+            .find(|op| self.input.starts_with(op))
+        else {
+            return Ok(left);
+        };
+        self.input = &self.input[op.len()..];
+        let right = self.expression(1, depth)?;
+        let result = match op {
+            "=" => left.equals(&right),
+            "<>" => !left.equals(&right),
+            _ => {
+                let order = match (&left, &right) {
+                    (Scalar::Number(a), Scalar::Number(b)) => a.cmp(b),
+                    (Scalar::Stored(a), Scalar::Stored(b)) => match (cell_text(a), cell_text(b)) {
+                        (Some(CellText::Filled(a)), Some(CellText::Filled(b))) => a.cmp(&b),
+                        _ => return Err(mismatch()),
+                    },
+                    _ => return Err(mismatch()),
+                };
+                match op {
+                    "<" => order.is_lt(),
+                    "<=" => order.is_le(),
+                    ">" => order.is_gt(),
+                    _ => order.is_ge(),
+                }
+            }
+        };
+        Ok(Scalar::Stored(Value::Bool(result)))
     }
     /// Slice one argument without evaluating it, leaving the delimiter for the caller.
     fn argument_source(&mut self) -> Result<&'s str> {
@@ -283,8 +307,8 @@ impl<'s> Parser<'s, '_, '_> {
                     result => result?,
                 }
             }
-            "AVERAGE" | "COUNT" | "COUNTA" | "MIN" | "MAX" => self.column_aggregate(&op)?,
-            "SUM" | "COUNTIF" | "SUMIF" | "COUNTIFS" | "SUMIFS" => self.aggregate(&op, depth)?,
+            "SUM" | "AVERAGE" | "COUNT" | "COUNTA" | "MIN" | "MAX" => self.column_aggregate(&op)?,
+            "COUNTIF" | "SUMIF" | "COUNTIFS" | "SUMIFS" => self.aggregate(&op, depth)?,
             "AND" | "OR" | "NOT" => self.logical(&op, depth)?,
             "LOOKUP" => self.lookup(depth)?,
             "ABS" | "INT" => match self.comparison(depth)?.numeric()? {

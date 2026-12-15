@@ -1,7 +1,7 @@
 import {setupTemplates} from "./templates.js";
 import {element, HttpError, nameDialog, request as webRequest, toolNames, type Tool} from "./dom.js";
 import {SigningPanel, signatureField, type SigningState} from "./signing.js";
-import {SheetGrid, type CellEdit, type Evaluation, type Figure, type Sheet} from "./sheets.js";
+import {SheetGrid, type GridEdit, type Evaluation, type Figure, type Sheet} from "./sheets.js";
 
 import {SlidePresenter, type Block, type Inline, type Slide, type SlideDeck} from "./slides.js";
 
@@ -12,7 +12,7 @@ type DocumentView = {
 type Part = "text" | "ruby_base" | "ruby_reading";
 type Edit = {block_id:string; inline_path:number[]; part:Part; text:string}
   | {slide_id:string; field:"title" | "notes"; text:string};
-type SaveRequest = {base_revision: string; edits: (Edit | CellEdit)[]};
+type SaveRequest = {base_revision: string; edits: (Edit | GridEdit)[]};
 interface DesktopCore {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
@@ -30,6 +30,7 @@ let leaving = false;
 let busy: "open" | "save" | undefined;
 const changes = new Map<string, Edit>();
 const grid = new SheetGrid({
+  web: !desktop,
   evaluate: edits => {
     const request = {base_revision:model!.revision,edits};
     return desktop ? desktop.invoke<Evaluation>("evaluate_document",{selection:model!.selection,request})

@@ -1,15 +1,25 @@
 import {element} from "./dom.js";
-import {address, choices, columnLetters, moveBy, parseAddress, parseInput, sameValue, sourceText, tabFrom,
+import {address, choices, clipboardRows, clipboardText, columnLetters, newSheetId, pasteArea, rectangle, moveBy, parseAddress, parseInput, sameValue, sourceText, tabFrom,
   type CellValue, type Position, type Size} from "./grid.js";
 
 type Target = {kind:"table"; row_id:string; column_id:string} | {kind:"layout"; reference:string};
 export interface CellEdit { sheet_id:string; target:Target; value:CellValue }
+type Axis = "row" | "column";
+type SheetOperation =
+  | {kind:"paste"; cells:{target:Target;value:CellValue}[]}
+  | {kind:"layout_splice"; change:{axis:Axis;index:number;count:number;insert:boolean}}
+  | {kind:"insert_row";index:number;row:{id:string;cells:Record<string,never>}}
+  | {kind:"delete_row" | "delete_column";index:number;id:string}
+  | {kind:"insert_column";index:number;column:{id:string;name:string;type:string}}
+  | {kind:"set_width";column:number;width_px:number|null};
+interface OperationEdit {sheet_id:string; operation:SheetOperation}
+export type GridEdit = CellEdit | OperationEdit;
 interface Display { kind:"empty" | "text" | "number" | "bool" | "protected" | "error" | "blank"; text:string; detail?:string }
-interface Column { id:string; name:string; type:string; formula:string|null; currency:string|null; values:string[]|null; editable:boolean }
+interface Column { id:string; name:string; type:string; formula:string|null; currency:string|null; values:string[]|null; width_px?:number; editable:boolean }
 interface Row { id:string; cells:Record<string, CellValue>; display:Record<string, Display> }
 interface LayoutCell { ref:string; value:CellValue; display:Display; style:string|null }
 type Table = {kind:"table"; columns:Column[]; rows:Row[]};
-type Layout = {kind:"layout"; grid:{rows:number; columns:number}; cells:LayoutCell[]};
+type Layout = {kind:"layout"; grid:{rows:number; columns:number; column_widths_px?:Record<string,number>}; cells:LayoutCell[]};
 export type Sheet = {id:string; name:string} & (Table | Layout | {kind:"unknown"; source_kind:string});
 export interface Figure { name:string; sheet_id:string; ref:string }
 export type Evaluation = {sheets:Sheet[]; figures:Figure[]} | {rejected:string};
@@ -20,7 +30,8 @@ interface Cell {
 }
 interface Job { key:string; sheet:number; at:Position; edit:CellEdit; reset:boolean }
 interface Host {
-  evaluate(edits: CellEdit[]): Promise<Evaluation>;
+  web: boolean;
+  evaluate(edits: GridEdit[]): Promise<Evaluation>;
   changed(): void;
   failed(error: unknown): void;
 }
@@ -38,6 +49,11 @@ export class SheetGrid {
   private sheets: Sheet[] = [];
   private base: Sheet[] = [];
   private figures: Figure[] = [];
+  // Scalar drafts are coalesced between structural/range operations only.
+  private prefix: GridEdit[] = [];
+  private action?: Promise<boolean>;
+  private anchor?: Position;
+  private dragging = false;
   private accepted = new Map<string,CellEdit>();
   private queue: Job[] = [];
   /** Accepted edits whose result is unknown because a calculation failed. */
@@ -56,6 +72,9 @@ export class SheetGrid {
   private tabColumn: number | undefined;
   private problem = "";
 
+  private tools = element("div",undefined,"sheet-tools");
+  private insertSide = element("select");
+  private widthInput = element("input");
   private name = element("output","","cell-address");
   private bar = element("textarea");
   private note = element("p",hint,"cell-note");
@@ -96,11 +115,55 @@ export class SheetGrid {
     this.table.append(this.columns,this.head,this.body);
     this.canvas.append(this.table,this.editor,this.options);
     this.scroller.append(this.canvas);
-    this.element.append(formula,this.note,this.strip,this.scroller,this.notice,this.tabs,this.live);
+    if (this.host.web) {
+      this.tools.setAttribute("role","group");
+      this.tools.setAttribute("aria-label","行・列と範囲の操作");
+      this.insertSide.setAttribute("aria-label","行・列を追加する位置");
+      this.insertSide.add(new Option("選択の前","before"));
+      this.insertSide.add(new Option("選択の後","after",true,true));
+      this.tools.append(this.insertSide);
+      this.addTool("行を追加",() => this.structure("row",true));
+      this.addTool("行を削除",() => this.structure("row",false));
+      this.addTool("列を追加",() => this.structure("column",true));
+      this.addTool("列を削除",() => this.structure("column",false));
+      this.addTool("範囲をコピー", async () => {
+        try { await navigator.clipboard.writeText(this.copyText()); }
+        catch { this.warn("コピーするには Ctrl+C または ⌘C を押してください。"); }
+      });
+      this.addTool("貼り付け", async () => {
+        try { this.paste(await navigator.clipboard.readText()); }
+        catch { this.warn("貼り付けるには Ctrl+V または ⌘V を押してください。"); }
+      });
+      const label=element("label","列幅 (px) ");
+      this.widthInput.type="number"; this.widthInput.min="1"; this.widthInput.max="4096";
+      this.widthInput.step="1"; this.widthInput.placeholder="自動";
+      label.append(this.widthInput); this.tools.append(label);
+      this.addTool("幅を適用",() => this.setWidth());
+      this.addTool("自動幅",() => void this.operate({kind:"set_width",column:this.at.column+1,width_px:null}));
+      this.widthInput.addEventListener("keydown",e => {
+        if (e.key==="Enter" && !e.isComposing) {e.preventDefault();this.setWidth();}
+      });
+    }
+    this.element.append(formula,this.tools,this.note,this.strip,this.scroller,this.notice,this.tabs,this.live);
 
     this.scroller.addEventListener("scroll",() => this.drawBody());
     new ResizeObserver(() => this.drawBody()).observe(this.scroller);
     this.table.addEventListener("mousedown",e => this.press(e));
+    this.editor.addEventListener("mousedown",e => {
+      if (this.host.web && !this.editing && e.button === 0) {
+        this.select(this.at,e.shiftKey); this.dragging = true;
+      }
+    });
+    this.scroller.addEventListener("mousemove",e => {
+      if (!this.dragging || this.editing || !(e.buttons & 1) || this.action) return;
+      const td = (e.target as HTMLElement).closest<HTMLTableCellElement>("td[data-column]");
+      const row = td?.closest("tr")?.dataset.row;
+      if (row !== undefined && td) {
+        const to = {row:Number(row),column:Number(td.dataset.column)};
+        if (to.row !== this.at.row || to.column !== this.at.column) this.select(to,true);
+      }
+    });
+    window.addEventListener("mouseup",() => { this.dragging = false; });
     this.table.addEventListener("dblclick",e => {
       if ((e.target as HTMLElement).closest("th") || this.editing) return;
       this.begin("caret");
@@ -115,14 +178,12 @@ export class SheetGrid {
       const cell = this.cell();
       if (this.editing || !cell) return;
       e.preventDefault();
-      e.clipboardData?.setData("text/plain",this.isFormula(cell) ? (cell.display.kind === "blank" ? "" : cell.display.text) : sourceText(cell.value,cell.column));
+      e.clipboardData?.setData("text/plain",this.copyText());
     });
     this.editor.addEventListener("paste",e => {
-      const text = e.clipboardData?.getData("text/plain").replace(/\r\n?/g,"\n").replace(/\n$/,"") ?? "";
-      if (this.editing || this.editor.readOnly) return;
+      if (this.editing || !this.editable || !e.clipboardData) return;
       e.preventDefault();
-      if (/[\t\n]/.test(text)) return this.warn("複数のセルの貼り付けには対応していません。1つずつ貼り付けてください。");
-      this.begin("type",text);
+      this.paste(e.clipboardData.getData("text/plain"));
     });
     this.bar.addEventListener("input",() => {
       if (!this.editing) this.begin("caret",this.bar.value,this.bar);
@@ -145,14 +206,151 @@ export class SheetGrid {
     });
   }
 
+  private addTool(label: string, run: () => void): HTMLButtonElement {
+    const button = element("button",label);
+    button.type="button";
+    button.addEventListener("click",run);
+    this.tools.append(button);
+    return button;
+  }
+
+  private setWidth(): void {
+    const width=this.widthInput.valueAsNumber;
+    if (!Number.isInteger(width) || width<1 || width>4096) {
+      this.warn("列幅は1〜4096の整数で入力してください。"); return;
+    }
+    void this.operate({kind:"set_width",column:this.at.column+1,width_px:width});
+  }
+
+  private structure(axis: Axis, insert: boolean): void {
+    const sheet=this.sheet;
+    if (this.action || !sheet || sheet.kind==="unknown" || !this.editable || !this.commit()) return;
+    const r=this.region(), first=axis==="row" ? r.top : r.left, last=axis==="row" ? r.bottom : r.right;
+    const index=insert && this.insertSide.value==="after" ? last+1 : first;
+    if (sheet.kind==="layout") {
+      void this.operate({kind:"layout_splice",change:{axis,insert,index:index+1,count:insert ? 1 : last-first+1}});
+    } else if (axis==="row" && insert) {
+      void this.operate({kind:"insert_row",index:Math.min(index,sheet.rows.length),row:{id:newSheetId(),cells:{}}});
+    } else if (axis==="column" && insert) {
+      this.newColumn(Math.min(index,sheet.columns.length));
+    } else {
+      const entries=axis==="row" ? sheet.rows : sheet.columns;
+      if (!entries[first]) return;
+      // Descending indices keep every original row or column addressable in the atomic batch.
+      const operations:SheetOperation[]=[];
+      for (let i=last;i>=first;i--) operations.push({kind:axis==="row" ? "delete_row" : "delete_column",index:i,id:entries[i].id});
+      void this.operate(operations);
+    }
+  }
+
+  private newColumn(index: number): void {
+    const dialog=element("dialog"), form=element("form"), heading=element("h2","列を追加");
+    dialog.setAttribute("aria-label","列を追加");
+    const label=element("label","列名 "), name=element("input");
+    name.required=true; name.autocomplete="off"; label.append(name);
+    const typeLabel=element("label","種類 "), type=element("select");
+    for (const [value,text] of [["text","文字列"],["number","数値"],["currency","金額"],["bool","真偽値"],["date","日付"]])
+      type.add(new Option(text,value));
+    typeLabel.append(type);
+    const add=element("button","追加"), cancel=element("button","キャンセル");
+    add.type="submit"; cancel.type="button"; cancel.addEventListener("click",()=>dialog.close());
+    form.append(heading,label,typeLabel,add,cancel); dialog.append(form); this.element.append(dialog);
+    form.addEventListener("submit",e=>{
+      e.preventDefault();
+      const title=name.value.trim();
+      if (!title) { name.focus();return; }
+      dialog.close();
+      void this.operate({kind:"insert_column",index,column:{id:newSheetId(),name:title,type:type.value}});
+    });
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    dialog.showModal(); name.focus();
+  }
+
+  private region() { return rectangle(this.anchor ?? this.at,this.at); }
+
+  private copyText(): string {
+    const {top,bottom,left,right} = this.region(), rows: string[][] = [];
+    for (let r = top; r <= bottom; r++) {
+      const values: string[] = [];
+      for (let c = left; c <= right; c++) {
+        const cell = this.cell({row:r,column:c});
+        values.push(!cell ? "" : (cell.column && this.isFormula(cell)) || cell.value.kind === "protected" ?
+          (cell.display.kind === "blank" ? "" : cell.display.text) : sourceText(cell.value,cell.column));
+      }
+      rows.push(values);
+    }
+    return clipboardText(rows);
+  }
+
+  private paste(source: string): void {
+    if (this.action || !this.editable || !this.sheet || !this.commit()) return;
+    const matrix = clipboardRows(source);
+    if (!matrix) return this.warn("複数のセルは、各行の列数をそろえた範囲で貼り付けてください。");
+    const {top,bottom,left,right} = this.region();
+    if (!this.host.web && top === bottom && left === right && matrix.length === 1 && matrix[0].length === 1) {
+      this.begin("type",matrix[0][0]);
+      return;
+    }
+    if (!this.host.web) return this.warn("複数のセルの貼り付けには対応していません。");
+    const area=pasteArea(this.anchor ?? this.at,this.at,matrix,this.size());
+    if (!area)
+      return this.warn("貼り付け先の大きさを確認してください。一度に貼り付けられるのは1,000セルまでです。");
+    const cells: {target:Target;value:CellValue}[] = [];
+    for (let r=0;r<area.rows;r++) for (let c=0;c<area.columns;c++) {
+      const at = {row:top+r,column:left+c}, cell = this.cell(at);
+      if (!cell || cell.locked) return this.warn(address(at)+" は読み取り専用です。範囲は変更していません。");
+      const parsed = parseInput(matrix[r % matrix.length][c % matrix[0].length],cell.column);
+      if ("error" in parsed) return this.warn(address(at)+" "+parsed.error);
+      cells.push({target:cell.target,value:parsed.value});
+    }
+    void this.operate({kind:"paste",cells});
+  }
+
+  private async operate(operation: SheetOperation | SheetOperation[]): Promise<boolean> {
+    if (this.action || !this.sheet || !this.editable || !this.commit()) return false;
+    const id=this.sheet.id, epoch=this.epoch;
+    const work=async () => {
+      if (!await this.calculations() || epoch!==this.epoch) return false;
+      const operations=Array.isArray(operation) ? operation : [operation];
+      const edits: GridEdit[]=[...this.edits(),...operations.map(op=>({sheet_id:id,operation:op}))];
+      try {
+        const view=await this.host.evaluate(edits);
+        if (epoch!==this.epoch) return false;
+        if ("rejected" in view) { this.warn(view.rejected); return false; }
+        this.problem="";
+        this.prefix=edits;
+        this.accepted.clear();
+        this.unsynced.clear();
+        this.base=view.sheets;
+        this.widths.clear();
+        this.apply(view.sheets,view.figures);
+        if (operations.every(op=>op.kind==="paste" || op.kind==="set_width")) this.refresh();
+        else this.open(this.active);
+        return true;
+      } catch(error) {
+        if (epoch===this.epoch) this.host.failed(error);
+        return false;
+      }
+    };
+    const pending=work();
+    this.action=pending;
+    this.describe(); this.host.changed();
+    try { return await pending; }
+    finally {
+      if (this.action===pending) { this.action=undefined; this.describe(); this.host.changed(); }
+    }
+  }
+
   /** Show a newly opened or saved file. Saving keeps the place and the scroll position. */
   load(sheets: Sheet[], figures: Figure[], keep: boolean): void {
     this.epoch++;
+    this.prefix = []; this.action = undefined; this.anchor = undefined;
     this.accepted.clear(); this.unsynced.clear();
     this.queue = [];
     this.editing = undefined;
     this.problem = "";
-    if (!keep) { this.active = 0; this.places.clear(); this.widths.clear(); }
+    this.widths.clear();
+    if (!keep) { this.active = 0; this.places.clear(); }
     this.base = sheets;
     this.apply(sheets,figures);
     this.open(Math.min(this.active,sheets.length - 1));
@@ -160,10 +358,11 @@ export class SheetGrid {
   }
   setEditable(on: boolean): void { this.editable = on; this.refresh(); }
   focus(): void { this.editor.focus({preventScroll:true}); }
-  dirty(): boolean { return !!this.accepted.size || !!this.queue.length || this.unfinished(); }
-  edits(): CellEdit[] { return [...this.accepted.values()]; }
+  dirty(): boolean { return !!this.prefix.length || !!this.action || !!this.accepted.size || !!this.queue.length || this.unfinished(); }
+  edits(): GridEdit[] { return [...this.prefix,...this.accepted.values()]; }
   /** Wait for every calculation. False means that the last input was refused. */
-  settle(): Promise<boolean> {
+  settle(): Promise<boolean> { return this.action ?? this.calculations(); }
+  private calculations(): Promise<boolean> {
     if (!this.running) return Promise.resolve(true);
     return new Promise(resolve => this.waiting.push(resolve));
   }
@@ -243,6 +442,13 @@ export class SheetGrid {
         fit(at.column,width,cell.display.kind === "text" && this.spills(at,sheet) ? 150 : 340);
       }
     }
+    if (this.host.web) {
+      for (let c=0;c<widths.length;c++) {
+        const stored=sheet.kind==="table" ? sheet.columns[c].width_px :
+          sheet.kind==="layout" ? sheet.grid.column_widths_px?.[columnLetters(c)] : undefined;
+        if (stored!==undefined) widths[c]=Math.max(24,stored);
+      }
+    }
     this.widths.set(sheet.id,widths);
   }
   /** Text runs over the empty cells on its right. Cells are never merged. */
@@ -252,6 +458,7 @@ export class SheetGrid {
 
   private open(index: number): void {
     this.active = Math.max(0,index);
+    this.anchor = undefined;
     const sheet = this.sheet;
     this.tabColumn = undefined;
     this.tabs.replaceChildren(...this.sheets.map((s, i) => {
@@ -320,8 +527,11 @@ export class SheetGrid {
   private drawn = "";
   private drawBody(force = false): void {
     const size = this.size(), at = this.at;
-    const first = Math.max(0,Math.floor(this.scroller.scrollTop / ROW) - OVERSCAN);
-    const last = Math.min(size.rows,Math.ceil((this.scroller.scrollTop + this.scroller.clientHeight) / ROW) + OVERSCAN);
+    // Small forms stay in the accessibility tree when the toolbar or the formula
+    // bar consumes a line. Large sheets still render only the rows near the viewport.
+    const small = this.host.web && size.rows <= 40 && size.rows * size.columns <= 1000;
+    const first = small ? 0 : Math.max(0,Math.floor(this.scroller.scrollTop / ROW) - OVERSCAN);
+    const last = small ? size.rows : Math.min(size.rows,Math.ceil((this.scroller.scrollTop + this.scroller.clientHeight) / ROW) + OVERSCAN);
     const range = first + ":" + last;
     if (!force && range === this.drawn) return;
     this.drawn = range;
@@ -368,7 +578,16 @@ export class SheetGrid {
     this.table.querySelectorAll("[aria-selected], .current").forEach(node => {
       node.removeAttribute("aria-selected"); node.classList.remove("current");
     });
-    this.body.querySelector('tr[data-row="' + at.row + '"] td[data-column="' + at.column + '"]')?.setAttribute("aria-selected","true");
+    const {top,bottom,left,right} = this.region();
+    this.table.toggleAttribute("data-range",top!==bottom || left!==right);
+    for (const tr of this.body.querySelectorAll<HTMLTableRowElement>("tr[data-row]")) {
+      const row=Number(tr.dataset.row);
+      if (row < top || row > bottom) continue;
+      for (const td of tr.querySelectorAll<HTMLElement>("td[data-column]")) {
+        const col=Number(td.dataset.column);
+        if (col >= left && col <= right) td.setAttribute("aria-selected","true");
+      }
+    }
     this.body.querySelector('th[data-row="' + at.row + '"]')?.classList.add("current");
     this.head.querySelector('th[data-column="' + at.column + '"]')?.classList.add("current");
     this.place();
@@ -398,8 +617,17 @@ export class SheetGrid {
   private describe(): void {
     const cell = this.cell(), at = this.at;
     this.element.toggleAttribute("data-stale",!!this.unsynced.size);
-    this.name.textContent = cell ? address(at) : "";
-    const locked = !cell || !!cell.locked || !this.editable;
+    const region=this.region();
+    const first=address({row:region.top,column:region.left}), last=address({row:region.bottom,column:region.right});
+    this.name.textContent = cell ? first===last ? first : first+":"+last : "";
+    this.tools.hidden = !this.host.web || !this.editable || this.sheet?.kind === "unknown" || !this.sheet;
+    this.tools.querySelectorAll("button,input,select").forEach(e => (e as HTMLButtonElement).disabled=!!this.action);
+    if (document.activeElement !== this.widthInput) {
+      const sheet=this.sheet, col=this.at.column;
+      const width=sheet?.kind==="table" ? sheet.columns[col]?.width_px : sheet?.kind==="layout" ? sheet.grid.column_widths_px?.[columnLetters(col)] : undefined;
+      this.widthInput.value=width===undefined ? "" : String(width);
+    }
+    const locked = !cell || !!cell.locked || !this.editable || !!this.action;
     this.editor.readOnly = this.bar.readOnly = locked;
     if (!this.editing) {
       this.editor.value = "";
@@ -412,7 +640,8 @@ export class SheetGrid {
     if (!this.editing) this.live.textContent = label;
     const reason = cell?.display.kind === "error" ? "計算できません: " + (cell.display.detail ?? cell.display.text) : "";
     const stale = this.unsynced.size ? "再計算できていません。表示中の計算結果は変更前の値です。" : "";
-    this.note.textContent = this.problem || stale || reason || (this.editable ? (cell?.display.kind === "blank" && cell.display.detail) || (cell?.locked ?? hint) : "閲覧モードです。編集するには「編集」を選んでください。");
+    const shortcut = this.host.web ? hint+"　Shift＋矢印で範囲選択" : hint;
+    this.note.textContent = this.problem || stale || reason || (this.editable ? (cell?.display.kind === "blank" && cell.display.detail) || (cell?.locked ?? shortcut) : "閲覧モードです。編集するには「編集」を選んでください。");
     this.note.toggleAttribute("data-error",!!(this.problem || stale || reason));
     this.editor.setAttribute("aria-invalid",String(!!this.editing && !!this.problem));
     this.place();
@@ -443,8 +672,9 @@ export class SheetGrid {
     else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = Math.min(left,right - box.clientWidth);
     this.drawBody();
   }
-  private select(at: Position): void {
-    if (!this.sheet) return;
+  private select(at: Position, extend=false): void {
+    if (!this.sheet || this.action) return;
+    this.anchor=extend ? this.anchor ?? this.at : at;
     this.places.set(this.sheet.id,at);
     this.problem = "";
     this.reveal();
@@ -454,21 +684,22 @@ export class SheetGrid {
 
   private press(event: MouseEvent): void {
     const td = (event.target as HTMLElement).closest("td"), row = td?.closest("tr")?.dataset.row;
-    if (event.button !== 0) return;
+    if (event.button !== 0 || this.action) return;
+    this.dragging=this.host.web;
     event.preventDefault();
     if (!td || row === undefined || td.dataset.column === undefined) return this.focus();
     const at = {row:Number(row),column:Number(td.dataset.column)};
     const again = !this.editing && at.row === this.at.row && at.column === this.at.column;
     if (!this.commit()) return this.focus();
     this.tabColumn = undefined;
-    if (!again) this.select(at);
+    if (!again || event.shiftKey || !this.editing) this.select(at,this.host.web && event.shiftKey);
     this.focus();
     if (again && event.detail === 1 && choices(this.cell()?.column)) this.begin("caret");
   }
 
   private begin(mode: "type" | "caret", text?: string, from?: HTMLTextAreaElement): void {
     const cell = this.cell();
-    if (!cell) return;
+    if (!cell || this.action) return;
     if (cell.locked || !this.editable) return this.warn(cell.locked ?? "閲覧モードです。編集するには「編集」を選んでください。");
     this.editing = mode;
     this.problem = "";
@@ -546,7 +777,7 @@ export class SheetGrid {
       const job = this.queue[0], epoch = this.epoch, next = new Map(this.accepted);
       if (job.reset) next.delete(job.key); else next.set(job.key,job.edit);
       let result: Evaluation | undefined;
-      try { result = await this.host.evaluate([...next.values()]); }
+      try { result = await this.host.evaluate([...this.prefix,...next.values()]); }
       catch (error) { if (epoch === this.epoch) this.host.failed(error); }
       if (epoch !== this.epoch) continue;
       this.queue.shift();
@@ -619,7 +850,7 @@ export class SheetGrid {
     if (next) {
       event.preventDefault();
       this.tabColumn = undefined;
-      this.select(next);
+      this.select(next,this.host.web && event.shiftKey);
     } else if (key === "Tab") {
       // The first and last cells let the focus leave, so the grid is not a trap.
       if (!tabFrom(this.at,event.shiftKey,size)) return;

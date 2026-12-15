@@ -86,12 +86,15 @@ pub struct ColumnView {
     currency: Option<String>,
     values: Option<Vec<String>>,
     editable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width_px: Option<office_core::WidthPx>,
 }
 
 impl From<&Column> for ColumnView {
     fn from(c: &Column) -> Self {
         Self {
             editable: c.allows_scalar_edit(),
+            width_px: c.width_px.clone(),
             id: c.id,
             name: c.name.clone(),
             column_type: c.column_type.clone(),

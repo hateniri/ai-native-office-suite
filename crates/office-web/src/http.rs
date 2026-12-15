@@ -115,12 +115,7 @@ impl Reply {
 
 pub fn handle(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Reply {
     route(reader, site, access).unwrap_or_else(|err| {
-        Reply::json(
-            err.status,
-            serde_json::json!({"error":err.message})
-                .to_string()
-                .into_bytes(),
-        )
+        Reply::json(err.status, serde_json::json!(err).to_string().into_bytes())
     })
 }
 
@@ -372,8 +367,7 @@ fn document_route(
         }),
         ("POST", "/api/copy") if library.is_some() => {
             let request = json_body(reader, headers)?;
-            let name = library.expect("folder").copy(editor, &request)?;
-            Reply::value(&serde_json::json!({"name":name}))
+            Reply::value(&library.expect("folder").copy(editor, &request)?)
         }
         (_, "/" | "/api/document" | "/api/evaluate" | "/api/signing" | "/api/pdf") => {
             Err(not_allowed())

@@ -16,6 +16,7 @@ let leaving = false;
 let busy;
 const changes = new Map();
 const grid = new SheetGrid({
+    web: !desktop,
     evaluate: edits => {
         const request = { base_revision: model.revision, edits };
         return desktop ? desktop.invoke("evaluate_document", { selection: model.selection, request })

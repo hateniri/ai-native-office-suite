@@ -267,6 +267,67 @@ impl<'a> Evaluator<'a> {
         };
         Ok((t, column(t, c).map_err(|_| reference(name))?))
     }
+    /// Only stored cells can contribute to these aggregates. A sparse, very
+    /// large rectangle must not allocate or enumerate its empty intersections.
+    fn layout_range(
+        &self,
+        scope: Scope<'a>,
+        name: &str,
+    ) -> Result<Option<(&'a LayoutSheet, Vec<&'a Cell>)>> {
+        let mut entries = self
+            .book
+            .into_iter()
+            .flat_map(|b| &b.named_ranges)
+            .filter(|r| r.name == name);
+        let named = entries.next();
+        if entries.next().is_some() {
+            return Err(reference(name));
+        }
+        let (sheet, range) = if let Some(named) = named {
+            let Some(target) = &named.target else {
+                return Ok(None);
+            };
+            (Some(target.sheet.as_str()), target.range.as_str())
+        } else if let Some((sheet, range)) = name.rsplit_once('.') {
+            (Some(sheet), range)
+        } else {
+            (None, name)
+        };
+        let (first, last) = range.split_once(':').unwrap_or((range, range));
+        let Ok((x, y)) = cell_address(first.trim()) else {
+            return Ok(None);
+        };
+        let (xx, yy) = cell_address(last.trim()).map_err(|_| reference(name))?;
+        let layout = match (sheet, scope) {
+            (None, Scope::Layout(l)) => l,
+            (Some(sheet), _) => match find_sheet(self.book.ok_or_else(|| reference(sheet))?, sheet)
+            {
+                Ok(Sheet::Layout(l)) => l,
+                _ => return Err(reference(name)),
+            },
+            _ => return Ok(None),
+        };
+        if x > xx || y > yy || xx > layout.grid.columns || yy > layout.grid.rows {
+            return Err(reference(name));
+        }
+        let mut cells = Vec::new();
+        for cell in &layout.cells {
+            if let Ok((col, row)) = cell_address(&cell.reference)
+                && (x..=xx).contains(&col)
+                && (y..=yy).contains(&row)
+            {
+                cells.push(((row, col), cell));
+            }
+        }
+        cells.sort_unstable_by_key(|(pos, _)| *pos);
+        if cells.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(reference(name));
+        }
+        Ok(Some((
+            layout,
+            cells.into_iter().map(|(_, cell)| cell).collect(),
+        )))
+    }
     pub fn named_value(&mut self, name: &str) -> Result<Value> {
         self.named(name)?.json()
     }

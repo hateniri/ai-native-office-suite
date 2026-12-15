@@ -1,3 +1,14 @@
+mod extensions;
+mod geometry;
+mod layout;
+mod problem;
+mod references;
+mod sheet_ops;
+pub use geometry::{Axis as SheetAxis, Splice as SheetSplice};
+pub use layout::LayoutUndo;
+pub use problem::{Referrer, SheetEditError, StructureError};
+pub use sheet_ops::{CellPatch, SheetOperation, SheetOperationEdit};
+
 use super::{TextEdit, checked_text, edit_blocks, edit_jmd};
 use crate::{
     Block, BlockKind, CURRENT_VERSION, Document, Id, Inline, InlineKind, InlineValue, SaveError,
@@ -9,7 +20,7 @@ use std::collections::HashSet;
 
 /// Numeric literals cross the browser boundary as text so that editing does
 /// not pass through an IEEE-754 double. Structured cells are display-only.
-#[derive(Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(
     tag = "kind",
     content = "value",
@@ -52,7 +63,7 @@ impl CellValue {
     }
 }
 
-#[derive(Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CellTarget {
     Table { row_id: Id, column_id: Id },
@@ -88,15 +99,37 @@ pub enum FileEdit {
     Block(TextEdit),
     Cell(CellEdit),
     Slide(SlideTextEdit),
+    Sheet(SheetOperationEdit),
 }
 
 /// Apply edits in the source container. None instructs a caller to retain
 /// its original bytes. No failed or partially applied batch produces output.
 pub fn edit_file(source: &[u8], edits: &[FileEdit]) -> Result<Option<Vec<u8>>, SaveError> {
+    edit_file_with_inverse(source, edits)
+        .map(|(bytes, _)| bytes)
+        .map_err(|e| SaveError(e.to_string()))
+}
+
+/// Apply an ordered sheet transaction. New sheet operations return executable
+/// inverses in reverse order, including any scalar edits in the same batch.
+pub fn edit_file_with_inverse(
+    source: &[u8],
+    edits: &[FileEdit],
+) -> Result<(Option<Vec<u8>>, Vec<FileEdit>), SheetEditError> {
     if edits.is_empty() {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
     let doc = load(source).map_err(|e| SaveError(e.to_string()))?;
+    let reversible = edits.iter().any(|e| matches!(e, FileEdit::Sheet(_)));
+    if reversible {
+        if !matches!(doc, Document::Sheet(_)) {
+            return Err(wrong_format().into());
+        }
+        // Verify every original member before an operation can intentionally
+        // remove a row, column or sparse cell from the canonical representation.
+        check_json_source(source, doc.clone())?;
+    }
+    let mut inverse = Vec::new();
     let (changed, doc) = match doc {
         Document::Doc(jmd) => {
             let blocks = edits
@@ -106,15 +139,20 @@ pub fn edit_file(source: &[u8], edits: &[FileEdit]) -> Result<Option<Vec<u8>>, S
                     _ => Err(wrong_format()),
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            return edit_jmd(jmd, blocks);
+            return Ok((edit_jmd(jmd, blocks)?, inverse));
         }
-        Document::Sheet(mut book) => (edit_cells(&mut book, edits)?, Document::Sheet(book)),
+        Document::Sheet(mut book) => {
+            let changed = edit_cells(&mut book, edits, reversible, &mut inverse)?;
+            (changed, Document::Sheet(book))
+        }
         Document::Slides(mut deck) => (edit_slides(&mut deck, edits)?, Document::Slides(deck)),
     };
     if !changed {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
-    checked_json_save(Some(source), doc).map(Some)
+    let bytes = checked_json_save((!reversible).then_some(source), doc)?;
+    inverse.reverse();
+    Ok((Some(bytes), inverse))
 }
 
 fn wrong_format() -> SaveError {
@@ -131,43 +169,53 @@ fn unique<I: Iterator>(mut matches: I, what: &str) -> Result<I::Item, SaveError>
     Ok(first)
 }
 
-fn edit_cells(book: &mut SheetFile, edits: &[FileEdit]) -> Result<bool, SaveError> {
+fn edit_cells(
+    book: &mut SheetFile,
+    edits: &[FileEdit],
+    reversible: bool,
+    inverse: &mut Vec<FileEdit>,
+) -> Result<bool, SheetEditError> {
     let mut changed = false;
     let mut seen = HashSet::new();
     for op in edits {
-        let FileEdit::Cell(edit) = op else {
-            return Err(wrong_format());
-        };
-        if !seen.insert((edit.sheet_id, &edit.target)) {
-            return Err(SaveError("同じセルが二重に指定されています。".into()));
-        }
-        let sheet = unique(
-            book.sheets.iter_mut().filter(|s| match s {
-                Sheet::Table(t) => t.id == edit.sheet_id,
-                Sheet::Layout(l) => l.id == edit.sheet_id,
-                Sheet::Unknown { raw } => raw["id"].as_str() == Some(&edit.sheet_id.to_string()),
-            }),
-            "シート",
-        )?;
-        let next = edit.value.json()?;
-        use crate::operations::{CellWrite, set_layout_cell, set_row_cells};
-        changed |= match (sheet, &edit.target) {
-            (Sheet::Table(t), CellTarget::Table { row_id, column_id }) => set_row_cells(
-                t,
-                *row_id,
-                crate::Extra::from_iter([(column_id.to_string(), next)]),
-                CellWrite::Scalar,
-            ),
-            (Sheet::Layout(s), CellTarget::Layout { reference }) => {
-                set_layout_cell(s, reference, next, CellWrite::Scalar)
+        match op {
+            FileEdit::Cell(edit) => {
+                if !seen.insert((edit.sheet_id, &edit.target)) {
+                    return Err(SaveError("同じセルが二重に指定されています。".into()).into());
+                }
+                let sheet = sheet_ops::sheet_mut(book, edit.sheet_id)?;
+                let previous = if reversible {
+                    sheet_ops::previous(sheet, &edit.target)?
+                } else {
+                    None
+                };
+                if sheet_ops::write(sheet, &edit.target, Some(&edit.value))? {
+                    changed = true;
+                    if reversible {
+                        inverse.push(FileEdit::Sheet(SheetOperationEdit {
+                            sheet_id: edit.sheet_id,
+                            operation: SheetOperation::Paste {
+                                cells: vec![CellPatch {
+                                    target: edit.target.clone(),
+                                    value: previous,
+                                }],
+                            },
+                        }));
+                    }
+                }
             }
-            _ => {
-                return Err(SaveError(
-                    "対象のシートではこのセルを編集できません。".into(),
-                ));
+            FileEdit::Sheet(action) => {
+                seen.clear();
+                if let Some(back) = sheet_ops::apply(book, action)? {
+                    changed = true;
+                    inverse.push(FileEdit::Sheet(SheetOperationEdit {
+                        sheet_id: action.sheet_id,
+                        operation: back,
+                    }));
+                }
             }
+            _ => return Err(wrong_format().into()),
         }
-        .map_err(|p| SaveError(p.message))?;
     }
     Ok(changed)
 }
@@ -199,7 +247,7 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
                 }
                 changed = true;
             }
-            FileEdit::Cell(_) => return Err(wrong_format()),
+            FileEdit::Cell(_) | FileEdit::Sheet(_) => return Err(wrong_format()),
         }
     }
     let groups = deck.slides.iter_mut().flat_map(|s| {
@@ -255,6 +303,14 @@ fn omit_source_defaults(source: &mut Value, doc: &Document) {
                 if matches!(sheet, Sheet::Layout(_)) {
                     omit_empty(raw, "merges");
                     omit_empty(raw, "borders");
+                    if let Some(grid) = raw.get_mut("grid").and_then(Value::as_object_mut)
+                        && grid
+                            .get("column_widths_px")
+                            .and_then(Value::as_object)
+                            .is_some_and(serde_json::Map::is_empty)
+                    {
+                        grid.remove("column_widths_px");
+                    }
                 }
             }
         }

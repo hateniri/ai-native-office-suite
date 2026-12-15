@@ -1,7 +1,7 @@
 //! A folder of documents, offered as four tools on the entrance page.
 use crate::document::{Editor, Error};
 use crate::signing;
-use office_core::{Document, FileEdit, Format, Id, edit_file, load, save};
+use office_core::{Document, FileEdit, Format, Id, edit_file_with_inverse, load, save};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -79,6 +79,13 @@ pub struct CopyRequest {
     name: String,
     base_revision: String,
     edits: Vec<FileEdit>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CopyReceipt {
+    pub name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inverse: Vec<FileEdit>,
 }
 
 pub struct Library {
@@ -170,9 +177,10 @@ impl Library {
 
     /// Save the open document, with its pending edits, under another name.
     /// The original is unchanged and the copy is a document of its own.
-    pub fn copy(&self, editor: &Editor, request: &CopyRequest) -> Result<String, Error> {
+    pub fn copy(&self, editor: &Editor, request: &CopyRequest) -> Result<CopyReceipt, Error> {
         let original = editor.unchanged(&request.base_revision)?;
-        let edited = edit_file(&original, &request.edits).map_err(|e| Error::new(422, e))?;
+        let (edited, inverse) =
+            edit_file_with_inverse(&original, &request.edits).map_err(Error::edit)?;
         let doc = editor.decode(edited.as_deref().unwrap_or(&original))?;
         let extension = doc.format().name().to_owned();
         let name = request.name.trim();
@@ -180,7 +188,10 @@ impl Library {
             .strip_suffix(&format!(".{extension}"))
             .unwrap_or(name)
             .to_owned();
-        self.write_new(&name, &extension, doc)
+        Ok(CopyReceipt {
+            name: self.write_new(&name, &extension, doc)?,
+            inverse,
+        })
     }
 
     fn write_new(&self, stem: &str, extension: &str, mut doc: Document) -> Result<String, Error> {

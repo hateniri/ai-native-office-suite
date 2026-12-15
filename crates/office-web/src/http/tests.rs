@@ -1201,3 +1201,86 @@ fn pdf_export_names_the_missing_program_and_downloads_keep_japanese_names() {
     ));
     assert_eq!(body, "%PDF");
 }
+
+#[test]
+fn range_paste_preview_save_and_inverse_remain_atomic_across_revisions() {
+    let source = include_bytes!("../../samples/estimate.jsheet");
+    let sample = Sample::named("見積.jsheet", source);
+    let before = sample.model();
+    let sheet = &before["sheets"][1]["id"];
+    let target = |at: &str| json!({"kind":"layout","reference":at});
+    let edits = json!([{"sheet_id":sheet,"operation":{"kind":"paste","cells":[
+        {"target":target("E25"),"value":{"kind":"number","value":"9007199254740993"}},
+        {"target":target("F25"),"value":{"kind":"text","value":"= E25 >= 1"}},
+        {"target":target("E26"),"value":{"kind":"text","value":"そのまま"}},
+        {"target":target("F26"),"value":{"kind":"bool","value":true}}
+    ]}}]);
+    let preview = sample.request(
+        "POST",
+        "/api/evaluate",
+        Some(&json!({"base_revision":before["revision"],"edits":edits})),
+    );
+    assert_eq!(preview.status, 200);
+    assert_eq!(fs::read(&sample.file).unwrap(), source);
+    let preview: Value = serde_json::from_slice(&preview.body).unwrap();
+    let saved = sample.save(&before, edits.clone());
+    assert_eq!(saved.status, 200);
+    let saved: Value = serde_json::from_slice(&saved.body).unwrap();
+    assert_eq!(saved["inverse"], preview["inverse"]);
+    assert_eq!(sample.save(&before, edits).status, 409);
+    let changed: Value = serde_json::from_slice(&fs::read(&sample.file).unwrap()).unwrap();
+    let cells = changed["sheets"][1]["cells"].as_array().unwrap();
+    assert!(
+        cells
+            .iter()
+            .any(|c| c["ref"] == "E25" && c["value"].as_u64() == Some(9_007_199_254_740_993))
+    );
+    assert!(
+        cells
+            .iter()
+            .any(|c| c["ref"] == "F25" && c["value"] == "= E25 >= 1")
+    );
+    assert_eq!(sample.save(&saved, saved["inverse"].clone()).status, 200);
+    assert_eq!(fs::read(&sample.file).unwrap(), source);
+}
+
+#[test]
+fn refusal_contains_referrer_details_and_discards_earlier_edits_in_the_request() {
+    let source = include_bytes!("../../samples/estimate.jsheet");
+    let sample = Sample::named("見積.jsheet", source);
+    let before = sample.model();
+    let sheet = &before["sheets"][1]["id"];
+    let edits = json!([{"sheet_id":sheet,"target":{"kind":"layout","reference":"E25"},"value":{"kind":"text","value":"下書き"}},
+        {"sheet_id":sheet,"operation":{"kind":"layout_splice","change":{"axis":"row","index":13,"count":1,"insert":false}}}]);
+    let request = json!({"base_revision":before["revision"],"edits":edits});
+    for (url, status) in [("/api/evaluate", 200), ("/api/document", 422)] {
+        let reply = sample.request("POST", url, Some(&request));
+        assert_eq!(reply.status, status);
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(body["code"], "reference_would_break");
+        assert!(
+            body["referrers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["named_range"] == "小計" && r["text"] == "小計")
+        );
+        assert_eq!(fs::read(&sample.file).unwrap(), source);
+    }
+}
+
+#[test]
+fn paste_rejects_computed_cells_and_preserves_the_whole_range() {
+    let src = include_bytes!("../../samples/estimate.jsheet");
+    let sample = Sample::named("見積.jsheet", src);
+    let before = sample.model();
+    let t = &before["sheets"][0];
+    let patch = |c: usize| {
+        json!({"target":{"kind":"table","row_id":t["rows"][0]["id"],"column_id":t["columns"][c]["id"]},
+        "value":{"kind":"number","value":"123"}})
+    };
+    let edits =
+        json!([{"sheet_id":t["id"],"operation":{"kind":"paste","cells":[patch(1),patch(5)]}}]);
+    assert_eq!(sample.save(&before, edits).status, 422);
+    assert_eq!(fs::read(&sample.file).unwrap(), src);
+}

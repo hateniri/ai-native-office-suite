@@ -98,3 +98,57 @@ export function sourceText(value: CellValue, column?: ColumnType): string {
 export function sameValue(a: CellValue, b: CellValue): boolean {
   return a.kind === b.kind && ("value" in a ? a.value : undefined) === ("value" in b ? b.value : undefined);
 }
+
+export function rectangle(a: Position, b: Position) {
+  return {top:Math.min(a.row,b.row), bottom:Math.max(a.row,b.row),
+    left:Math.min(a.column,b.column), right:Math.max(a.column,b.column)};
+}
+
+/** TSV uses spreadsheet quoting so that tabs, double quotes and line breaks round-trip. */
+export function clipboardText(rows: string[][]): string {
+  return rows.map((row, i) => row.map(value => (/["\t\r\n]/.test(value) ||
+    (value === "" && rows.length > 1 && i === rows.length - 1 && row.length === 1)) ?
+    '"' + value.replaceAll('"','""') + '"' : value).join("\t")).join("\n");
+}
+
+export function clipboardRows(source: string): string[][] | undefined {
+  const text = source.replace(/\r\n?/g,"\n");
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false, closed = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') cell += ch;
+      else if (text[i+1] === '"') { cell += '"'; i++; }
+      else { quoted = false; closed = true; }
+    } else if (ch === "\t" || ch === "\n") {
+      row.push(cell); cell = ""; closed = false;
+      if (ch === "\n") { rows.push(row); row = []; }
+    } else if (closed) return undefined;
+    else if (ch === '"' && !cell) quoted = true;
+    else cell += ch;
+  }
+  if (quoted) return undefined;
+  if (row.length || cell || closed || !text.endsWith("\n")) { row.push(cell); rows.push(row); }
+  return rows.length && rows.every(r => r.length === rows[0].length) ? rows : undefined;
+}
+
+export function pasteArea(a: Position, b: Position, matrix: string[][], size: Size) {
+  const {top,bottom,left,right} = rectangle(a,b);
+  const height = matrix.length, width = matrix[0]?.length;
+  if (!width || !matrix.every(row => row.length === width)) return undefined;
+  const rows = Math.max(bottom-top+1,height), columns = Math.max(right-left+1,width);
+  if (rows*columns > 1000 || top+rows > size.rows || left+columns > size.columns ||
+      rows % height || columns % width) return undefined;
+  return {top,left,rows,columns};
+}
+
+/** Allocate an ID once so previews and the subsequent save address the same object. */
+export function newSheetId(): string {
+  let value = BigInt(Date.now());
+  for (const byte of crypto.getRandomValues(new Uint8Array(10))) value = (value << 8n) | BigInt(byte);
+  const digits = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  let id = "";
+  for (let i = 0; i < 26; i++) { id = digits[Number(value & 31n)] + id; value >>= 5n; }
+  return id;
+}
