@@ -1,6 +1,8 @@
 mod view;
 use crate::signing;
-use office_core::{Document, FileEdit, Format, content_hash, edit_file_grouped, load};
+use office_core::{
+    Document, FileEdit, Format, content_hash, edit_file_grouped, edit_file_with_inverse, load,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -78,20 +80,44 @@ pub struct SaveRequest {
 /// edit cannot be stored, so a client can return the cell to the person typing.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
-pub enum Evaluation {
+pub enum Evaluation<H = NativeHistory> {
     Calculated {
         sheets: Vec<SheetView>,
         figures: Figures,
-        title: String,
-        unchanged: bool,
-        inverse: Vec<Vec<FileEdit>>,
+        #[serde(flatten)]
+        history: H,
     },
-    Document(Box<View>),
+    Document(Box<View<H>>),
     Rejected {
         rejected: String,
         #[serde(flatten)]
         details: Option<office_core::StructureError>,
     },
+}
+
+impl<H> Evaluation<H> {
+    fn rejected(error: office_core::SheetEditError) -> Self {
+        Self::Rejected {
+            rejected: error.to_string(),
+            details: error.details().cloned(),
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct NativeHistory {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inverse: Vec<FileEdit>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct WebHistory {
+    /// In submission order, with each group's inverse edits in application order.
+    inverse: Vec<Vec<FileEdit>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unchanged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
 }
 
 /// The estimate offered as a starting point by the local applications.
@@ -107,7 +133,7 @@ pub fn create_sample(path: &Path) -> Result<(), Error> {
 }
 
 #[derive(Debug, Serialize)]
-pub struct View {
+pub struct View<H = NativeHistory> {
     pub file_name: String,
     #[serde(flatten)]
     content: Content,
@@ -115,10 +141,8 @@ pub struct View {
     pub revision: String,
     /// Canonical single-text hash, as reported by office-inspect.
     pub content_hash: String,
-    /// One inverse group per submitted edit, in submission order. Each group is executable in array order.
-    pub inverse: Vec<Vec<FileEdit>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    unchanged: Option<bool>,
+    #[serde(flatten)]
+    pub history: H,
 }
 
 fn digest(doc: &Document) -> Result<String, Error> {
@@ -180,15 +204,14 @@ impl Editor {
         Ok(doc)
     }
 
-    fn view(&self, doc: Document, revision: String) -> Result<View, Error> {
+    fn view<H>(&self, doc: Document, revision: String, history: H) -> Result<View<H>, Error> {
         let content_hash = digest(&doc)?;
         Ok(View {
             file_name: self.name.clone(),
             content: Content::from(doc),
             revision,
             content_hash,
-            inverse: Vec::new(),
-            unchanged: None,
+            history,
         })
     }
 
@@ -197,8 +220,16 @@ impl Editor {
     }
 
     pub fn get(&self) -> Result<View, Error> {
+        self.read_view(NativeHistory::default())
+    }
+
+    pub(crate) fn get_web(&self) -> Result<View<WebHistory>, Error> {
+        self.read_view(WebHistory::default())
+    }
+
+    fn read_view<H>(&self, history: H) -> Result<View<H>, Error> {
         let bytes = fs::read(&self.path)?;
-        self.view(self.decode(&bytes)?, revision(&bytes))
+        self.view(self.decode(&bytes)?, revision(&bytes), history)
     }
 
     pub(crate) fn document(&self) -> Result<Document, Error> {
@@ -259,34 +290,74 @@ impl Editor {
         Ok(bytes?)
     }
 
+    // The native picker keeps the pre-existing flat response. Only HTTP exposes
+    // a history entry for each submitted edit, including scalar edits and no-ops.
     pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
         let original = self.unchanged(&request.base_revision)?;
-        let (bytes, inverse) = edit_file_grouped(&original, &request.edits).map_err(Error::edit)?;
-        let Some(bytes) = bytes else {
-            let mut view = self.view(self.decode(&original)?, revision(&original))?;
-            view.inverse = inverse;
-            return Ok(view);
-        };
-        let mut next = self.view(self.decode(&bytes)?, revision(&bytes))?;
-        next.inverse = inverse;
-        self.replace(&bytes, &original)?;
-        Ok(next)
+        let (bytes, inverse) =
+            edit_file_with_inverse(&original, &request.edits).map_err(Error::edit)?;
+        self.saved_view(&original, bytes.as_deref(), NativeHistory { inverse })
     }
 
-    /// Recalculate with the pending edits. Nothing is written.
+    pub(crate) fn save_web(&self, request: &SaveRequest) -> Result<View<WebHistory>, Error> {
+        let original = self.unchanged(&request.base_revision)?;
+        let (bytes, inverse) = edit_file_grouped(&original, &request.edits).map_err(Error::edit)?;
+        self.saved_view(
+            &original,
+            bytes.as_deref(),
+            WebHistory {
+                inverse,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn saved_view<H>(
+        &self,
+        original: &[u8],
+        edited: Option<&[u8]>,
+        history: H,
+    ) -> Result<View<H>, Error> {
+        let bytes = edited.unwrap_or(original);
+        let view = self.view(self.decode(bytes)?, revision(bytes), history)?;
+        if let Some(bytes) = edited {
+            self.replace(bytes, original)?;
+        }
+        Ok(view)
+    }
+
+    /// Recalculate the native spreadsheet preview without writing the file.
     pub fn evaluate(&self, request: &SaveRequest) -> Result<Evaluation, Error> {
         let original = self.unchanged(&request.base_revision)?;
+        let (edited, inverse) = match edit_file_with_inverse(&original, &request.edits) {
+            Ok(result) => result,
+            Err(error) => return Ok(Evaluation::rejected(error)),
+        };
+        let Document::Sheet(book) = self.decode(edited.as_deref().unwrap_or(&original))? else {
+            return Err(Error::new(422, "表計算の文書を指定してください。"));
+        };
+        let (sheets, figures) = view::calculate(&book);
+        Ok(Evaluation::Calculated {
+            sheets,
+            figures,
+            history: NativeHistory { inverse },
+        })
+    }
+
+    pub(crate) fn evaluate_web(
+        &self,
+        request: &SaveRequest,
+    ) -> Result<Evaluation<WebHistory>, Error> {
+        let original = self.unchanged(&request.base_revision)?;
         let (edited, inverse) = match edit_file_grouped(&original, &request.edits) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                if matches!(e, office_core::SheetEditError::Restore(_)) {
-                    return Err(Error::edit(e));
-                }
-                return Ok(Evaluation::Rejected {
-                    rejected: e.to_string(),
-                    details: e.details().cloned(),
-                });
-            }
+            Ok(result) => result,
+            Err(error @ office_core::SheetEditError::Restore(_)) => return Err(Error::edit(error)),
+            Err(error) => return Ok(Evaluation::rejected(error)),
+        };
+        let history = WebHistory {
+            inverse,
+            unchanged: Some(edited.is_none()),
+            title: None,
         };
         match self.decode(edited.as_deref().unwrap_or(&original))? {
             Document::Sheet(book) => {
@@ -294,17 +365,17 @@ impl Editor {
                 Ok(Evaluation::Calculated {
                     sheets,
                     figures,
-                    title: book.meta.title,
-                    unchanged: edited.is_none(),
-                    inverse,
+                    history: WebHistory {
+                        title: Some(book.meta.title),
+                        ..history
+                    },
                 })
             }
-            doc => {
-                let mut view = self.view(doc, revision(&original))?;
-                view.inverse = inverse;
-                view.unchanged = Some(edited.is_none());
-                Ok(Evaluation::Document(Box::new(view)))
-            }
+            doc => Ok(Evaluation::Document(Box::new(self.view(
+                doc,
+                revision(&original),
+                history,
+            )?))),
         }
     }
 

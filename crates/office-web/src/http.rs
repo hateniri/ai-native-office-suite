@@ -1,5 +1,5 @@
 use crate::{
-    document::{Editor, Error, SaveRequest, View},
+    document::{Editor, Error, SaveRequest},
     library::Library,
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -74,9 +74,6 @@ impl Reply {
             200,
             serde_json::to_vec(value).map_err(|e| Error::new(500, e))?,
         ))
-    }
-    fn document(view: View) -> Result<Self, Error> {
-        Self::value(&view)
     }
     pub fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         let reason = match self.status {
@@ -364,14 +361,14 @@ fn document_route(
             editor.packs().remove(id).map_err(pack_error)?;
             Ok(Reply::json(200, b"{}".to_vec()))
         }
-        ("GET", "/api/document") => Reply::document(editor.get()?),
+        ("GET", "/api/document") => Reply::value(&editor.get_web()?),
         ("POST", "/api/document") => {
             let request: SaveRequest = json_body(reader, headers)?;
-            Reply::document(editor.save(&request)?)
+            Reply::value(&editor.save_web(&request)?)
         }
         ("POST", "/api/evaluate") => {
             let request: SaveRequest = json_body(reader, headers)?;
-            Reply::value(&editor.evaluate(&request)?)
+            Reply::value(&editor.evaluate_web(&request)?)
         }
         ("GET", "/api/signing") => Reply::value(&editor.signing(None)?),
         ("POST", "/api/signing") => {

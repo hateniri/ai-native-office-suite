@@ -33,10 +33,12 @@ fn round_trip(name: &str, bytes: &[u8], edit: impl FnOnce(&Value) -> Value, expe
     fs::write(&path, bytes).unwrap();
     let docs = Documents::default();
     let before = view(docs.open(&path).unwrap());
+    assert!(before.get("inverse").is_none());
     assert_eq!(save(&docs, &before, &[]), before);
     assert_eq!(fs::read(&path).unwrap(), bytes);
 
     let after = save(&docs, &before, &[edit(&before)]);
+    assert!(after.get("inverse").is_none());
     assert_eq!(after["content_hash"], expected);
     assert_ne!(after["revision"], before["revision"]);
     let written = fs::read(&path).unwrap();
@@ -193,4 +195,25 @@ fn sample_is_created_evaluated_and_saved_only_for_the_current_selection() {
     let after = save(&docs, &before, &[edit]);
     assert_eq!(after["sheets"], live["sheets"]);
     assert_ne!(after["sheets"], before["sheets"]);
+}
+
+#[test]
+fn native_sheet_operations_keep_the_flat_inverse() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("estimate.jsheet");
+    let docs = Documents::default();
+    let before = view(docs.open_sample(&path).unwrap());
+    let source = fs::read(&path).unwrap();
+    let selection = before["selection"].as_u64().unwrap();
+    let edits = [json!({"sheet_id":before["sheets"][1]["id"],
+        "operation":{"kind":"set_width","column":1,"width_px":147}})];
+    let preview =
+        serde_json::to_value(docs.evaluate(selection, &request(&before, &edits)).unwrap()).unwrap();
+    let after = save(&docs, &before, &edits);
+    assert_eq!(after["inverse"], preview["inverse"]);
+    let inverse = after["inverse"].as_array().unwrap();
+    assert_eq!(inverse.len(), 1);
+    assert_eq!(inverse[0]["operation"]["kind"], "restore_width");
+    save(&docs, &after, inverse);
+    assert_eq!(fs::read(&path).unwrap(), source);
 }
