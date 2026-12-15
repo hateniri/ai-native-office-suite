@@ -9,7 +9,6 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
 };
 
 /// One column of the table marked `{.signature}`.
@@ -55,7 +54,9 @@ pub enum Action {
         content_hash: String,
         position: usize,
     },
-    Reset {},
+    Reset {
+        content_hash: Option<String>,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -168,8 +169,6 @@ pub fn act(
     content_hash: String,
     action: &Action,
 ) -> Result<State, Error> {
-    static TURN: Mutex<()> = Mutex::new(());
-    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let current = |seen: &str| {
         if seen == content_hash {
             Ok(())
@@ -249,10 +248,15 @@ pub fn act(
             record.signers[*position].signed_at = Some(chrono::Utc::now().to_rfc3339());
             write(file, &record)?;
         }
-        Action::Reset {} => match fs::remove_file(record_path(file)?) {
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        },
+        Action::Reset { content_hash: seen } => {
+            if let Some(seen) = seen {
+                current(seen)?;
+            }
+            match fs::remove_file(record_path(file)?) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
     }
     state(file, doc, content_hash)
 }

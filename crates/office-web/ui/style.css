@@ -239,6 +239,10 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
 .damaged h2 { font-size: 1rem; }
 
 /* Names and seals at the end of a contract, and the signing steps beside it */
+.signing-notice { margin: .6rem 0 .8rem; padding: .7rem .9rem; color: var(--notice-text); background: var(--notice-tint); border-left: 4px solid var(--notice-edge); font-size: .9rem; font-weight: 600; }
+.signing-notice button { display: block; margin-top: .5rem; }
+.signing-panel .signing-notice button { width: 100%; }
+.signing-panel button:disabled { cursor: not-allowed; color: var(--control); background: #E4E7EB; }
 .signature-field { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; margin: 1.4rem 0; }
 .party { position: relative; padding: 1rem 1.1rem; border: 1px solid var(--control); scroll-margin: calc(var(--bar-height) + 1rem); line-height: 1.7; }
 .party[data-next] { border-color: var(--notice-edge); outline: 4px solid var(--notice); outline-offset: 0; background: var(--notice-tint); }

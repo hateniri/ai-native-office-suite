@@ -1,5 +1,6 @@
 use office_core::{
-    Block, CellValue, Column, DocHeader, Document, Grid, Id, Meta, Sheet, SheetFile, Slide,
+    Block, CellValue, Column, DocHeader, Document, Grid, Id, Layout, Meta, Sheet, SheetFile, Slide,
+    SlideSize,
     operations::{Evaluator, Problem, cell_address, display_text, find_sheet, rich_cell_text},
 };
 use serde::Serialize;
@@ -20,6 +21,9 @@ pub(super) enum Content {
     },
     Jslide {
         header: Meta,
+        size: SlideSize,
+        layout_reference: SlideSize,
+        layouts: Vec<Layout>,
         slides: Vec<Slide>,
     },
 }
@@ -40,6 +44,9 @@ impl From<Document> for Content {
                 }
             }
             Document::Slides(s) => Self::Jslide {
+                layouts: s.resolved_layouts().cloned().collect(),
+                layout_reference: SlideSize::layout_reference(),
+                size: s.size,
                 header: s.meta,
                 slides: s.slides,
             },

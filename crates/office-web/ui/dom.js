@@ -6,13 +6,20 @@ export function element(name, text, className) {
         result.className = className;
     return result;
 }
+export class HttpError extends Error {
+    status;
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
 export async function request(url, payload) {
     const res = await fetch(url, payload === undefined ? undefined : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok)
-        throw new Error(data.error ?? "文書を読み書きできませんでした。");
+        throw new HttpError(res.status, data.error ?? "文書を読み書きできませんでした。");
     return data;
 }
 /** A dialog asking for one name. It stays open with the reason until `submit` succeeds. */

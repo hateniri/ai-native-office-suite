@@ -446,7 +446,21 @@ updated_at: 2026-11-28T13:30:00+09:00
   { "role": "body",  "box": { "x": 80, "y": 220, "w": 1760, "h": 760 } }
 ] }
 ```
-- 標準レイアウト（title / title-and-body / two-column / image-full / section / blank）はコア同梱。追加はテーマ・プラグインで
+- ファイルの `layouts` に同名の定義があればそれを優先し、それ以外はコア同梱の次の標準配置を使う。上の JSON はファイルが標準配置を上書きする例である。標準配置はファイルへ書き足さない。
+- 配置の基準は 1920×1080 の論理ピクセルとし、ファイルの `size` に合わせて `x, w` に `width / 1920`、`y, h` に `height / 1080` を掛ける。
+
+| 標準レイアウト | 欄（role） | x | y | w | h |
+| --- | --- | ---: | ---: | ---: | ---: |
+| title | title | 160 | 300 | 1600 | 260 |
+| title | body | 160 | 620 | 1600 | 300 |
+| title-and-body | title | 96 | 56 | 1728 | 152 |
+| title-and-body | body | 96 | 248 | 1728 | 768 |
+| two-column | title | 96 | 56 | 1728 | 152 |
+| two-column | left | 96 | 248 | 840 | 768 |
+| two-column | right | 984 | 248 | 840 | 768 |
+| image-full | image | 0 | 0 | 1920 | 1080 |
+| section | title | 160 | 400 | 1600 | 280 |
+| blank | 欄なし | — | — | — | — |
 
 ### 5.3 スライド
 ```json

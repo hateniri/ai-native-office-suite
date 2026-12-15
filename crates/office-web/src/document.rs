@@ -33,6 +33,17 @@ impl From<io::Error> for Error {
         Self::new(500, e)
     }
 }
+impl From<office_core::snapshot::Error> for Error {
+    fn from(error: office_core::snapshot::Error) -> Self {
+        use office_core::snapshot::Error as StoreError;
+        match error {
+            StoreError::Conflict { .. } => Self::conflict(),
+            StoreError::ReadOnly => Self::new(403, error),
+            StoreError::Invalid(_) => Self::new(422, error),
+            StoreError::Other(_) => Self::new(500, error),
+        }
+    }
+}
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
@@ -176,11 +187,13 @@ impl Editor {
     }
 
     pub fn signing(&self, action: Option<&signing::Action>) -> Result<signing::State, Error> {
-        let doc = self.document()?;
-        let hash = digest(&doc)?;
+        // Hold the same directory lock as a save through the sidecar update.
+        let snapshot = office_core::snapshot::Snapshot::open(&self.path, false)?;
+        let doc = &snapshot.document;
+        let hash = snapshot.content_hash;
         match action {
-            Some(action) => signing::act(&self.path, &doc, hash, action),
-            None => signing::state(&self.path, &doc, hash),
+            Some(action) => signing::act(&self.path, doc, hash, action),
+            None => signing::state(&self.path, doc, hash),
         }
     }
 
@@ -250,18 +263,10 @@ impl Editor {
     }
 
     fn replace(&self, bytes: &[u8], original: &[u8]) -> Result<(), Error> {
-        use office_core::snapshot::{Error as StoreError, Snapshot};
-        let from_store = |e| match e {
-            StoreError::Conflict { .. } => Error::conflict(),
-            StoreError::ReadOnly => Error::new(403, e),
-            _ => Error::new(500, e),
-        };
-        let mut snapshot = Snapshot::open(&self.path, false).map_err(from_store)?;
+        let mut snapshot = office_core::snapshot::Snapshot::open(&self.path, false)?;
         if snapshot.bytes != original {
             return Err(Error::conflict());
         }
-        snapshot
-            .commit(Some(bytes), Default::default())
-            .map_err(from_store)
+        Ok(snapshot.commit(Some(bytes), Default::default())?)
     }
 }

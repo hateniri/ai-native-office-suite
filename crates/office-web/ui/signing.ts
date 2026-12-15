@@ -1,4 +1,4 @@
-import {element} from "./dom.js";
+import {element, HttpError} from "./dom.js";
 
 export interface SigningState {
   parties: {label: string; name: string}[];
@@ -9,8 +9,9 @@ export interface SigningState {
 }
 interface Host {
   request(payload?: unknown): Promise<SigningState>;
-  /** Resolves to false when the contract still has unsaved input. */
-  ready(): Promise<boolean>;
+  displayedHash(): string | undefined;
+  dirty(): boolean;
+  reload(): void;
   /** The marks in the document changed. */
   changed(): void;
   failed(error: unknown): void;
@@ -28,7 +29,7 @@ function seal(name: string): HTMLElement {
 }
 
 /** The signature table as one box per party. `rows` excludes the header row. */
-export function signatureField(labels: string[], rows: string[][], state?: SigningState): HTMLElement {
+export function signatureField(labels: string[], rows: string[][], state?: SigningState, dirty = false): HTMLElement {
   const root = element("div", undefined, "signature-field");
   const valid = state?.started && !state.stale ? state : undefined;
   const next = valid?.signers.find(s => !s.signed_at);
@@ -41,10 +42,10 @@ export function signatureField(labels: string[], rows: string[][], state?: Signi
     box.append(...lines.map(line => element("p", line)));
     const own = valid?.signers.find(s => s.party === n);
     const last = element("p", undefined, "signer");
-    last.append(element("span", name), own?.signed_at ? seal(own.name) : element("span", "印", "seal-place"));
+    last.append(element("span", name), own?.signed_at && !dirty ? seal(own.name) : element("span", "印", "seal-place"));
     box.append(last);
-    if (own?.signed_at) box.append(element("p", signed(own.signed_at), "signed-at"));
-    else if (own && own === next) {
+    if (own?.signed_at) box.append(element("p", dirty ? "本文を変更中のため、印を表示していません" : signed(own.signed_at), "signed-at"));
+    else if (!dirty && own && own === next) {
       box.dataset.next = "";
       box.append(element("p", "次はここに記名押印します", "signed-at"));
     }
@@ -56,16 +57,59 @@ export function signatureField(labels: string[], rows: string[][], state?: Signi
 /** Who signs, where and in which order, followed by each signer's own step. */
 export class SigningPanel {
   readonly element = element("div", undefined, "signing-panel");
-  state: SigningState | undefined;
+  readonly notice = element("div", undefined, "signing-notice");
+  private message = element("span");
+  private reload = element("button", "読み直す", "primary");
+  private state: SigningState | undefined;
   private order: {party: number; name: string}[] = [];
   private busy = false;
+  private conflict = false;
+  private choosingOrder = false;
+  private generation = 0;
+  private wasDirty = false;
 
-  constructor(private readonly host: Host) {}
+  constructor(private readonly host: Host) {
+    this.notice.hidden = true;
+    this.notice.setAttribute("role", "status");
+    this.reload.type = "button";
+    this.reload.onclick = () => host.reload();
+    this.notice.append(this.message, this.reload);
+  }
 
-  clear(): void { this.state = undefined; this.order = []; this.element.replaceChildren(); }
+  get needsReload(): boolean {
+    return this.conflict || (!!this.state && this.state.content_hash !== this.host.displayedHash());
+  }
+
+  get displayedRecord(): SigningState | undefined {
+    return this.needsReload ? undefined : this.state;
+  }
+
+  get signedCount(): number {
+    if (!this.state || this.needsReload || this.state.stale) return 0;
+    return this.state.signers.filter(s => s.signed_at).length;
+  }
+
+  clear(): void {
+    ++this.generation;
+    this.state = undefined;
+    this.conflict = this.wasDirty = this.choosingOrder = false;
+    this.order = [];
+    this.notice.hidden = true;
+    this.element.replaceChildren();
+  }
 
   async load(): Promise<void> {
-    this.accept(await this.host.request());
+    const generation = ++this.generation;
+    const state = await this.host.request();
+    if (generation === this.generation && JSON.stringify(state) !== JSON.stringify(this.state)) this.accept(state);
+  }
+  edited(): void {
+    if (this.state && this.wasDirty !== this.host.dirty()) this.render();
+  }
+  requireReload(): void {
+    this.conflict = true;
+    if (this.state) this.render();
+    this.host.changed();
   }
   private accept(state: SigningState): void {
     const known = this.state?.parties;
@@ -76,14 +120,24 @@ export class SigningPanel {
     this.render();
     this.host.changed();
   }
-  private async act(payload: (state: SigningState) => unknown): Promise<void> {
-    if (this.busy || !this.state) return;
+  private async act(action: object): Promise<boolean> {
+    const hash = this.host.displayedHash();
+    if (this.busy || !hash || !this.state || this.needsReload || this.host.dirty()) return false;
+    ++this.generation;
     this.busy = true;
     this.element.inert = true;
     try {
-      // Saving first reloads the state, so the payload is built afterwards.
-      if (await this.host.ready()) this.accept(await this.host.request(payload(this.state)));
-    } catch (e) { this.host.failed(e); }
+      const state = await this.host.request({...action, content_hash:hash});
+      if (hash !== this.host.displayedHash()) return false;
+      ++this.generation;
+      this.accept(state);
+      return true;
+    } catch (e) {
+      if (hash !== this.host.displayedHash()) return false;
+      if (e instanceof HttpError && e.status === 409) this.requireReload();
+      else this.host.failed(e);
+      return false;
+    }
     finally {
       this.busy = false;
       this.element.inert = false;
@@ -102,13 +156,21 @@ export class SigningPanel {
 
   private render(): void {
     const state = this.state!;
+    const dirty = this.wasDirty = this.host.dirty();
+    this.notice.hidden = !this.needsReload && !dirty;
+    this.reload.hidden = !this.needsReload;
+    this.message.textContent = this.needsReload ? "この契約書は他の画面で更新されています。最新の本文を読み直してから署名してください。"
+      : dirty ? `本文を変更中です。保存すると、記名押印済みの${this.signedCount}人分が無効になります。` : "";
     const next = state.signers.findIndex(s => !s.signed_at);
-    const title = element("h2", state.stale ? "契約書が変わりました" : !state.started ? "署名の順番を決める"
+    const showOrder = !state.started || (this.choosingOrder && this.needsReload);
+    const title = element("h2", showOrder ? "署名の順番を決める" : state.stale ? "契約書が変わりました"
       : next < 0 ? "全員の記名押印がそろいました" : (next + 1) + "番目の署名");
     title.tabIndex = -1;
     const steps = element("ol", undefined, "steps");
+    const noticeInPanel = this.element.contains(this.notice);
     this.element.replaceChildren(title, steps);
-    if (!state.started) this.renderOrder(steps);
+    if (noticeInPanel) steps.after(this.notice);
+    if (showOrder) this.renderOrder(steps);
     else {
       steps.append(...state.signers.map((s, n) => {
         const item = element("li");
@@ -124,8 +186,18 @@ export class SigningPanel {
       } else if (next >= 0) this.renderSign(next);
       const reset = element("button", "最初からやり直す", "secondary");
       reset.type = "button";
-      reset.onclick = () => {
-        if (confirm("これまでの記名押印の記録を消して、順番を決めるところからやり直しますか？")) void this.act(() => ({action:"reset"}));
+      reset.disabled = dirty;
+      reset.onclick = async () => {
+        if (!this.needsReload) {
+          if (!confirm("これまでの記名押印の記録を消して、順番を決めるところからやり直しますか？")) return;
+          await this.act({action:"reset"});
+        }
+        if (this.needsReload) {
+          // Show the order form locally. The existing record belongs to the saved body.
+          this.choosingOrder = true;
+          this.render();
+          this.host.changed();
+        }
       };
       this.element.append(reset);
     }
@@ -156,7 +228,8 @@ export class SigningPanel {
     });
     const start = element("button", "この順番で署名を始める", "primary");
     start.type = "button";
-    start.onclick = () => this.act(state => ({action:"start", content_hash:state.content_hash, signers:this.order}));
+    start.disabled = this.host.dirty() || this.needsReload;
+    start.onclick = () => this.act({action:"start", signers:this.order});
     this.element.append(start);
   }
   private renderSign(position: number): void {
@@ -165,15 +238,16 @@ export class SigningPanel {
     const agree = element("input");
     agree.type = "checkbox";
     agree.required = true;
+    agree.disabled = this.host.dirty() || this.needsReload;
     const label = element("label");
     label.append(agree, "契約書の内容を確認し、合意します");
     const button = element("button", name + " として記名押印する", "primary");
     button.type = "submit";
+    button.disabled = agree.disabled;
     form.append(label, button);
     form.onsubmit = async e => {
       e.preventDefault();
-      await this.act(state => ({action:"sign", content_hash:state.content_hash, position}));
-      this.show(party);
+      if (await this.act({action:"sign", position})) this.show(party);
     };
     this.element.append(form);
   }

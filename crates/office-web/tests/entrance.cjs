@@ -24,7 +24,8 @@ async function open(t, viewport = {width: 1280, height: 860}) {
     const browser = await chromium.launch({env: {...process.env, LC_ALL: "C.UTF-8"},
         ...(process.env.CHROME_BIN ? {executablePath: process.env.CHROME_BIN} : {channel: "chrome"})});
     t.after(() => browser.close());
-    const page = await browser.newPage({viewport});
+    const context = await browser.newContext({viewport});
+    const page = await context.newPage();
     const problems = [];
     page.on("pageerror", e => problems.push(String(e)));
     page.on("console", m => { if (m.type() === "error" && !page.expectErrors) problems.push(m.text()); });
@@ -214,4 +215,206 @@ test("every screen fits a phone without sideways scrolling", async t => {
     await page.locator("#blocks textarea").first().fill("変更");
     await page.locator("#status", {hasText: "未保存の変更あり"}).waitFor();
     await fits();
+});
+
+const reloadMessage = "この契約書は他の画面で更新されています。最新の本文を読み直してから署名してください。";
+const dirtyMessage = "本文を変更中です。保存すると、記名押印済みの1人分が無効になります。";
+const saveMessage = "保存すると、記名押印済みの1人分が無効になり、署名は最初からやり直しになります。";
+const startName = "この順番で署名を始める";
+const resetName = "最初からやり直す";
+const agreeName = "契約書の内容を確認し、合意します";
+
+async function startSigning(page) {
+    await page.locator("#sign").click();
+    await page.getByLabel("甲（委託者） の署名者の氏名").fill("緑川 葉子");
+    await page.getByLabel("乙（受託者） の署名者の氏名").fill("青葉 実");
+    await button(page, startName).click();
+    await page.locator(".sign-form").waitFor();
+}
+async function firstSeal(page) {
+    await page.getByLabel(agreeName).check();
+    await button(page, "緑川 葉子 として記名押印する").click();
+    await page.locator("#party-0 .seal").waitFor();
+}
+async function contractBytes(s) {
+    const file = samples.contract;
+    return {
+        document: await fs.readFile(path.join(s.dir, file)),
+        record: await fs.readFile(path.join(s.dir, ".signing", file + ".json")),
+    };
+}
+async function editFee(page, amount) {
+    await page.locator("#edit").click();
+    const fields = page.locator("#blocks textarea");
+    const i = await fields.evaluateAll(all => all.findIndex(f => f.value.startsWith("委託料は、年額600,000円")));
+    assert.notEqual(i, -1);
+    const field = fields.nth(i);
+    const original = await field.inputValue();
+    await field.fill(original.replace("600,000", amount));
+    return {field, original};
+}
+async function saveOtherFee(page) {
+    const other = await page.context().newPage();
+    try {
+        await other.goto(page.url());
+        await editFee(other, "650,000");
+        await other.locator("#save").click();
+        await other.locator("#receipt").waitFor();
+    } finally { await other.close(); }
+}
+
+test("a refreshed signing state cannot restart a contract until the displayed body is reloaded", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    await startSigning(page);
+    await saveOtherFee(page);
+    const saved = await contractBytes(s);
+    await page.locator("#read").click();
+    await page.locator("#sign").click();
+    await page.getByText(reloadMessage, {exact:true}).waitFor();
+    assert.match(await page.locator("#blocks").innerText(), /600,000円/);
+    await button(page, resetName).click();
+    await button(page, "乙（受託者） を先にする").click();
+    assert.equal(await button(page, startName).isDisabled(), true);
+    assert.equal(await page.locator(".sign-form button:enabled").count(), 0);
+    assert.deepEqual(await contractBytes(s), saved);
+
+    // Discarding a draft must be a separate decision from refreshing the signing state.
+    const {field} = await editFee(page, "610,000");
+    page.answer = false;
+    await button(page, "読み直す").click();
+    assert.match(page.asked.at(-1), /破棄して本文を読み直し/);
+    assert.match(await field.inputValue(), /610,000円/);
+    assert.deepEqual(await contractBytes(s), saved);
+    page.answer = true;
+    await button(page, "読み直す").click();
+    await page.locator("#blocks", {hasText:"650,000円"}).waitFor();
+    await page.locator("#sign").click();
+    await button(page, resetName).click();
+    await startSigning(page);
+    await firstSeal(page);
+    assert.deepEqual((await contractBytes(s)).document, saved.document);
+});
+
+test("an in-flight seal on an older body returns 409 and leaves both files untouched", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    const displayed = await page.evaluate(async () => (await (await fetch("api/document")).json()).content_hash);
+    await startSigning(page);
+    await page.getByLabel(agreeName).check();
+    let saved, sentHash;
+    await page.route("**/api/signing", async route => {
+        if (route.request().method() === "POST" && route.request().postDataJSON().action === "sign") {
+            sentHash = route.request().postDataJSON().content_hash;
+            await saveOtherFee(page);
+            saved = await contractBytes(s);
+        }
+        await route.continue();
+    });
+    page.expectErrors = true;
+    const response = page.waitForResponse(r => r.url().endsWith("/api/signing") && r.request().method() === "POST");
+    await button(page, "緑川 葉子 として記名押印する").click();
+    assert.equal((await response).status(), 409);
+    assert.equal(sentHash, displayed);
+    await page.getByText(reloadMessage, {exact:true}).waitFor();
+    assert.equal(await page.locator(".sign-form button:enabled").count(), 0);
+    assert.deepEqual(await contractBytes(s), saved);
+});
+
+test("one unsaved character hides a recorded seal and blocks signing in every view", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    await startSigning(page);
+    await firstSeal(page);
+    const before = await contractBytes(s);
+    const {field, original} = await editFee(page, "600,001");
+    await page.getByText(dirtyMessage, {exact:true}).waitFor();
+    assert.equal(await field.evaluate(f => document.activeElement === f), true);
+    for (const mode of ["read", "sign"]) {
+        await page.locator("#" + mode).click();
+        await page.getByText(dirtyMessage, {exact:true}).waitFor();
+        assert.equal(await page.locator(".party .seal").count(), 0);
+    }
+    assert.equal(await button(page, "青葉 実 として記名押印する").isDisabled(), true);
+    assert.equal(await page.locator("#signing .primary:visible:enabled").count(), 0);
+    assert.match(await page.locator("#status").innerText(), /未保存/);
+    assert.deepEqual(await contractBytes(s), before);
+
+    await page.locator("#edit").click();
+    await field.fill(original);
+    await page.locator("#read").click();
+    await page.locator("#party-0 .seal").waitFor();
+    assert.deepEqual(await contractBytes(s), before);
+    await page.locator("#sign").click();
+    await button(page, resetName).click();
+    await button(page, startName).waitFor();
+    await editFee(page, "600,001");
+    await page.locator("#sign").click();
+    assert.equal(await button(page, startName).isDisabled(), true);
+});
+
+test("saving a sealed contract asks for consent and cancellation keeps the draft and record", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    await startSigning(page);
+    await firstSeal(page);
+    const before = await contractBytes(s);
+    await s.save();
+    assert.deepEqual(await contractBytes(s), before);
+    assert.deepEqual(page.asked, []);
+
+    const {field} = await editFee(page, "640,000");
+    page.answer = false;
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    assert.equal(page.asked.at(-1), saveMessage);
+    assert.match(await field.inputValue(), /640,000円/);
+    assert.deepEqual(await contractBytes(s), before);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.locator("#party-0 .seal").waitFor();
+    await other.close();
+
+    page.answer = true;
+    await s.save();
+    assert.deepEqual(page.asked, [saveMessage, saveMessage]);
+    await page.locator("#sign").click();
+    await page.locator("#signing h2", {hasText:"契約書が変わりました"}).waitFor();
+    assert.equal(await page.locator(".party .seal").count(), 0);
+    assert.equal(await button(page, resetName).isEnabled(), true);
+    const after = await contractBytes(s);
+    assert.match(after.document.toString("utf8"), /640,000円/);
+    assert.deepEqual(after.record, before.record);
+});
+
+test("a second seal recorded during save confirmation asks again with the new count", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    await startSigning(page);
+    await firstSeal(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await other.locator("#sign").click();
+    await other.getByLabel(agreeName).check();
+    await editFee(page, "640,000");
+    const before = await contractBytes(s);
+    page.removeAllListeners("dialog");
+    const first = page.waitForEvent("dialog");
+    const save = page.locator("#save").click();
+    const question = await first;
+    assert.equal(question.message(), saveMessage);
+    await button(other, "青葉 実 として記名押印する").click();
+    await other.locator("#party-1 .seal").waitFor();
+    const both = await contractBytes(s);
+    assert.notDeepEqual(both.record, before.record);
+    const second = page.waitForEvent("dialog");
+    await question.accept();
+    const updated = await second;
+    assert.equal(updated.message(), saveMessage.replace("1人分", "2人分"));
+    await updated.dismiss();
+    await save;
+    await page.waitForFunction(() => !document.querySelector("#save").disabled);
+    assert.deepEqual(await contractBytes(s), both);
+    assert.deepEqual(both.document, before.document);
+    await other.close();
 });

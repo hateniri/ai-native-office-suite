@@ -1,5 +1,6 @@
 use super::{Block, Extra, Format, Id, Meta, Version};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SlidesFile {
@@ -54,6 +55,82 @@ pub struct Bounds {
     pub h: serde_json::Number,
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+impl SlideSize {
+    /// Logical coordinate space of layout boxes (FORMAT_SPEC 5.2).
+    pub fn layout_reference() -> Self {
+        Self {
+            width: 1920,
+            height: 1080,
+            extra: Extra::new(),
+        }
+    }
+}
+
+fn placeholder(role: &str, x: u32, y: u32, w: u32, h: u32) -> Placeholder {
+    Placeholder {
+        role: role.into(),
+        bounds: Bounds {
+            x: x.into(),
+            y: y.into(),
+            w: w.into(),
+            h: h.into(),
+            extra: Extra::new(),
+        },
+        extra: Extra::new(),
+    }
+}
+
+/// Built-in layout boxes in the reference coordinate space. They never enter
+/// the serialized deck, including when a file explicitly has an empty layouts list.
+static STANDARD_LAYOUTS: LazyLock<Vec<Layout>> = LazyLock::new(|| {
+    let heading = || placeholder("title", 96, 56, 1728, 152);
+    [
+        (
+            "title",
+            vec![
+                placeholder("title", 160, 300, 1600, 260),
+                placeholder("body", 160, 620, 1600, 300),
+            ],
+        ),
+        (
+            "title-and-body",
+            vec![heading(), placeholder("body", 96, 248, 1728, 768)],
+        ),
+        (
+            "two-column",
+            vec![
+                heading(),
+                placeholder("left", 96, 248, 840, 768),
+                placeholder("right", 984, 248, 840, 768),
+            ],
+        ),
+        ("image-full", vec![placeholder("image", 0, 0, 1920, 1080)]),
+        ("section", vec![placeholder("title", 160, 400, 1600, 280)]),
+        ("blank", vec![]),
+    ]
+    .into_iter()
+    .map(|(name, placeholders)| Layout {
+        name: name.into(),
+        placeholders,
+        extra: Extra::new(),
+    })
+    .collect()
+});
+
+impl SlidesFile {
+    /// Document-specific layouts take precedence, including an empty override.
+    pub fn resolved_layouts(&self) -> impl Iterator<Item = &Layout> {
+        self.layouts
+            .iter()
+            .chain(STANDARD_LAYOUTS.iter().filter(|standard| {
+                !self
+                    .layouts
+                    .iter()
+                    .any(|layout| layout.name == standard.name)
+            }))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

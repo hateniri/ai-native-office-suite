@@ -387,6 +387,46 @@ fn editing_one_invoice_cell_changes_its_hash_and_preserves_the_whole_book() {
 }
 
 #[test]
+fn slide_layouts_are_resolved_for_display_without_writing_defaults_to_the_file() {
+    let mut source: Value =
+        serde_json::from_slice(include_bytes!("../../samples/proposal.jslide")).unwrap();
+    source["size"] = json!({"width":1440,"height":1080});
+    let custom = json!({"name":"title","placeholders":[{"role":"body","box":{"x":10,"y":25,"w":250,"h":90}}]});
+    for layouts in [None, Some(json!([])), Some(json!([custom]))] {
+        source.as_object_mut().unwrap().remove("layouts");
+        if let Some(value) = &layouts {
+            source["layouts"] = value.clone();
+        }
+        let bytes = serde_json::to_vec_pretty(&source).unwrap();
+        let sample = Sample::named("layouts.jslide", &bytes);
+        let view = sample.model();
+        assert_eq!(view["size"], source["size"]);
+        assert_eq!(
+            view["layout_reference"],
+            json!({"width":1920,"height":1080})
+        );
+        let resolved = view["layouts"].as_array().unwrap();
+        assert_eq!(resolved.len(), 6);
+        let named = |name: &str| resolved.iter().find(|l| l["name"] == name).unwrap();
+        assert_eq!(named("blank")["placeholders"], json!([]));
+        assert_eq!(
+            named("two-column")["placeholders"][2]["box"],
+            json!({"x":984,"y":248,"w":840,"h":768})
+        );
+        if layouts.as_ref().is_some_and(|v| v == &json!([custom])) {
+            assert_eq!(named("title"), &custom);
+        } else {
+            assert_eq!(
+                named("title")["placeholders"][0]["box"],
+                json!({"x":160,"y":300,"w":1600,"h":260})
+            );
+        }
+        assert_eq!(sample.save(&view, json!([])).status, 200);
+        assert_eq!(fs::read(&sample.file).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_changes() {
     let mut deck: Value = serde_json::from_slice(PROPOSAL).unwrap();
     deck["slides"][0]["notes_blocks"] = json!([]);
@@ -1125,6 +1165,13 @@ fn contract_signing_follows_the_order_and_ends_when_the_text_changes() {
         (&changed["started"], &changed["stale"]),
         (&json!(true), &json!(true))
     );
+    let record = folder
+        .directory
+        .join(".signing")
+        .join(format!("{}.json", view["file_name"].as_str().unwrap()));
+    let before_reset = fs::read(&record).unwrap();
+    assert_eq!(act(json!({"action":"reset", "content_hash":hash})).0, 409);
+    assert_eq!(fs::read(&record).unwrap(), before_reset);
     assert_eq!(act(json!({"action":"reset"})).0, 200);
     assert_eq!(folder.ok("GET", &signing, None)["started"], false);
     // A document without the signature table has no parties to start with.

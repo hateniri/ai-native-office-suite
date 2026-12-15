@@ -98,17 +98,7 @@ pub fn validate(doc: &Document) -> Vec<Issue> {
             }
         }
         Document::Slides(deck) => {
-            let mut layouts: HashSet<_> = [
-                "title",
-                "title-and-body",
-                "two-column",
-                "image-full",
-                "section",
-                "blank",
-            ]
-            .into_iter()
-            .collect();
-            layouts.extend(deck.layouts.iter().map(|l| l.name.as_str()));
+            let layouts: HashSet<_> = deck.resolved_layouts().map(|l| l.name.as_str()).collect();
             for (i, slide) in deck.slides.iter().enumerate() {
                 let path = format!("/slides/{i}");
                 check.id(slide.id, &path, IssueTarget::Slide(slide.id));

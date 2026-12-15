@@ -1,5 +1,5 @@
 import { setupTemplates } from "./templates.js";
-import { element, nameDialog, request as webRequest, toolNames } from "./dom.js";
+import { element, HttpError, nameDialog, request as webRequest, toolNames } from "./dom.js";
 import { SigningPanel, signatureField } from "./signing.js";
 import { SheetGrid } from "./sheets.js";
 const desktop = window.__TAURI__?.core;
@@ -39,12 +39,24 @@ byId("outline").open = !mobile.matches;
 const signingBox = byId("signing");
 const panel = new SigningPanel({
     request: payload => webRequest(base + "/api/signing", payload),
-    ready: async () => !hasChanges() || (confirm("未保存の変更を保存してから続けますか？") && await save()),
+    displayedHash: () => model?.content_hash,
+    dirty: hasChanges,
+    reload: () => {
+        if (!busy && (!hasChanges() || confirm("保存していない変更があります。破棄して本文を読み直しますか？")))
+            void loadDocument(signing);
+    },
     changed: () => { if (model && !editing)
-        render(); },
+        render();
+    else
+        placeSigningNotice(); },
     failed: showError,
 });
 signingBox.append(panel.element);
+function placeSigningNotice() {
+    const anchor = signing ? panel.element.querySelector(".steps") : byId("edit-hint");
+    if (anchor && anchor.nextElementSibling !== panel.notice)
+        anchor.after(panel.notice);
+}
 const isSignature = (b) => b.type === "table" && Array.isArray(b.attrs?.classes) && b.attrs.classes.includes("signature");
 const isContract = (view) => view.format === "jmd" && view.blocks.some(isSignature);
 function toolOf(view) {
@@ -57,6 +69,7 @@ function current(id, path, part, original = "") {
     return changes.get(key(id, path, part))?.text ?? original;
 }
 function controls() {
+    signingBox.inert = !!busy;
     openButton.disabled = sampleButton.disabled = !!busy;
     readButton.disabled = editButton.disabled = signButton.disabled = saveButton.disabled = !!busy || !model;
     readButton.setAttribute("aria-pressed", String(!editing && !signing));
@@ -70,7 +83,7 @@ function controls() {
     status.textContent = busy === "open" ? "読み込み中…" : busy === "save" ? "保存中…" :
         !model ? "「開く」で文書を、または「見積書サンプル」を選んでください" : unsaved ? "未保存の変更あり" : "保存済み";
 }
-function dirty() { receipt.hidden = true; controls(); }
+function dirty() { receipt.hidden = true; panel.edited(); controls(); }
 function input(id, path, part, original, label) {
     return textField(key(id, path, part), original, label, text => ({ block_id: id, inline_path: path, part, text }));
 }
@@ -247,7 +260,7 @@ function blockNode(b, inItem = false) {
         case "table": {
             if (!editing && isSignature(b)) {
                 const rows = children.map(row => (row.children ?? []).map(cell => textOf(cell.content ?? [], cell.id)));
-                root = signatureField(rows[0] ?? [], rows.slice(1), panel.state);
+                root = signatureField(rows[0] ?? [], rows.slice(1), panel.displayedRecord, hasChanges());
                 break;
             }
             root = element("div", undefined, "table-wrap");
@@ -381,6 +394,7 @@ function render() {
     document.body.classList.toggle("sign-mode", signing);
     signButton.hidden = !!desktop || !isContract(model);
     signingBox.hidden = !signing;
+    placeSigningNotice();
     const tool = toolOf(model);
     document.body.dataset.tool = tool;
     if (!desktop)
@@ -431,12 +445,13 @@ function mode(next, sign = false) {
     signing = sign;
     render();
     if (sign) {
+        void loadSigning();
         panel.element.querySelector("h2")?.focus({ preventScroll: true });
         if (mobile.matches)
             signingBox.scrollIntoView();
     }
 }
-/** Marks belong to the stored contract, so they are read again after each save. */
+/** Refresh signature records independently of the body the reader has open. */
 async function loadSigning() {
     if (!model || desktop || !isContract(model)) {
         panel.clear();
@@ -450,10 +465,10 @@ async function loadSigning() {
     }
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
-function show(view) {
+function show(view, continueSigning = false) {
     model = view;
     editing = view.format === "jsheet";
-    signing = false;
+    signing = continueSigning && isContract(view);
     changes.clear();
     panel.clear();
     render();
@@ -497,10 +512,29 @@ async function save() {
     try {
         if (!await grid.settle())
             return false;
+        if (!desktop && isContract(model) && hasChanges()) {
+            let confirmed = 0;
+            for (;;) {
+                await panel.load();
+                if (panel.needsReload)
+                    return false;
+                const count = panel.signedCount;
+                if (count <= confirmed)
+                    break;
+                if (!confirm(`保存すると、記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。`))
+                    return false;
+                confirmed = count;
+            }
+        }
         const request = { base_revision: model.revision, edits: [...changes.values(), ...grid.edits()] };
+        const previousHash = model.content_hash;
         model = desktop ? await desktop.invoke("save_document", { selection: model.selection, request })
             : await webDocument(request);
         changes.clear();
+        if (previousHash !== model.content_hash || panel.needsReload)
+            panel.clear();
+        else
+            panel.edited();
         render();
         byId("hash").textContent = model.content_hash;
         receipt.hidden = false;
@@ -508,6 +542,8 @@ async function save() {
         return true;
     }
     catch (e) {
+        if (e instanceof HttpError && e.status === 409 && isContract(model))
+            panel.requireReload();
         showError(e);
         return false;
     }
@@ -600,14 +636,17 @@ window.addEventListener("beforeunload", e => {
         e.returnValue = "";
     }
 });
-async function loadDocument() {
+async function loadDocument(continueSigning = false) {
     busy = "open";
+    paper.inert = true;
     controls();
     try {
         const view = desktop ? await desktop.invoke("current_document") : await webDocument();
         busy = undefined;
-        if (view)
-            show(view);
+        if (view) {
+            errorBox.hidden = receipt.hidden = true;
+            show(view, continueSigning);
+        }
         else
             controls();
     }
@@ -618,9 +657,18 @@ async function loadDocument() {
         showError(e);
     }
     finally {
+        paper.inert = false;
         paper.setAttribute("aria-busy", "false");
     }
 }
 void loadDocument();
+function refreshContract() {
+    if (!document.hidden && !busy && !desktop && model && isContract(model))
+        void loadSigning();
+}
+window.addEventListener("focus", refreshContract);
+document.addEventListener("visibilitychange", refreshContract);
+if (!desktop)
+    window.setInterval(refreshContract, 5000);
 if (!desktop)
     setupTemplates(base);
