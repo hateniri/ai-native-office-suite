@@ -139,37 +139,70 @@ async function sign(page){
     await button(page,"緑川 葉子 として記名押印する").click();
     await page.locator("#party-0 .seal").waitFor();
 }
+async function bounded(promise, label) {
+    let timer;
+    try {
+        return await Promise.race([promise,new Promise((_,reject)=>{
+            timer=setTimeout(()=>reject(new Error(label+" timed out")),25000);
+        })]);
+    } finally { clearTimeout(timer); }
+}
 async function pollMeasurement(page,dir,binary) {
     const other=tools.document[2];
     const child=spawn("python3",["-B","-u",path.join(__dirname,"mcp-poll-save.py"),dir,binary,other],
         {stdio:["pipe","pipe","pipe"]});
-    let stderr="";child.stderr.on("data",chunk=>{stderr+=chunk;});
+    let stderr="";
+    child.stderr.on("data",chunk=>{stderr+=chunk;});
     const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
-    const next=async()=>{const line=await lines.next();assert.ok(!line.done,stderr);return JSON.parse(line.value);};
+    const next=async label=>{
+        const line=await bounded(lines.next(),label);
+        assert.ok(!line.done,stderr);
+        return JSON.parse(line.value);
+    };
     const finished=once(child,"exit");
+    const pathname="**/api/signing";
+    const isPoll=r=>r.url().endsWith("/api/signing") && r.method()==="GET";
+    const now=()=>performance.timeOrigin+performance.now();
+    let handler;
     try{
-        assert.equal((await next()).ready,true);
-        const now=()=>performance.timeOrigin+performance.now();
+        assert.equal((await next("MCP initialization")).ready,true);
+        const prior=await page.waitForResponse(r=>isPoll(r.request()),{timeout:25000});
+        await prior.finished();
+        const previousPoll=prior.request().timing().startTime;
         let start;
-        const pathMatch=r=>r.url().endsWith("/api/signing") && r.method()==="GET";
-        await page.waitForRequest(pathMatch,{timeout:15000});
-        const previousPoll=now();
-        // Release the MCP writer as we send the following periodic GET onward.
-        const handler=async route=>{
-            if(!pathMatch(route.request()))return route.continue();
-            start=now();const sent=route.continue();child.stdin.end("save\n");await sent;
-        };
-        await page.route("**/api/signing",handler);
-        const response=await page.waitForResponse(r=>pathMatch(r.request()),{timeout:15000});
-        const end=now();assert.equal(response.status(),200);
-        await page.unroute("**/api/signing",handler);
-        const measured=await next();
-        assert.equal((await finished)[0],0,stderr);
+        // Take the response from the very request whose dispatch starts the writer.
+        // Other requests and the previous tick cannot complete this measurement.
+        const poll=new Promise((resolve,reject)=>{
+            handler=async route=>{
+                const request=route.request();
+                if(!isPoll(request) || start!==undefined)return route.continue();
+                try{
+                    start=now();
+                    const sent=route.continue();
+                    child.stdin.end("save\n");
+                    await sent;
+                    const response=await request.response();
+                    assert.ok(response,"periodic signing request was cancelled");
+                    await response.finished();
+                    resolve({status:response.status(),end:now(),body:await response.text()});
+                }catch(error){reject(error);}
+            };
+        });
+        await page.route(pathname,handler);
+        const response=await bounded(poll,"periodic signing response");
+        assert.equal(response.status,200,response.body);
+        const measured=await next("concurrent MCP save");
+        assert.equal((await bounded(finished,"MCP shutdown"))[0],0,stderr);
         assert.ok(measured.revision_after>measured.revision_before);
-        const overlap=Math.min(end,measured.end_unix_ms)-Math.max(start,measured.start_unix_ms);
+        const overlap=Math.min(response.end,measured.end_unix_ms)-Math.max(start,measured.start_unix_ms);
         assert.ok(overlap>0,"periodic request and authenticated save overlapped");
-        return {...measured,poll_interval_ms:start-previousPoll,overlap_ms:overlap,poll_start_unix_ms:start,poll_response_unix_ms:end,poll_status:response.status()};
-    }finally{child.kill();}
+        return {...measured,poll_interval_ms:start-previousPoll,overlap_ms:overlap,
+            poll_start_unix_ms:start,poll_response_unix_ms:response.end,poll_status:response.status};
+    }finally{
+        if(handler)await page.unroute(pathname,handler).catch(()=>{});
+        child.stdin.destroy();
+        child.kill();
+    }
 }
 async function contractFlow(page, mark, probe) {
     await sign(page); await mark("02a-signing","07-signing.png");
