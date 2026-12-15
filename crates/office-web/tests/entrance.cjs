@@ -664,6 +664,24 @@ test("slide dimensions follow each file on desktop and the list folds above the 
             }
         }
     }
+    // File layouts may extend past either paper edge. The phone can reach both
+    // boxes without scrolling the toolbar, notes or document horizontally.
+    deck.layouts[0].placeholders = [
+        {role:"title",box:{x:-180,y:50,w:1400,h:180}},
+        {role:"body",box:{x:1600,y:460,w:700,h:400}},
+    ];
+    const original = await replaceDeck(s, deck);
+    const surface = page.locator(".deck-surface[data-wide]");
+    await surface.waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+    const region = await surface.boundingBox();
+    await surface.evaluate(el => { el.scrollLeft = 0; });
+    assert.ok((await canvas(page).locator('[data-role="title"]').boundingBox()).x >= region.x - 1);
+    await surface.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    const body = await canvas(page).locator('[data-role="body"]').boundingBox();
+    assert.ok(body.x + body.width <= region.x + region.width + 1);
+    await s.save();
+    assert.equal(await s.read(samples.slides), original);
 });
 
 test("all six standard layouts and an unknown layout retain every role and mark overflowing text", async t => {

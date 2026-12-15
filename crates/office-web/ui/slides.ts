@@ -45,6 +45,7 @@ export class SlidePresenter {
   private where = element("span", undefined, "deck-position");
   private picker = element("select");
   private page = element("section", undefined, "deck-page");
+  private surface = element("div", undefined, "deck-surface");
   private frame!: HTMLElement;
   private warning = element("p", "欄から文字がはみ出しています。全文を確認して、このまま保存できます。", "deck-warning");
   private sizes = new ResizeObserver(() => this.measure());
@@ -57,6 +58,8 @@ export class SlidePresenter {
     this.picker.setAttribute("aria-label", "スライド一覧");
     this.picker.onchange = () => this.select(this.picker.selectedIndex);
     this.where.setAttribute("aria-live", "polite");
+    this.surface.setAttribute("role", "region");
+    this.surface.setAttribute("aria-label", "スライド");
     this.page.addEventListener("input", () => {
       if (!this.pending) this.pending = requestAnimationFrame(() => {
         this.pending = 0;
@@ -134,7 +137,8 @@ export class SlidePresenter {
     this.frame = this.canvas(slide, this.editing && !onPhone, onPhone);
     this.frame.dataset.slideCanvas = "";
     this.page.id = "slide-" + slide.id;
-    this.page.replaceChildren(this.frame);
+    this.surface.replaceChildren(this.frame);
+    this.page.replaceChildren(this.surface);
     const places = this.layouts.get(slide.layout);
     if (!places) this.page.append(element("p", "レイアウト『" + slide.layout + "』は未対応のため簡易表示", "deck-info"));
     if (this.editing && !onPhone) this.page.append(element("p", "欄をクリックすると、スライドの上で直せます。", "deck-info"));
@@ -279,7 +283,7 @@ export class SlidePresenter {
       });
     }
     const bounds = frame.getBoundingClientRect();
-    let bottom = bounds.bottom;
+    let {left, right, top, bottom} = bounds;
     let overflowing = false;
     for (const slot of frame.querySelectorAll<HTMLElement>(".deck-box, .deck-flow")) {
       const content = slot.querySelector<HTMLElement>(".deck-content")!;
@@ -293,9 +297,22 @@ export class SlidePresenter {
         slot.append(badge);
       } else if (!over) badge?.remove();
       overflowing ||= over;
-      bottom = Math.max(bottom, box.bottom, badge?.getBoundingClientRect().bottom ?? 0);
+      const tag = badge?.isConnected ? badge.getBoundingClientRect() : box;
+      left = Math.min(left, area.left, box.left, tag.left);
+      right = Math.max(right, area.right, box.left + content.scrollWidth, tag.right);
+      top = Math.min(top, area.top, box.top);
+      bottom = Math.max(bottom, area.bottom, box.bottom, tag.bottom);
     }
-    // The canvas keeps the file's aspect ratio. Notes follow all overflowing text.
+    // The file may put a box beyond either paper edge. Keep the page at device
+    // width and allow that part of the slide to be reached inside this region.
+    const inset = Math.ceil(bounds.left - left);
+    const atPaperEdge = Math.abs(this.surface.scrollLeft - (parseFloat(frame.style.marginLeft) || 0)) < 1;
+    frame.style.marginLeft = inset + "px";
+    frame.style.marginTop = Math.ceil(bounds.top - top) + "px";
+    const wide = right - left > this.surface.clientWidth + 1;
+    this.surface.toggleAttribute("data-wide", wide);
+    this.surface.tabIndex = wide ? 0 : -1;
+    if (wide && atPaperEdge) this.surface.scrollLeft = inset;
     frame.style.marginBottom = Math.ceil(Math.max(0, bottom - bounds.bottom)) + "px";
     this.warning.hidden = !overflowing;
   }

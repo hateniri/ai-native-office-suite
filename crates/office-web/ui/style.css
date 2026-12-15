@@ -320,13 +320,15 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
 .deck-keys { margin-left: auto; font-size: .78rem; color: var(--muted); }
 .deck-nav select { display: none; min-width: 0; }
 .deck-page { display: grid; align-items: start; gap: 12px; min-width: 0; }
+.deck-surface { display: flow-root; min-width: 0; }
+.deck-surface[data-wide] { overflow-x: auto; }
 .deck-canvas {
   position: relative; container-type: inline-size; background: white; color: #1f1f1f; font-family: inherit; overflow-wrap: anywhere;
   --ink: #1f1f1f; --muted: #4a4a4a; --line: #b3b3b3; --neutral: #f2f2f2; --control: #777;
   --tool-text: #1f1f1f; --tool-fill: #777; --tool-tint: #f2f2f2; --common: #333;
   --notice-tint: #f2f2f2; --notice-text: #333; --notice-edge: #777;
 }
-.deck-page > .deck-canvas { width: min(100%, calc(max(16rem, 100dvh - 13rem) * var(--deck-ratio))); box-shadow: 0 1px 2px #1f29331f, 0 6px 18px #1f29331a; }
+.deck-surface > .deck-canvas { width: min(100%, calc(max(16rem, 100dvh - 13rem) * var(--deck-ratio))); box-shadow: 0 1px 2px #1f29331f, 0 6px 18px #1f29331a; }
 .deck-thumb .deck-canvas { width: 100%; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
 .deck-thumb:has([aria-current]) .deck-canvas { box-shadow: 0 0 0 1px var(--tool-edge); }
 .deck-box { position: absolute; }
@@ -374,7 +376,7 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
   .deck-nav { gap: .5rem; }
   .deck-nav select { display: block; flex: 1; min-height: 44px; font-weight: 700; color: var(--tool-text); }
   .deck-nav button { min-height: 44px; padding-inline: .6rem; white-space: nowrap; }
-  .deck-page > .deck-canvas { width: 100%; }
+  .deck-surface > .deck-canvas { width: 100%; }
   .deck-fields, .deck-page:has(.deck-fields) .deck-notes { border: 0; padding: 0; background: transparent; }
   .deck-fields h3 { margin: .4rem 0; }
   .deck-fields h3:has(+ ul), .deck-fields h3:has(+ ol) { position: absolute; clip-path: inset(50%); }
@@ -391,7 +393,7 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
   .deck-print { display: block; }
   .slides-mode .paper:has(.deck-print) #blocks, .slides-mode .deck-nav, .deck-info, .deck-warning, .deck-over { display: none; }
   .slides-mode .document-header { position: static; width: auto; height: auto; clip-path: none; white-space: normal; }
-  .deck-canvas .deck-box, .deck-canvas .deck-flow, .deck-page > .deck-canvas { box-shadow: none; outline: none; }
+  .deck-canvas .deck-box, .deck-canvas .deck-flow, .deck-surface > .deck-canvas { box-shadow: none; outline: none; }
   .deck-edit .deck-box:focus-within::before { display: none; }
   :root {
     background: white;
