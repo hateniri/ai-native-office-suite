@@ -111,7 +111,7 @@ for (const format of ["jmd", "jslide"]) {
         await field.fill("編集済みの表題");
         await save();
         await page.reload();
-        await blocks.getByText("編集済みの表題", {exact: format === "jmd"}).first().waitFor();
+        await blocks.getByRole("heading", {name: "編集済みの表題", exact: true}).waitFor();
         assert.deepEqual(items(await model()).slice(1), before.slice(1));
         const saved = await fs.readFile(file, "utf8");
         if (format === "jslide") {
