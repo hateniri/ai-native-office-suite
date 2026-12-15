@@ -36,6 +36,8 @@ async function open(t, viewport = {width: 1280, height: 860}) {
     page.on("dialog", d => { page.asked.push(d.message()); return page.answer ? d.accept() : d.dismiss(); });
     await page.goto(url);
     await page.locator(".files a").nth(3).waitFor();
+    assert.equal(await page.title(), "文書の一覧 ｜ 文書エディター");
+    assert.equal(await page.locator(".identity").innerText(), "文書エディター");
     return {
         page, dir, url,
         enter: async tool => {
@@ -43,6 +45,7 @@ async function open(t, viewport = {width: 1280, height: 860}) {
             await page.locator(`[data-tool="${tool}"] .files a`).first().click();
             await page.locator("#status", {hasText: "保存済み"}).waitFor();
             assert.equal(await page.locator("body").getAttribute("data-tool"), tool);
+            assert.equal(await page.title(), await page.locator("#title").textContent() + " ｜ " + await page.locator("#tool-name").textContent());
         },
         save: async () => { await page.locator("#save").click(); await page.locator("#receipt").waitFor(); },
         read: name => fs.readFile(path.join(dir, name), "utf8"),
@@ -62,6 +65,7 @@ test("the entrance names four tools and every sample can be edited, saved and op
     };
     for (const [tool, [before, after]] of Object.entries(text)) {
         await s.enter(tool);
+        if (tool === "slides") await button(page, "次へ").click();
         await page.locator("#edit").click();
         const index = await page.locator("#blocks textarea").evaluateAll((all, value) => all.findIndex(f => f.value === value), before);
         assert.notEqual(index, -1, tool);
@@ -69,6 +73,7 @@ test("the entrance names four tools and every sample can be edited, saved and op
         await s.save();
         await page.locator("#home").click();
         await page.locator(`[data-tool="${tool}"] .files a`).first().click();
+        if (tool === "slides") await button(page, "次へ").click();
         await page.locator("#blocks", {hasText: after.replace("㊞", "").trim()}).waitFor();
         assert.ok(!(await page.locator("#blocks").innerText()).includes(before));
         await page.locator("#edit").click();
@@ -557,6 +562,10 @@ test("each slide keeps its edited title, body and notes, unknown JSON and unchan
     deck.layouts = [];
     deck.meta.tags = [];
     slide.notes_blocks = [];
+    deck.slides[1].notes_blocks = [
+        {id:idFromNumber(110), type:"paragraph", content:[{t:"text", text:"補足の発表者ノート"}]},
+        {id:idFromNumber(111), type:"plugin.note", attrs:{}, "x-notes":[]},
+    ];
     paragraph.attrs = {};
     paragraph.children = [];
     slide.blocks[0].items.push({id:idFromNumber(99), type:"plugin.probe", attrs:{}, content:[], children:[], "x-extra":{notes_blocks:[]}});
@@ -586,6 +595,11 @@ test("each slide keeps its edited title, body and notes, unknown JSON and unchan
         await slideField(page, slide, "title").fill(slide.title);
         await page.locator("#edit-" + body.id + "-0-text").fill(body.content[0].text);
         await slideField(page, slide, "notes").fill(slide.notes);
+        if (slide.notes_blocks?.length) {
+            const note = slide.notes_blocks[0];
+            note.content[0].text = "編集した補足ノート";
+            await page.locator("#edit-" + note.id + "-0-text").fill(note.content[0].text);
+        }
     }
     await s.save();
     assert.deepEqual(normalizedDeck(JSON.parse(await s.read(samples.slides))), normalizedDeck(expected));
@@ -597,5 +611,119 @@ test("each slide keeps its edited title, body and notes, unknown JSON and unchan
         assert.equal(await slideField(page, slide, "title").inputValue(),slide.title);
         assert.equal(await page.locator("#edit-" + body.id + "-0-text").inputValue(),body.content[0].text);
         assert.equal(await slideField(page, slide, "notes").inputValue(),slide.notes);
+        if (slide.notes_blocks?.length) {
+            const note = slide.notes_blocks[0];
+            assert.equal(await page.locator("#edit-" + note.id + "-0-text").inputValue(),note.content[0].text);
+            await page.locator(".deck-notes details").getByText("原文を保持 · plugin.note", {exact:true}).waitFor();
+        }
     }
+});
+
+const canvas = page => page.locator("#blocks [data-slide-canvas]");
+const nextSlide = page => button(page, "次へ").click();
+const previousSlide = page => button(page, "前へ").click();
+test("slide dimensions follow each file on desktop and the list folds above the slide on a phone", async t => {
+    const s = await open(t), {page} = s;
+    const deck = await sampleDeck(s);
+    for (const [width, height] of [[1920,1080],[1440,1080]]) {
+        deck.size = {width,height};
+        deck.layouts = [{name:"title", placeholders:[{role:"title",box:{x:240,y:108,w:960,h:216}}]}];
+        await replaceDeck(s, deck);
+        for (const viewport of [{width:1280,height:860},{width:1440,height:900},{width:390,height:800}]) {
+            await page.setViewportSize(viewport);
+            await canvas(page).waitFor();
+            await page.waitForFunction(([w,h]) => {
+                const r = document.querySelector("#blocks [data-slide-canvas]").getBoundingClientRect();
+                return r.width > 0 && Math.abs(r.width / r.height / (w / h) - 1) <= 0.01;
+            }, [width,height]);
+            const frame = await canvas(page).boundingBox();
+            assert.ok(frame.x >= 0 && frame.x + frame.width <= viewport.width + 1);
+            const titleBox = await canvas(page).locator('[data-role="title"]').boundingBox();
+            assert.ok(Math.abs((titleBox.x-frame.x)/frame.width - 0.125) < 0.002);
+            assert.ok(Math.abs((titleBox.y-frame.y)/frame.height - 0.1) < 0.002);
+            assert.ok(Math.abs(titleBox.width/frame.width - 0.5) < 0.002);
+            assert.ok(Math.abs(titleBox.height/frame.height - 0.2) < 0.002);
+            t.diagnostic(viewport.width + "×" + viewport.height + " file " + width + "×" + height + " canvas " + frame.width + "×" + frame.height);
+            if (viewport.width === 390) {
+                assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+                assert.equal(await page.locator("#contents").isVisible(), false);
+                const picker = page.getByRole("combobox", {name:"スライド一覧"});
+                const folded = await picker.boundingBox();
+                assert.ok(folded.y + folded.height <= frame.y + 1);
+                await picker.selectOption({index:1});
+                await page.locator("#edit").click();
+                assert.equal(await canvas(page).locator("textarea").count(), 0);
+                const field = slideField(page, deck.slides[1], "title");
+                const fieldBox = await field.boundingBox();
+                assert.ok(fieldBox.y >= frame.y + frame.height);
+                await field.fill("スマートフォンの確認");
+                await canvas(page).getByText("スマートフォンの確認", {exact:true}).waitFor();
+                await field.fill(deck.slides[1].title);
+                await page.locator("#read").click();
+                await picker.selectOption({index:0});
+            }
+        }
+    }
+});
+
+test("all six standard layouts and an unknown layout retain every role and mark overflowing text", async t => {
+    const s = await open(t), {page} = s;
+    const deck = await sampleDeck(s);
+    const layouts = ["title","title-and-body","two-column","image-full","section","blank","試験用の未知配置"];
+    const words = [];
+    let serial = 1;
+    deck.slides = layouts.map((layout, i) => {
+        const roles = layout === "two-column" ? ["left","right","補足"] : layout === "image-full" ? ["image"] : ["body"];
+        const entries = roles.map(role => {
+            const text = layout === "title-and-body" ? "はみ出しを確かめる本文。".repeat(150)
+                : "固有の本文 " + layout + " " + role;
+            return {role, items:[{id:idFromNumber(serial++),type:"paragraph",content:[{t:"text",text}]}]};
+        });
+        words.push(entries.map(g => g.items[0].content[0].text));
+        return {id:idFromNumber(serial++), layout, title:"題名 " + (i + 1), blocks:entries, notes:"", hidden:i === 3};
+    });
+    const original = await replaceDeck(s, deck);
+    for (const [i, slide] of deck.slides.entries()) {
+        for (const text of words[i]) {
+            const displayed = page.locator("#blocks").getByText(text, {exact:true});
+            await displayed.waitFor();
+            assert.equal(await displayed.textContent(), text);
+        }
+        if (slide.layout === "title-and-body") {
+            await canvas(page).getByText("はみ出し", {exact:true}).waitFor();
+            const textBounds = await canvas(page).getByText(words[i][0], {exact:true}).boundingBox();
+            const notes = await page.locator(".deck-notes").boundingBox();
+            assert.ok(notes.y >= textBounds.y + textBounds.height - 1, "notes follow the full text");
+        }
+        assert.equal(await page.locator("#contents button[aria-current]").count(),1);
+        if (slide.hidden) assert.match(await page.locator("#contents button[aria-current]").innerText(), /非表示/);
+        if (i + 1 < deck.slides.length) await nextSlide(page);
+        else await page.getByText("レイアウト『試験用の未知配置』は未対応のため簡易表示", {exact:false}).waitFor();
+    }
+    await s.save();
+    assert.equal(await s.read(samples.slides), original);
+});
+
+test("PageUp, PageDown and arrows preserve the active slide while editing title, body or notes", async t => {
+    const s = await open(t), {page} = s;
+    const deck = await sampleDeck(s);
+    await s.enter("slides");
+    await nextSlide(page);
+    await page.locator("#edit").click();
+    const slide = deck.slides[1];
+    for (const field of [slideField(page, slide, "title"), canvas(page).getByLabel("箇条書きの本文", {exact:true}).first(), slideField(page, slide, "notes")]) {
+        await field.focus();
+        for (const key of ["PageDown","PageUp","ArrowDown","ArrowUp","ArrowLeft","ArrowRight"]) {
+            await page.keyboard.press(key);
+            assert.equal(await slideField(page, slide, "title").inputValue(), slide.title);
+            assert.equal(await field.evaluate(f => document.activeElement === f), true);
+        }
+    }
+    await page.locator("#read").click();
+    await page.keyboard.press("PageDown");
+    await canvas(page).getByText(deck.slides[2].title, {exact:true}).waitFor();
+    await page.keyboard.press("PageUp");
+    await canvas(page).getByText(slide.title, {exact:true}).waitFor();
+    await previousSlide(page);
+    await canvas(page).getByText(deck.slides[0].title, {exact:true}).waitFor();
 });

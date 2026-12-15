@@ -104,6 +104,7 @@ fn serves_the_bundled_ui_and_document_model() {
         ("/app.js", "/api/document"),
         ("/sheets.js", "SheetGrid"),
         ("/grid.js", "parseInput"),
+        ("/slides.js", "SlidePresenter"),
         ("/signing.js", "SigningPanel"),
         ("/dom.js", "createElement"),
         ("/style.css", ".paper"),

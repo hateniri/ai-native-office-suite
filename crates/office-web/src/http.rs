@@ -283,6 +283,7 @@ fn asset(path: &str) -> Option<Reply> {
         "/grid.js" => (SCRIPT, include_bytes!("../ui/grid.js")),
         "/home.js" => (SCRIPT, include_bytes!("../ui/home.js")),
         "/sheets.js" => (SCRIPT, include_bytes!("../ui/sheets.js")),
+        "/slides.js" => (SCRIPT, include_bytes!("../ui/slides.js")),
         "/signing.js" => (SCRIPT, include_bytes!("../ui/signing.js")),
         "/templates.js" => (SCRIPT, include_bytes!("../ui/templates.js")),
         _ => return None,

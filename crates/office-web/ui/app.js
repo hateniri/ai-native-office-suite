@@ -2,6 +2,7 @@ import { setupTemplates } from "./templates.js";
 import { element, HttpError, nameDialog, request as webRequest, toolNames } from "./dom.js";
 import { SigningPanel, signatureField } from "./signing.js";
 import { SheetGrid } from "./sheets.js";
+import { SlidePresenter } from "./slides.js";
 const desktop = window.__TAURI__?.core;
 function byId(id) {
     return document.getElementById(id);
@@ -210,7 +211,7 @@ function outlineEntry(label, target, nested = false) {
 }
 // FORMAT_SPEC 1.8, also checked by office-file.json (assetEmbedAttrs).
 const assetPath = /^assets\/[0-7][0-9A-HJKMNP-TV-Z]{25}(?:\.[^.\/\\?#\s\u0000-\u001f\u007f-\u009f]+)+(?![\s\S])/;
-function blockNode(b, inItem = false) {
+function blockNode(b, inItem = false, editable = editing) {
     const a = b.attrs ?? {};
     const contents = b.content ?? [];
     const children = b.children ?? [];
@@ -222,7 +223,7 @@ function blockNode(b, inItem = false) {
             const heading = b.type === "heading";
             const runs = hasEditableText(contents) ? contents : [...contents, { t: "text", text: "" }];
             const level = Math.min(6, Math.max(1, Number(a.level) || 1));
-            if (editing) {
+            if (editable) {
                 root = element("div", undefined, "edit-block");
                 const label = heading ? "見出し " + level : inItem ? "箇条書きの本文" : "段落の本文";
                 root.append(inlineNodes(runs, b.id, label));
@@ -246,19 +247,19 @@ function blockNode(b, inItem = false) {
             const list = a.ordered === true ? element("ol") : element("ul");
             if (list instanceof HTMLOListElement && typeof a.start === "number")
                 list.start = a.start;
-            list.append(...children.map(c => blockNode(c)));
+            list.append(...children.map(c => blockNode(c, false, editable)));
             root = list;
             break;
         }
         case "list_item":
             root = element("li");
             if (children.length)
-                root.append(...children.map(c => blockNode(c, true)));
+                root.append(...children.map(c => blockNode(c, true, editable)));
             else
-                root.append(inlineNodes([{ t: "text", text: "" }], b.id, editing ? "箇条書きの本文" : undefined));
+                root.append(inlineNodes([{ t: "text", text: "" }], b.id, editable ? "箇条書きの本文" : undefined));
             break;
         case "table": {
-            if (!editing && isSignature(b)) {
+            if (!editable && (desktop || model?.format === "jmd") && isSignature(b)) {
                 const rows = children.map(row => (row.children ?? []).map(cell => textOf(cell.content ?? [], cell.id)));
                 root = signatureField(rows[0] ?? [], rows.slice(1), panel.displayedRecord, hasChanges());
                 break;
@@ -280,7 +281,7 @@ function blockNode(b, inItem = false) {
                         td.className = "align-" + align[n];
                     const content = cell.content ?? [];
                     const nested = cell.children ?? [];
-                    if (editing && cell.type === "table_cell" && (content.length || !nested.length)) {
+                    if (editable && cell.type === "table_cell" && (content.length || !nested.length)) {
                         const runs = hasEditableText(content) ? content : [...content, { t: "text", text: "" }];
                         td.append(inlineNodes(runs, cell.id, "表のセル " + (tr.rowIndex + 1) + " 行 " + (n + 1) + " 列"));
                     }
@@ -288,7 +289,7 @@ function blockNode(b, inItem = false) {
                         td.append(inlineNodes(content, cell.id));
                     }
                     if (model?.format === "jslide")
-                        td.append(...nested.map(child => blockNode(child)));
+                        td.append(...nested.map(child => blockNode(child, false, editable)));
                     tr.append(td);
                 });
             }
@@ -297,12 +298,12 @@ function blockNode(b, inItem = false) {
         }
         case "quote":
             root = element("blockquote");
-            root.append(...children.map(c => blockNode(c)));
+            root.append(...children.map(c => blockNode(c, false, editable)));
             break;
         case "callout":
             root = element("aside", undefined, "callout");
             root.dataset.kind = typeof a.kind === "string" ? a.kind : "note";
-            root.append(caption(a.kind === "decision" ? "決定事項" : a.kind === "warning" ? "⚠ 注意" : "補足"), ...children.map(c => blockNode(c)));
+            root.append(caption(a.kind === "decision" ? "決定事項" : a.kind === "warning" ? "⚠ 注意" : "補足"), ...children.map(c => blockNode(c, false, editable)));
             break;
         case "code":
             root = element("pre");
@@ -320,7 +321,7 @@ function blockNode(b, inItem = false) {
             const name = String(a.name ?? "");
             const note = caption("注 " + name);
             note.id = "note-" + name;
-            root.append(note, ...children.map(c => blockNode(c)));
+            root.append(note, ...children.map(c => blockNode(c, false, editable)));
             break;
         }
         case "embed":
@@ -339,41 +340,66 @@ function blockNode(b, inItem = false) {
     root.id = "b-" + b.id;
     return root;
 }
-function slideSection(slide, i) {
+function slideSection(slide, i, print = false) {
+    const editable = editing && !print;
     const root = element("section", undefined, "slide-section");
     root.id = "slide-" + slide.id;
     const titleKey = root.id + "-title", notesKey = root.id + "-notes";
     const title = changes.get(titleKey)?.text ?? slide.title ?? "";
     const heading = (i + 1) + ". " + (title || "無題のスライド");
-    outlineEntry(heading, root.id);
+    if (!print)
+        outlineEntry(heading, root.id);
     root.append(element("h2", heading), element("p", slide.layout + (slide.hidden ? " · 非表示" : ""), "section-meta"));
-    if (editing)
+    if (editable)
         root.append(textField(titleKey, slide.title ?? "", "スライド " + (i + 1) + " のタイトル", text => ({ slide_id: slide.id, field: "title", text })));
     const roles = { title: "タイトル", subtitle: "副題", body: "本文" };
     for (const group of slide.blocks) {
         const region = element("div", undefined, "slide-role");
-        region.append(element("span", Object.hasOwn(roles, group.role) ? roles[group.role] : group.role, "block-label"), ...group.items.map(b => blockNode(b)));
+        region.append(element("span", Object.hasOwn(roles, group.role) ? roles[group.role] : group.role, "block-label"), ...group.items.map(b => blockNode(b, false, editable)));
         root.append(region);
     }
     const notes = changes.get(notesKey)?.text ?? slide.notes;
-    if (editing || notes || slide.notes_blocks?.length) {
+    if (editable || notes || slide.notes_blocks?.length) {
         const detail = element("details", undefined, "speaker-notes");
-        detail.open = editing;
+        detail.open = editable || print;
         detail.append(element("summary", "発表者ノート"));
-        if (editing)
+        if (editable)
             detail.append(textField(notesKey, slide.notes, "スライド " + (i + 1) + " のノート", text => ({ slide_id: slide.id, field: "notes", text })));
         else if (notes)
             detail.append(element("p", notes));
-        detail.append(...(slide.notes_blocks ?? []).map(b => blockNode(b)));
+        detail.append(...(slide.notes_blocks ?? []).map(b => blockNode(b, false, editable)));
         root.append(detail);
     }
     return root;
 }
+const presenter = new SlidePresenter({
+    block: (block, editable) => blockNode(block, false, editable),
+    text: (slide, field) => changes.get("slide-" + slide.id + "-" + field)?.text ?? slide[field] ?? "",
+    field: (slide, field, label) => textField("slide-" + slide.id + "-" + field, slide[field] ?? "", label, text => ({ slide_id: slide.id, field, text })),
+}, toc, byId("blocks"), mobile);
+mobile.addEventListener("change", () => {
+    if (!desktop && model?.format === "jslide") {
+        byId("outline").open = !mobile.matches;
+        render();
+    }
+});
+// Browser printing still includes the complete deck. The file menu exports via /api/pdf.
+window.addEventListener("beforeprint", () => {
+    if (desktop || model?.format !== "jslide" || paper.querySelector(".deck-print"))
+        return;
+    const copy = element("div", undefined, "deck-print");
+    copy.append(...model.slides.map((slide, i) => slideSection(slide, i, true)));
+    copy.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+    paper.append(copy);
+});
+window.addEventListener("afterprint", () => paper.querySelector(".deck-print")?.remove());
 let shown = "";
 function render() {
     if (!model)
         return;
-    document.title = model.header.title + " ｜ 文書エディター";
+    const tool = toolOf(model);
+    const webSlides = !desktop && model.format === "jslide";
+    document.title = model.header.title + " ｜ " + (desktop ? "文書エディター" : toolNames[tool]);
     byId("filename").textContent = model.file_name;
     byId("title").textContent = model.header.title;
     const description = byId("description");
@@ -389,13 +415,13 @@ function render() {
     byId("edit-hint").textContent = { jmd: "本文の入力欄を編集し、「保存」でファイルに反映します。",
         jsheet: "",
         jslide: "タイトル、本文、発表者ノートを編集し、「保存」で反映します。" }[model.format];
-    byId("edit-hint").hidden = !editing || model.format === "jsheet";
+    byId("edit-hint").hidden = !editing || model.format === "jsheet" || webSlides;
+    document.body.classList.toggle("slides-mode", webSlides);
     document.body.classList.toggle("sheet-mode", model.format === "jsheet");
     document.body.classList.toggle("sign-mode", signing);
     signButton.hidden = !!desktop || !isContract(model);
     signingBox.hidden = !signing;
     placeSigningNotice();
-    const tool = toolOf(model);
     document.body.dataset.tool = tool;
     if (!desktop)
         byId("tool-name").textContent = toolNames[tool];
@@ -415,7 +441,10 @@ function render() {
             break;
         }
         case "jslide":
-            blocks.replaceChildren(...model.slides.map(slideSection));
+            if (webSlides)
+                presenter.load(model, editing);
+            else
+                blocks.replaceChildren(...model.slides.map((slide, i) => slideSection(slide, i)));
             break;
     }
     byId("outline").hidden = !toc.childElementCount;
@@ -469,6 +498,7 @@ async function loadSigning() {
 /** A sheet starts ready for input; the other formats start in the reading view. */
 function show(view, continueSigning = false) {
     model = view;
+    presenter.first();
     editing = view.format === "jsheet";
     signing = continueSigning && isContract(view);
     changes.clear();
@@ -625,6 +655,13 @@ document.addEventListener("keydown", e => {
     if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void save();
+    }
+    else if (!desktop && model?.format === "jslide" && !busy && !e.isComposing && !e.defaultPrevented
+        && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp")
+        && e.target instanceof HTMLElement && !e.target.isContentEditable
+        && !e.target.closest("input, textarea, select, dialog, .menu[open]")) {
+        e.preventDefault();
+        presenter.move(e.key === "PageDown" ? 1 : -1);
     }
 });
 window.addEventListener("beforeunload", e => {
