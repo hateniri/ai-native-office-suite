@@ -67,6 +67,32 @@ export class SigningPanel {
             return 0;
         return this.state.signers.filter(s => s.signed_at).length;
     }
+    /** The retained record after its signed body changed, including its timestamps. */
+    get invalidatedSigners() {
+        return !this.needsReload && this.state?.stale ? this.state.signers : undefined;
+    }
+    async confirmSave() {
+        let confirmed = 0;
+        for (;;) {
+            await this.load();
+            if (this.needsReload)
+                return null;
+            const count = this.signedCount;
+            if (count <= confirmed)
+                return { count: confirmed, previouslyInvalid: this.invalidatedSigners };
+            if (!confirm(`保存すると、記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。`))
+                return null;
+            confirmed = count;
+        }
+    }
+    /** Compare the retained record after saving with what the reader agreed to. */
+    saveNotice(before) {
+        const invalidated = this.invalidatedSigners;
+        if (!invalidated || JSON.stringify(invalidated) === JSON.stringify(before.previouslyInvalid))
+            return "";
+        const count = invalidated.filter(s => s.signed_at).length;
+        return count > before.count ? `保存の処理中に別の画面で記名押印がありました。記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。` : "";
+    }
     clear() {
         ++this.generation;
         this.state = undefined;

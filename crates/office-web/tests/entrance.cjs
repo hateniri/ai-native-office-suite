@@ -418,3 +418,184 @@ test("a second seal recorded during save confirmation asks again with the new co
     assert.deepEqual(both.document, before.document);
     await other.close();
 });
+
+for (const initial of [1, 0]) {
+    test(`a seal recorded after the save check reports ${initial + 1} invalidated signers beside the receipt`, async t => {
+        const s = await open(t), {page} = s;
+        await s.enter("contract");
+        await startSigning(page);
+        if (initial) await firstSeal(page);
+        const other = await page.context().newPage();
+        await other.goto(page.url());
+        await other.locator("#sign").click();
+        await other.getByLabel(agreeName).check();
+        const oldHash = await other.evaluate(async () => (await (await fetch("api/document")).json()).content_hash);
+        let justSigned;
+        await page.route("**/api/document", async route => {
+            assert.equal(route.request().method(), "POST");
+            const signer = initial ? "青葉 実" : "緑川 葉子";
+            await button(other, signer + " として記名押印する").click();
+            await other.locator("#party-" + initial + " .seal").waitFor();
+            justSigned = await contractBytes(s);
+            await route.continue();
+        }, {times:1});
+        await editFee(page, "650,001");
+        await s.save();
+        const notice = page.locator("#receipt #signing-save-notice");
+        const count = initial + 1;
+        await notice.waitFor();
+        assert.equal(await notice.textContent(), "保存の処理中に別の画面で記名押印がありました。記名押印済みの" + count
+            + "人分が無効になり、署名は最初からやり直しになります。");
+        assert.match(await page.locator("#receipt #hash").innerText(), /^sha256:/);
+        assert.deepEqual(page.asked, initial ? [saveMessage] : []);
+        const after = await contractBytes(s);
+        assert.match(after.document.toString(), /650,001円/);
+        assert.equal(JSON.parse(after.record).signers.filter(signer => signer.signed_at).length, count);
+        assert.deepEqual(after.record, justSigned.record);
+        const retry = await other.request.post(new URL("api/signing", other.url()).href,
+            {data:{action:"sign", content_hash:oldHash, position:initial}});
+        assert.equal(retry.status(),409);
+        assert.deepEqual(await contractBytes(s),after);
+
+        // A later edit must not report these already invalid seals as newly lost.
+        await page.locator("#edit").click();
+        await page.locator("#blocks textarea").first().fill("保存済みの別の改訂");
+        await s.save();
+        await page.waitForFunction(() => !document.querySelector("#save").disabled);
+        assert.equal(await notice.isVisible(),false);
+        assert.deepEqual(page.asked, initial ? [saveMessage] : []);
+        await other.close();
+    });
+}
+
+test("a signing status refresh failure after a successful save keeps the save receipt", async t => {
+    const s = await open(t), {page} = s;
+    await s.enter("contract");
+    await editFee(page,"650,002");
+    let saved = false;
+    await page.route("**/api/document", async route => {
+        const response = await route.fetch();
+        assert.equal(response.status(),200);
+        saved = true;
+        await route.fulfill({response});
+    }, {times:1});
+    await page.route("**/api/signing", route => saved
+        ? route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"再取得の試験"})})
+        : route.continue());
+    page.expectErrors = true;
+    await s.save();
+    await page.locator("#error",{hasText:"署名状態を読み込めませんでした。再取得の試験"}).waitFor();
+    assert.match(await page.locator("#receipt #hash").innerText(), /^sha256:/);
+    assert.equal(await page.locator("#receipt").isVisible(),true);
+    assert.equal(await page.locator("#status").textContent(),"保存済み");
+    assert.match(await s.read(samples.contract), /650,002円/);
+});
+
+const slideField = (page, slide, part) => page.locator("#edit-slide-" + slide.id + "-" + part);
+const idFromNumber = n => String(n).padStart(26, "0");
+
+async function sampleDeck(s) {
+    return JSON.parse(await s.read(samples.slides));
+}
+async function replaceDeck(s, deck) {
+    const source = JSON.stringify(deck, null, 2) + "\n";
+    await fs.writeFile(path.join(s.dir, samples.slides), source);
+    await s.enter("slides");
+    return source;
+}
+
+// The allowed omissions correspond to serde skip_serializing_if in model/{mod,slides,block}.rs.
+// Traverse typed owners only. Unknown objects, inline runs and opaque block payloads are compared verbatim.
+const emptySlideDefaults = {
+    root: {layouts:"array"},
+    meta: {tags:"array"},
+    slide: {notes_blocks:"array"},
+    block: {attrs:"object", content:"array", children:"array"},
+};
+function normalizedDeck(deck) {
+    const value = structuredClone(deck);
+    function omit(owner, fields) {
+        for (const [key, type] of Object.entries(fields)) {
+            const v = owner[key];
+            if (type === "array" ? Array.isArray(v) && v.length === 0
+                : v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0) delete owner[key];
+        }
+    }
+    // The fixture's typed block kinds; all other kinds retain their entire JSON value.
+    const known = new Set(["paragraph","list","list_item","table","table_row","table_cell"]);
+    function visit(block) {
+        if (!known.has(block.type)) return;
+        omit(block, emptySlideDefaults.block);
+        block.children?.forEach(visit);
+    }
+    omit(value, emptySlideDefaults.root);
+    omit(value.meta, emptySlideDefaults.meta);
+    for (const slide of value.slides) {
+        omit(slide, emptySlideDefaults.slide);
+        slide.notes_blocks?.forEach(visit);
+        slide.blocks.forEach(g => g.items.forEach(visit));
+    }
+    return value;
+}
+function firstParagraph(blocks) {
+    for (const block of blocks) {
+        if (block.type === "paragraph" && block.content?.[0].t === "text") return block;
+        const child = firstParagraph(block.children || []);
+        if (child) return child;
+    }
+}
+
+test("each slide keeps its edited title, body and notes, unknown JSON and unchanged file bytes", async t => {
+    const s = await open(t), {page} = s;
+    const deck = await sampleDeck(s);
+    const slide = deck.slides[0], paragraph = firstParagraph(slide.blocks.flatMap(g => g.items));
+    for (const owner of [deck, slide, paragraph]) {
+        owner["x-note"] = [];
+        owner["x-meta"] = {};
+        owner["x-data"] = {ordered:[3,1,2], attrs:{}, content:[], nested:{tags:[], layouts:[]}};
+    }
+    deck.layouts = [];
+    deck.meta.tags = [];
+    slide.notes_blocks = [];
+    paragraph.attrs = {};
+    paragraph.children = [];
+    slide.blocks[0].items.push({id:idFromNumber(99), type:"plugin.probe", attrs:{}, content:[], children:[], "x-extra":{notes_blocks:[]}});
+    const documentHash = async () => {
+        const result = await page.request.get(new URL("api/document",page.url()).href);
+        assert.equal(result.status(),200);
+        return (await result.json()).content_hash;
+    };
+    const absent = structuredClone(deck);
+    delete absent.layouts;
+    await replaceDeck(s, absent);
+    const absentHash = await documentHash();
+    const original = await replaceDeck(s, deck);
+    assert.equal(await documentHash(), absentHash);
+    await s.save();
+    assert.equal(await s.read(samples.slides),original);
+
+    const expected = structuredClone(deck);
+    const entries = page.locator("#contents a, #contents button");
+    await page.locator("#edit").click();
+    for (const [i, slide] of expected.slides.entries()) {
+        await entries.nth(i).click();
+        const body = firstParagraph(slide.blocks.flatMap(g => g.items));
+        slide.title = "スライド" + (i + 1) + "の確認用題名";
+        body.content[0].text = "スライド" + (i + 1) + "の確認用本文";
+        slide.notes = "スライド" + (i + 1) + "の確認用ノート";
+        await slideField(page, slide, "title").fill(slide.title);
+        await page.locator("#edit-" + body.id + "-0-text").fill(body.content[0].text);
+        await slideField(page, slide, "notes").fill(slide.notes);
+    }
+    await s.save();
+    assert.deepEqual(normalizedDeck(JSON.parse(await s.read(samples.slides))), normalizedDeck(expected));
+    await s.enter("slides");
+    await page.locator("#edit").click();
+    for (const [i, slide] of expected.slides.entries()) {
+        await entries.nth(i).click();
+        const body = firstParagraph(slide.blocks.flatMap(g => g.items));
+        assert.equal(await slideField(page, slide, "title").inputValue(),slide.title);
+        assert.equal(await page.locator("#edit-" + body.id + "-0-text").inputValue(),body.content[0].text);
+        assert.equal(await slideField(page, slide, "notes").inputValue(),slide.notes);
+    }
+});

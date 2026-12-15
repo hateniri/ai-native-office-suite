@@ -455,13 +455,15 @@ function mode(next, sign = false) {
 async function loadSigning() {
     if (!model || desktop || !isContract(model)) {
         panel.clear();
-        return;
+        return false;
     }
     try {
         await panel.load();
+        return true;
     }
     catch (e) {
-        showError(e);
+        showError("署名状態を読み込めませんでした。" + (e instanceof Error ? e.message : String(e)));
+        return false;
     }
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
@@ -512,20 +514,9 @@ async function save() {
     try {
         if (!await grid.settle())
             return false;
-        if (!desktop && isContract(model) && hasChanges()) {
-            let confirmed = 0;
-            for (;;) {
-                await panel.load();
-                if (panel.needsReload)
-                    return false;
-                const count = panel.signedCount;
-                if (count <= confirmed)
-                    break;
-                if (!confirm(`保存すると、記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。`))
-                    return false;
-                confirmed = count;
-            }
-        }
+        const confirmation = !desktop && isContract(model) && hasChanges() ? await panel.confirmSave() : undefined;
+        if (confirmation === null)
+            return false;
         const request = { base_revision: model.revision, edits: [...changes.values(), ...grid.edits()] };
         const previousHash = model.content_hash;
         model = desktop ? await desktop.invoke("save_document", { selection: model.selection, request })
@@ -537,8 +528,14 @@ async function save() {
             panel.edited();
         render();
         byId("hash").textContent = model.content_hash;
+        const signingNotice = byId("signing-save-notice");
+        signingNotice.hidden = true;
         receipt.hidden = false;
-        await loadSigning();
+        if (await loadSigning() && confirmation && model.content_hash !== previousHash) {
+            const message = panel.saveNotice(confirmation);
+            signingNotice.textContent = message;
+            signingNotice.hidden = !message;
+        }
         return true;
     }
     catch (e) {

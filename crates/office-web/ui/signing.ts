@@ -7,6 +7,10 @@ export interface SigningState {
   started: boolean;
   stale: boolean;
 }
+interface SaveConfirmation {
+  count: number;
+  previouslyInvalid?: SigningState["signers"];
+}
 interface Host {
   request(payload?: unknown): Promise<SigningState>;
   displayedHash(): string | undefined;
@@ -84,9 +88,34 @@ export class SigningPanel {
     return this.needsReload ? undefined : this.state;
   }
 
-  get signedCount(): number {
+  private get signedCount(): number {
     if (!this.state || this.needsReload || this.state.stale) return 0;
     return this.state.signers.filter(s => s.signed_at).length;
+  }
+
+  /** The retained record after its signed body changed, including its timestamps. */
+  private get invalidatedSigners(): SigningState["signers"] | undefined {
+    return !this.needsReload && this.state?.stale ? this.state.signers : undefined;
+  }
+
+  async confirmSave(): Promise<SaveConfirmation | null> {
+    let confirmed = 0;
+    for (;;) {
+      await this.load();
+      if (this.needsReload) return null;
+      const count = this.signedCount;
+      if (count <= confirmed) return {count:confirmed, previouslyInvalid:this.invalidatedSigners};
+      if (!confirm(`保存すると、記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。`)) return null;
+      confirmed = count;
+    }
+  }
+
+  /** Compare the retained record after saving with what the reader agreed to. */
+  saveNotice(before: SaveConfirmation): string {
+    const invalidated = this.invalidatedSigners;
+    if (!invalidated || JSON.stringify(invalidated) === JSON.stringify(before.previouslyInvalid)) return "";
+    const count = invalidated.filter(s => s.signed_at).length;
+    return count > before.count ? `保存の処理中に別の画面で記名押印がありました。記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。` : "";
   }
 
   clear(): void {

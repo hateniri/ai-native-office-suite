@@ -120,7 +120,8 @@ static STANDARD_LAYOUTS: LazyLock<Vec<Layout>> = LazyLock::new(|| {
 });
 
 impl SlidesFile {
-    /// Document-specific layouts take precedence, including an empty override.
+    /// A file's named layouts take precedence. An empty or omitted list uses
+    /// all standard layouts; a named layout may itself have no placeholders.
     pub fn resolved_layouts(&self) -> impl Iterator<Item = &Layout> {
         self.layouts
             .iter()

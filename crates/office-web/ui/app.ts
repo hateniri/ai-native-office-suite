@@ -437,9 +437,13 @@ function mode(next: boolean, sign = false): void {
   }
 }
 /** Refresh signature records independently of the body the reader has open. */
-async function loadSigning(): Promise<void> {
-  if (!model || desktop || !isContract(model)) { panel.clear(); return; }
-  try { await panel.load(); } catch (e) { showError(e); }
+async function loadSigning(): Promise<boolean> {
+  if (!model || desktop || !isContract(model)) { panel.clear(); return false; }
+  try { await panel.load(); return true; }
+  catch (e) {
+    showError("署名状態を読み込めませんでした。" + (e instanceof Error ? e.message : String(e)));
+    return false;
+  }
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
 function show(view: DocumentView, continueSigning = false): void {
@@ -477,17 +481,8 @@ async function save(): Promise<boolean> {
   controls();
   try {
     if (!await grid.settle()) return false;
-    if (!desktop && isContract(model) && hasChanges()) {
-      let confirmed = 0;
-      for (;;) {
-        await panel.load();
-        if (panel.needsReload) return false;
-        const count = panel.signedCount;
-        if (count <= confirmed) break;
-        if (!confirm(`保存すると、記名押印済みの${count}人分が無効になり、署名は最初からやり直しになります。`)) return false;
-        confirmed = count;
-      }
-    }
+    const confirmation = !desktop && isContract(model) && hasChanges() ? await panel.confirmSave() : undefined;
+    if (confirmation === null) return false;
     const request = {base_revision:model.revision, edits:[...changes.values(),...grid.edits()]};
     const previousHash = model.content_hash;
     model = desktop ? await desktop.invoke<DocumentView>("save_document", {selection:model.selection, request})
@@ -497,8 +492,14 @@ async function save(): Promise<boolean> {
     else panel.edited();
     render();
     byId("hash").textContent = model.content_hash;
+    const signingNotice = byId("signing-save-notice");
+    signingNotice.hidden = true;
     receipt.hidden = false;
-    await loadSigning();
+    if (await loadSigning() && confirmation && model.content_hash !== previousHash) {
+      const message = panel.saveNotice(confirmation);
+      signingNotice.textContent = message;
+      signingNotice.hidden = !message;
+    }
     return true;
   } catch (e) {
     if (e instanceof HttpError && e.status === 409 && isContract(model)) panel.requireReload();
