@@ -582,6 +582,7 @@ async function loadDocument(continueSigning = false): Promise<void> {
     const view = desktop ? await desktop.invoke<DocumentView | null>("current_document") : await webDocument();
     busy = undefined;
     if (view) {
+      paper.inert = false;
       errorBox.hidden = receipt.hidden = true;
       show(view, continueSigning);
     }

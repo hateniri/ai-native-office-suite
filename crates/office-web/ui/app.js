@@ -644,6 +644,7 @@ async function loadDocument(continueSigning = false) {
         const view = desktop ? await desktop.invoke("current_document") : await webDocument();
         busy = undefined;
         if (view) {
+            paper.inert = false;
             errorBox.hidden = receipt.hidden = true;
             show(view, continueSigning);
         }
