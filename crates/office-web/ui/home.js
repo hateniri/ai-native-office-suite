@@ -13,6 +13,30 @@ const list = document.querySelector("#tools");
 const errorBox = document.querySelector("#error");
 const address = (name) => "/files/" + encodeURIComponent(name) + "/";
 const day = new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+let renaming = "";
+const askRename = nameDialog(document.querySelector("#rename"), async (new_name) => {
+    await request("/api/library", { name: renaming, new_name }, "PATCH");
+    document.querySelector("#rename").close();
+    await refresh();
+});
+function action(label, run) {
+    const button = element("button", label);
+    button.type = "button";
+    button.onclick = async () => {
+        button.disabled = true;
+        try {
+            await run();
+        }
+        catch (e) {
+            errorBox.textContent = e instanceof Error ? e.message : String(e);
+            errorBox.hidden = false;
+        }
+        finally {
+            button.disabled = false;
+        }
+    };
+    return button;
+}
 const dialog = document.querySelector("#create");
 let creating = "document";
 const askName = nameDialog(dialog, async (title) => {
@@ -38,13 +62,31 @@ function fileRow(entry) {
     const detail = element("span", undefined, "file-detail");
     detail.append(element("span", entry.name), time);
     link.append(element("span", entry.title, "file-title"), detail);
-    row.append(link);
+    const actions = element("div", undefined, "file-actions");
+    actions.append(action("名前の変更", () => { renaming = entry.name; askRename(entry.name.replace(/\.[^.]+$/, "")); }), action("削除", async () => {
+        if (!confirm("「" + entry.name + "」を削除した文書へ移しますか？"))
+            return;
+        await request("/api/library", { name: entry.name }, "DELETE");
+        await refresh();
+    }));
+    row.append(link, actions);
     return row;
 }
 async function refresh() {
     try {
-        const { files } = await request("/api/library");
+        const { files, trash = [] } = await request("/api/library");
         errorBox.hidden = true;
+        const removed = document.querySelector("#trash-files");
+        removed.replaceChildren(...trash.map(item => {
+            const row = element("li");
+            row.append(element("span", item.original), action("元に戻す", async () => {
+                await request("/api/library/trash/" + encodeURIComponent(item.name), {});
+                await refresh();
+            }));
+            return row;
+        }));
+        if (!trash.length)
+            removed.append(element("li", "削除した文書はありません。"));
         const sections = tools.map(({ tool, purpose, create, file, icon: path }) => {
             const section = element("section", undefined, "tool");
             section.dataset.tool = tool;

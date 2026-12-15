@@ -14,9 +14,10 @@ pub mod snapshot;
 mod validation;
 
 pub use edit::{
-    CellEdit, CellPatch, CellTarget, CellValue, FileEdit, LayoutUndo, Referrer, SheetAxis,
-    SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField, SlideTextEdit,
-    StructureError, TextEdit, TextPart, edit_file, edit_file_with_inverse, edit_jmd_text,
+    CellEdit, CellPatch, CellTarget, CellValue, CommonEdit, FileEdit, LayoutUndo, Referrer,
+    SheetAxis, SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField,
+    SlideTextEdit, StructureError, TextEdit, TextPart, edit_file, edit_file_grouped,
+    edit_file_with_inverse, edit_jmd_text,
 };
 pub use error::{Issue, IssueTarget, LoadError, SaveError};
 pub use migration::migrate;

@@ -1,5 +1,6 @@
 //! Calculated views of a workbook. Stored formulas, values and row order are untouched.
 mod decimal;
+pub(crate) use decimal::exact as exact_number;
 mod parser;
 use super::{CellText, Problem, Result, cell_address, cell_text, column, find_sheet};
 use crate::{Cell, Column, Id, LayoutSheet, Row, Sheet, SheetFile, TableSheet};

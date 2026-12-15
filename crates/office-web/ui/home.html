@@ -18,6 +18,7 @@
     <p class="lead">開きたい文書を選んでください。サンプルは自由に書き換えて試せます。</p>
     <noscript>一覧の表示には JavaScript を有効にしてください。</noscript>
     <div id="tools" aria-busy="true"></div>
+    <section class="trash-list" aria-labelledby="trash-title"><h2 id="trash-title">削除した文書</h2><ul id="trash-files"></ul></section>
   </main>
   <dialog id="create" aria-labelledby="create-title">
     <form method="dialog">
@@ -29,5 +30,10 @@
       <div class="dialog-actions"><button type="button" data-cancel>やめる</button><button type="submit" class="primary">作って開く</button></div>
     </form>
   </dialog>
+  <dialog id="rename" aria-labelledby="rename-heading"><form method="dialog">
+    <h2 id="rename-heading">名前の変更</h2><label>新しいファイル名（拡張子を除く）<input maxlength="60" required></label>
+    <p class="dialog-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="button" data-cancel>やめる</button><button type="submit" class="primary">変更する</button></div>
+  </form></dialog>
 </body>
 </html>

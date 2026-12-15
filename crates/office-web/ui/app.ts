@@ -1,3 +1,5 @@
+import {EditHistory} from "./history.js";
+import {newSheetId} from "./grid.js";
 import {setupTemplates} from "./templates.js";
 import {element, HttpError, nameDialog, request as webRequest, toolNames, type Tool} from "./dom.js";
 import {SigningPanel, signatureField, type SigningState} from "./signing.js";
@@ -6,13 +8,13 @@ import {SheetGrid, type GridEdit, type Evaluation, type Figure, type Sheet} from
 import {SlidePresenter, type Block, type Inline, type Slide, type SlideDeck} from "./slides.js";
 
 type DocumentView = {
-  file_name: string; revision: string; content_hash: string; selection?: number;
+  file_name: string; inverse?:object[][]; unchanged?:boolean; revision: string; content_hash: string; selection?: number;
   header: { title: string; description?: string; tags?: string[]; updated_at: string; writing_mode?: string };
 } & ({format:"jmd"; blocks:Block[]} | {format:"jsheet"; sheets:Sheet[]; figures:Figure[]} | ({format:"jslide"} & SlideDeck));
 type Part = "text" | "ruby_base" | "ruby_reading";
 type Edit = {block_id:string; inline_path:number[]; part:Part; text:string}
   | {slide_id:string; field:"title" | "notes"; text:string};
-type SaveRequest = {base_revision: string; edits: (Edit | GridEdit)[]};
+type SaveRequest = {base_revision: string; edits: object[]};
 interface DesktopCore {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
 }
@@ -24,6 +26,12 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 /** "/files/<name>" when the document belongs to a folder, otherwise empty. */
 const base = /^\/files\/[^/]+/.exec(location.pathname)?.[0] ?? "";
 let model: DocumentView | undefined;
+let stored: DocumentView|undefined;
+const history=new EditHistory();
+let activeField: {finish:()=>boolean; dirty:()=>boolean; unsaved:()=>boolean}|undefined;
+let selectedBlock:string|undefined;
+let blockIndex=0;
+let navigating=false;
 let editing = false;
 let signing = false;
 let leaving = false;
@@ -36,9 +44,21 @@ const grid = new SheetGrid({
     return desktop ? desktop.invoke<Evaluation>("evaluate_document",{selection:model!.selection,request})
       : webRequest<Evaluation>(base + "/api/evaluate",request);
   },
+  pending:desktop?undefined:()=>history.pending(),
+  record:desktop?undefined:(forward,groups,local,unchanged)=>{
+    const inverse = groups.slice().reverse().flat();
+    // A confirmed no-op leaves both the undo and redo positions alone.
+    // A local cell edit can still be pending after a network interruption.
+    if (inverse.length || (local && !groups.length))
+      history.record(forward, history.inputInverse(local, inverse), local);
+    if(unchanged)history.checkpoint();
+    dirty();
+  },
   changed: dirty, failed: showError,
 });
-const hasChanges = (): boolean => changes.size > 0 || grid.dirty();
+const hasChanges = (): boolean => (desktop?changes.size>0:(activeField?.unsaved() ?? history.dirty)) || grid.dirty();
+const undoButton=byId<HTMLButtonElement>("undo"), redoButton=byId<HTMLButtonElement>("redo");
+byId("history-tools").hidden=!!desktop;
 const readButton = byId<HTMLButtonElement>("read");
 const editButton = byId<HTMLButtonElement>("edit");
 const signButton = byId<HTMLButtonElement>("sign");
@@ -56,7 +76,7 @@ byId<HTMLDetailsElement>("outline").open = !mobile.matches;
 const signingBox = byId("signing");
 const panel = new SigningPanel({
   request: payload => webRequest<SigningState>(base + "/api/signing", payload),
-  displayedHash: () => model?.content_hash,
+  displayedHash: () => stored?.content_hash,
   dirty: hasChanges,
   reload: () => {
     if (!busy && (!hasChanges() || confirm("保存していない変更があります。破棄して本文を読み直しますか？"))) void loadDocument(signing);
@@ -84,12 +104,15 @@ function current(id: string, path: number[], part: Part, original = ""): string 
   return changes.get(key(id, path, part))?.text ?? original;
 }
 function controls(): void {
+  byId("history-tools").setAttribute("aria-busy",String(!!busy || navigating || grid.processing()));
   signingBox.inert = !!busy;
   openButton.disabled = sampleButton.disabled = !!busy;
   readButton.disabled = editButton.disabled = signButton.disabled = saveButton.disabled = !!busy || !model;
   readButton.setAttribute("aria-pressed", String(!editing && !signing));
   signButton.setAttribute("aria-pressed", String(signing));
   editButton.setAttribute("aria-pressed", String(editing));
+  undoButton.disabled=!!busy || navigating || (!history.canUndo && !activeField?.dirty() && !grid.dirty());
+  redoButton.disabled=!!busy || navigating || !history.canRedo;
   const unsaved = hasChanges();
   if (unsaved) status.dataset.state = "dirty";
   else delete status.dataset.state;
@@ -109,6 +132,25 @@ function textField(address: string, original: string, label: string, edit: (text
   field.toggleAttribute("data-changed", changes.has(address));
   const caption = element("label", label);
   caption.htmlFor = field.id;
+  let initial=field.value, composing=false;
+  const session={dirty:()=>field.value!==initial,
+    unsaved:()=>field.value===initial ? history.dirty : history.dirtyWithText(edit(field.value),edit(initial)),
+    finish:():boolean=>{
+    if(composing)return false;
+    if(activeField!==session)return true;
+    activeField=undefined;
+    if(field.value!==initial){const back=edit(initial);history.record([edit(field.value)],[back],back);initial=field.value;}
+    dirty();return true;
+  }};
+  if(!desktop){
+    field.addEventListener("focus",()=>{initial=field.value;activeField=session;});
+    field.addEventListener("compositionstart",()=>{composing=true;});
+    field.addEventListener("compositionend",()=>{composing=false;if(document.activeElement!==field)session.finish();});
+    field.addEventListener("blur",()=>session.finish());
+    field.addEventListener("keydown",event=>{
+      if(event.key==="Enter" && !event.shiftKey && !event.isComposing && !composing){event.preventDefault();field.blur();}
+    });
+  }
   field.addEventListener("input", () => {
     if (field.value === original) changes.delete(address);
     else changes.set(address, edit(field.value));
@@ -356,6 +398,14 @@ function slideSection(slide: Slide, i: number, print = false): HTMLElement {
 }
 
 const presenter = new SlidePresenter({
+  change:(action,slide,index)=>{
+    if(model?.format!=="jslide")return;
+    let op:object,id:string|undefined=slide.id, next=index;
+    if(action==="add"){id=newSheetId();next++;op={op:"insert_slide",index:next,id,body_id:newSheetId()};}
+    else if(action==="delete"){next=Math.max(0,index-1);id= index?model.slides[next]?.id:model.slides[1]?.id;op={op:"delete_slide",id:slide.id};}
+    else{next+=action==="up"?-1:1;op={op:"move_slide",id,to:next};}
+    void structure(op,()=>presenter.prefer(id,next));
+  },
   block: (block, editable) => blockNode(block, false, editable),
   text: (slide, field) => changes.get("slide-" + slide.id + "-" + field)?.text ?? slide[field] ?? "",
   field: (slide, field, label) => textField("slide-" + slide.id + "-" + field, slide[field] ?? "", label,
@@ -378,6 +428,141 @@ window.addEventListener("beforeprint", () => {
 });
 window.addEventListener("afterprint", () => paper.querySelector(".deck-print")?.remove());
 
+function finishField():boolean {return activeField?.finish() ?? true;}
+function pendingEdits():object[]{return desktop?[...changes.values(),...grid.edits()]:history.pending();}
+
+function renderTitle():void {
+  const owner=byId("title");
+  if(!model || owner.querySelector("input"))return;
+  if(desktop){owner.textContent=model.header.title;return;}
+  const open=element("button",model.header.title,"title-edit");
+  open.type="button";open.setAttribute("aria-label","題名を変更");
+  open.onclick=()=>{
+    if(!model || busy || navigating || !finishField())return;
+    errorBox.hidden = true;
+    const original=model.header.title, field=element("input");
+    field.value=original;field.setAttribute("aria-label","文書の題名");
+    let composing=false, done=false;
+    const finish=(cancel=false):boolean=>{
+      if(composing)return false;
+      if(done)return true;
+      done=true;activeField=undefined;
+      const title=field.value.trim();
+      if(!cancel && (!title || [...title].length>200))showError("題名は1〜200文字で入力してください。");
+      else if(!cancel && title!==original){
+        const back={op:"set_title",title:original};
+        history.record([{op:"set_title",title}],[back],back);
+        model={...model!,header:{...model!.header,title}};
+        document.title=title+" ｜ "+toolNames[toolOf(model)];
+      }
+      owner.replaceChildren();renderTitle();dirty();return true;
+    };
+    activeField={dirty:()=>field.value.trim()!==original,finish:()=>finish(),
+      unsaved:()=>field.value.trim()===original ? history.dirty :
+        history.dirtyWithText({op:"set_title",title:field.value.trim()},{op:"set_title",title:original})};
+    field.oninput=dirty;
+    field.addEventListener("compositionstart",()=>{composing=true;});
+    field.addEventListener("compositionend",()=>{composing=false;if(document.activeElement!==field)finish();});
+    field.onblur=()=>{finish();};
+    field.onkeydown=e=>{
+      if(e.isComposing || composing)return;
+      if(e.key==="Escape" || e.key==="Enter"){e.preventDefault();finish(e.key==="Escape");owner.querySelector("button")?.focus();}
+    };
+    owner.replaceChildren(field);field.focus();field.select();
+  };
+  owner.replaceChildren(open);
+}
+function documentTools(blocks:Block[], wrapper:HTMLElement, i:number):void {
+  const area=byId("blocks");
+  for(const selected of area.querySelectorAll(".selected-block"))selected.classList.remove("selected-block");
+  area.querySelector(".block-tools")?.remove();
+  selectedBlock=blocks[i].id;blockIndex=i;
+  wrapper.classList.add("selected-block");
+  const tools=element("div",undefined,"edit-tools block-tools");
+  tools.setAttribute("role","group");tools.setAttribute("aria-label","段落の操作");
+  const signature=isSignature(blocks[i]);
+  const add=(label:string,disabled:boolean,action:()=>void)=>{
+    const b=element("button",label);b.type="button";b.disabled=disabled;b.onclick=action;tools.append(b);
+  };
+  add("段落を追加",false,()=>{
+    const id=newSheetId();
+    void structure({op:"insert_paragraph",index:i+1,id},()=>{selectedBlock=id;blockIndex=i+1;}).then(ok=>{
+      if(ok)byId("b-"+id)?.querySelector("textarea")?.focus();
+    });
+  });
+  add("削除",blocks.length<=1||signature,()=>void structure({op:"delete_block",id:blocks[i].id},()=>{
+    blockIndex=Math.max(0,i-1);selectedBlock=i?blocks[i-1].id:blocks[1]?.id;
+  }));
+  for(const [label,step] of [["上へ",-1],["下へ",1]] as const){
+    const dest=i+step;
+    add(label,signature || !blocks[dest] || isSignature(blocks[dest]),()=>void structure({op:"move_block",id:blocks[i].id,to:dest}));
+  }
+  wrapper.append(tools);
+}
+function renderDocumentBlocks(area:HTMLElement, blocks:Block[]):void {
+  const match=blocks.findIndex(b=>b.id===selectedBlock);
+  const index=match>=0?match:Math.min(blockIndex,blocks.length-1);
+  const wrappers=blocks.map((b,i)=>{
+    const wrapper=element("section",undefined,"top-block");
+    wrapper.tabIndex=0;wrapper.dataset.blockId=b.id;
+    const choose=()=>{if(!wrapper.classList.contains("selected-block"))documentTools(blocks,wrapper,i);};
+    wrapper.addEventListener("focusin",choose);wrapper.addEventListener("click",choose);
+    wrapper.append(blockNode(b));return wrapper;
+  });
+  area.replaceChildren(...wrappers);
+  if(index>=0)documentTools(blocks,wrappers[index],index);
+  else {
+    const add=element("button","段落を追加");add.type="button";
+    add.onclick=()=>{const id=newSheetId();void structure({op:"insert_paragraph",index:0,id},()=>{selectedBlock=id;blockIndex=0;});};
+    area.append(add);
+  }
+}
+type Preview = {view:DocumentView;inverse:object[][];unchanged:boolean};
+async function preview(edits:object[]):Promise<Preview>{
+  if(!stored)throw new Error("文書を開き直してください。");
+  if(!edits.length)return {view:stored,inverse:[],unchanged:true};
+  const reply=await webRequest<DocumentView|Evaluation>(base+"/api/evaluate",{base_revision:stored.revision,edits});
+  if("rejected" in reply)throw new Error(reply.rejected);
+  if("format" in reply)return {view:reply,inverse:reply.inverse ?? [],unchanged:!!reply.unchanged};
+  if(stored.format!=="jsheet")throw new Error("文書の形式が一致しません。");
+  return {view:{...stored,header:{...stored.header,title:reply.title ?? stored.header.title},sheets:reply.sheets,figures:reply.figures},inverse:reply.inverse ?? [],unchanged:!!reply.unchanged};
+}
+function displayPreview(view:DocumentView):void {
+  model=view;changes.clear();activeField=undefined;
+  render();panel.edited();
+}
+async function structure(edit:object, select?:()=>void):Promise<boolean>{
+  if(!stored || navigating || busy || !finishField() || !grid.commit())return false;
+  navigating=true;controls();
+  try{
+    if(!await grid.settle())return false;
+    const reply=await preview([...history.pending(),edit]);
+    const inverse=reply.inverse.at(-1);
+    if(!inverse?.length)return false;
+    history.record([edit],inverse);
+    if(reply.unchanged)history.checkpoint();
+    select?.();displayPreview(reply.view);
+    errorBox.hidden=receipt.hidden=true;return true;
+  }catch(e){showError(e);return false;}
+  finally{navigating=false;controls();}
+}
+async function travel(step:-1|1):Promise<void>{
+  if(!stored || busy || navigating || !finishField() || !grid.commit())return;
+  navigating=true;controls();
+  try{
+    if(!await grid.settle() || !(step<0?history.canUndo:history.canRedo))return;
+    const result=await preview(history.pending(step));
+    history.moved(step);
+    if(result.unchanged)history.checkpoint();
+    errorBox.hidden=receipt.hidden=true;
+    displayPreview(result.view);
+  }catch(e){showError(e);}
+  finally{navigating=false;controls();}
+}
+undoButton.onclick=()=>void travel(-1);
+redoButton.onclick=()=>void travel(1);
+
+
 let shown = "";
 function render(): void {
   if (!model) return;
@@ -385,7 +570,7 @@ function render(): void {
   const webSlides = !desktop && model.format === "jslide";
   document.title = model.header.title + " ｜ " + (desktop ? "文書エディター" : toolNames[tool]);
   byId("filename").textContent = model.file_name;
-  byId("title").textContent = model.header.title;
+  renderTitle();
   const description = byId("description");
   description.textContent = model.header.description ?? "";
   description.hidden = !description.textContent;
@@ -411,7 +596,10 @@ function render(): void {
   toc.replaceChildren();
   const blocks = byId("blocks");
   switch (model.format) {
-    case "jmd": blocks.replaceChildren(...model.blocks.map(b => blockNode(b))); break;
+    case "jmd":
+      if(!desktop && editing) renderDocumentBlocks(blocks,model.blocks);
+      else blocks.replaceChildren(...model.blocks.map(b=>blockNode(b)));
+      break;
     case "jsheet": {
       // Replacing the element would lose the scroll position after a save.
       const keep = blocks.firstElementChild === grid.element && shown === model.file_name + (model.selection ?? "");
@@ -439,7 +627,7 @@ function webDocument(payload?: SaveRequest): Promise<DocumentView> {
   return webRequest(base + "/api/document",payload);
 }
 function mode(next: boolean, sign = false): void {
-  if ((next === editing && sign === signing) || !model || busy) return;
+  if ((next === editing && sign === signing) || !model || busy || navigating || !finishField()) return;
   if (model.format === "jsheet") {
     if (!grid.commit()) return;
     editing = next;
@@ -467,7 +655,8 @@ async function loadSigning(): Promise<boolean> {
 }
 /** A sheet starts ready for input; the other formats start in the reading view. */
 function show(view: DocumentView, continueSigning = false): void {
-  model = view;
+  activeField=undefined;history.clear();selectedBlock=undefined;blockIndex=0;
+  stored=model=view;
   presenter.first();
   editing = view.format === "jsheet";
   signing = continueSigning && isContract(view);
@@ -492,7 +681,7 @@ async function openFile(command: "open_document" | "open_sample"): Promise<void>
   finally { busy = undefined; paper.inert = false; controls(); }
 }
 async function save(): Promise<boolean> {
-  if (!model || busy || !grid.commit()) return false;
+  if (!model || busy || navigating || !finishField() || !grid.commit()) return false;
   const active = document.activeElement;
   const cursor = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ?
     [active.selectionStart, active.selectionEnd] : null;
@@ -504,10 +693,12 @@ async function save(): Promise<boolean> {
     if (!await grid.settle()) return false;
     const confirmation = !desktop && isContract(model) && hasChanges() ? await panel.confirmSave() : undefined;
     if (confirmation === null) return false;
-    const request = {base_revision:model.revision, edits:[...changes.values(),...grid.edits()]};
-    const previousHash = model.content_hash;
+    const request = {base_revision:model.revision, edits:pendingEdits()};
+    const previousHash = stored?.content_hash ?? model.content_hash;
     model = desktop ? await desktop.invoke<DocumentView>("save_document", {selection:model.selection, request})
       : await webDocument(request);
+    if(!desktop)history.checkpoint(model.inverse);
+    stored=model;
     changes.clear();
     if (previousHash !== model.content_hash || panel.needsReload) panel.clear();
     else panel.edited();
@@ -559,18 +750,25 @@ fileMenu.addEventListener("keydown", e => {
 const askCopyName = nameDialog(byId<HTMLDialogElement>("copy"), async name => {
   if (!model) return;
   const copy = await webRequest<{name:string}>(base + "/api/copy",
-    {name, base_revision:model.revision, edits:[...changes.values(),...grid.edits()]});
+    {name, base_revision:model.revision, edits:pendingEdits()});
   leaving = true;
   location.href = "/files/" + encodeURIComponent(copy.name) + "/";
 });
 byId("save-as").addEventListener("click", async () => {
   fileMenu.open = false;
-  if (!model || busy || !grid.commit() || !await grid.settle()) return;
+  if (!model || busy || navigating || !finishField() || !grid.commit() || !await grid.settle()) return;
+  if(hasChanges()){
+    const dialog=byId<HTMLDialogElement>("copy-confirm");
+    if(dialog.open)return;
+    const decision=new Promise<boolean>(resolve=>dialog.addEventListener("close",()=>resolve(dialog.returnValue==="continue"),{once:true}));
+    dialog.returnValue="cancel";dialog.showModal();
+    if(!await decision)return;
+  }
   askCopyName(model.file_name.replace(/\.[^.]+$/, "") + " のコピー");
 });
 byId("export-pdf").addEventListener("click", async () => {
   fileMenu.open = false;
-  if (!model || busy) return;
+  if (!model || busy || navigating || !finishField() || !grid.commit() || !await grid.settle()) return;
   if (hasChanges() && !(confirm("未保存の変更を保存してから PDF を書き出しますか？") && await save())) return;
   errorBox.hidden = true;
   status.textContent = "PDF を作成中…";
@@ -589,6 +787,13 @@ openButton.hidden = sampleButton.hidden = !desktop;
 openButton.addEventListener("click", () => openFile("open_document"));
 sampleButton.addEventListener("click", () => openFile("open_sample"));
 document.addEventListener("keydown", e => {
+  const key=e.key.toLowerCase();
+  if(!desktop && !e.isComposing && (e.ctrlKey||e.metaKey) && !e.altKey &&
+      (key==="z" || (key==="y" && e.ctrlKey && !e.metaKey && !e.shiftKey))){
+    const target=e.target;
+    if(target instanceof HTMLElement && target.closest("input,textarea,[contenteditable=true]") && !grid.selecting(target))return;
+    e.preventDefault();void travel(key==="z"&&!e.shiftKey?-1:1);return;
+  }
   if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault(); void save();
   } else if (!desktop && model?.format === "jslide" && !busy && !e.isComposing && !e.defaultPrevented

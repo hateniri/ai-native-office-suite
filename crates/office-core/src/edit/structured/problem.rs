@@ -25,6 +25,7 @@ pub struct StructureError {
 #[derive(Debug)]
 pub enum SheetEditError {
     Save(SaveError),
+    Restore(SaveError),
     Structure(StructureError),
 }
 impl From<SaveError> for SheetEditError {
@@ -41,7 +42,7 @@ impl SheetEditError {
     pub fn details(&self) -> Option<&StructureError> {
         match self {
             Self::Structure(e) => Some(e),
-            Self::Save(_) => None,
+            Self::Save(_) | Self::Restore(_) => None,
         }
     }
 }
@@ -65,7 +66,7 @@ impl StructureError {
 impl fmt::Display for SheetEditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let e = match self {
-            Self::Save(error) => return error.fmt(f),
+            Self::Save(error) | Self::Restore(error) => return error.fmt(f),
             Self::Structure(e) => e,
         };
         f.write_str(match e.code {

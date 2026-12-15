@@ -11,24 +11,45 @@ const { chromium } = require("playwright-core");
 
 const samples = {document: "週次報告サンプル.jmd", sheet: "見積書サンプル.jsheet", slides: "提案スライドサンプル.jslide", contract: "業務委託契約書サンプル.jmd"};
 
-async function open(t, viewport = {width: 1280, height: 860}) {
+async function open(t, viewport = {width: 1280, height: 860}, copySamples = false) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-folder-"));
-    t.after(() => fs.rm(dir, {recursive: true, force: true}));
-    const server = spawn(process.env.OFFICE_WEB_BIN || "office-web", ["--folder", dir, "0"], {stdio: ["ignore", "pipe", "inherit"]});
-    t.after(() => server.kill());
+    let server, browser;
+    t.after(async () => {
+        try {
+            if (browser) await browser.close();
+        } finally {
+            if (server?.pid && server.exitCode === null && server.signalCode === null) {
+                const closed = once(server, "close");
+                server.kill();
+                await closed;
+            }
+            await fs.rm(dir, {recursive: true, force: true});
+        }
+    });
+    if (copySamples) {
+        const sources = ["report.jmd", "estimate.jsheet", "proposal.jslide", "contract.jmd"];
+        for (const [i, file] of Object.values(samples).entries())
+            await fs.copyFile(path.join(__dirname, "../samples", sources[i]), path.join(dir, file));
+    }
+    server = spawn(process.env.OFFICE_WEB_BIN || "office-web", ["--folder", dir, "0"], {stdio: ["ignore", "pipe", "inherit"]});
     const [url] = await Promise.race([
         once(createInterface({input: server.stdout}), "line"),
         once(server, "exit").then(([code]) => { throw Error("office-web exited with " + code); }),
     ]);
     // Chrome replaces Japanese download names when the locale is not UTF-8.
-    const browser = await chromium.launch({env: {...process.env, LC_ALL: "C.UTF-8"},
+    browser = await chromium.launch({env: {...process.env, LC_ALL: "C.UTF-8"},
         ...(process.env.CHROME_BIN ? {executablePath: process.env.CHROME_BIN} : {channel: "chrome"})});
-    t.after(() => browser.close());
     const context = await browser.newContext({viewport});
     const page = await context.newPage();
     const problems = [];
     page.on("pageerror", e => problems.push(String(e)));
-    page.on("console", m => { if (m.type() === "error" && !page.expectErrors) problems.push(m.text()); });
+    page.on("console", m => {
+        if (m.type() === "error" && !page.expectErrors) problems.push(m.location().url + " " + m.text());
+    });
+    if (copySamples) page.on("response", async response => {
+        if (response.status() >= 500)
+            console.error(response.request().method(), new URL(response.url()).pathname, response.status(), await response.text().catch(() => ""));
+    });
     t.after(() => assert.deepEqual(problems, []));
     // Every question is recorded; `answer` decides the next ones.
     page.asked = [];
@@ -122,6 +143,7 @@ test("new documents and copies get their own names, and a taken name is explaine
     await page.keyboard.type("5");
     await page.locator("#file-menu summary").click();
     await button(page, "別名で保存…").click();
+    await button(page, "別名で保存する").click();
     await page.locator("#copy-name").fill("見積の写し");
     await button(page, "保存して開く").click();
     await page.locator("#filename", {hasText: "見積の写し.jsheet"}).waitFor();
@@ -745,3 +767,5 @@ test("PageUp, PageDown and arrows preserve the active slide while editing title,
     await previousSlide(page);
     await canvas(page).getByText(deck.slides[0].title, {exact:true}).waitFor();
 });
+
+require("./common-edit-checks.cjs").register(open);

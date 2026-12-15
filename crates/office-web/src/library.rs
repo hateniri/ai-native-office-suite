@@ -1,7 +1,9 @@
 //! A folder of documents, offered as four tools on the entrance page.
 use crate::document::{Editor, Error};
 use crate::signing;
-use office_core::{Document, FileEdit, Format, Id, edit_file_with_inverse, load, save};
+mod files;
+pub use files::FileRequest;
+use office_core::{Document, FileEdit, Format, Id, edit_file_grouped, load, save};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -85,7 +87,7 @@ pub struct CopyRequest {
 pub struct CopyReceipt {
     pub name: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub inverse: Vec<FileEdit>,
+    pub inverse: Vec<Vec<FileEdit>>,
 }
 
 pub struct Library {
@@ -100,7 +102,7 @@ impl Library {
         let library = Self {
             directory: directory.canonicalize()?,
         };
-        if library.names()?.is_empty() {
+        if library.names()?.is_empty() && library.trash_entries()?.is_empty() {
             for (name, tool) in SAMPLES {
                 library.write_new(name, tool.extension(), load_template(tool)?)?;
             }
@@ -149,7 +151,12 @@ impl Library {
 
     /// The editor for one file directly inside the folder.
     pub fn editor(&self, name: &str) -> Result<Editor, Error> {
-        let missing = || Error::new(404, format!("「{name}」はこの一覧にありません。"));
+        let missing = || {
+            Error::new(
+                404,
+                format!("「{name}」はこの一覧にありません。入口から開き直してください。"),
+            )
+        };
         if !is_document(name) {
             return Err(missing());
         }
@@ -180,7 +187,7 @@ impl Library {
     pub fn copy(&self, editor: &Editor, request: &CopyRequest) -> Result<CopyReceipt, Error> {
         let original = editor.unchanged(&request.base_revision)?;
         let (edited, inverse) =
-            edit_file_with_inverse(&original, &request.edits).map_err(Error::edit)?;
+            edit_file_grouped(&original, &request.edits).map_err(Error::edit)?;
         let doc = editor.decode(edited.as_deref().unwrap_or(&original))?;
         let extension = doc.format().name().to_owned();
         let name = request.name.trim();
@@ -205,6 +212,7 @@ impl Library {
         let bytes = save(&doc, doc.save_mode()).map_err(|e| Error::new(422, e))?;
         let name = format!("{stem}.{extension}");
         let path = self.directory.join(&name);
+        let _lock = office_core::snapshot::directory_lock(&self.directory)?;
         let mut file = fs::File::create_new(&path).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => Error::new(
                 409,

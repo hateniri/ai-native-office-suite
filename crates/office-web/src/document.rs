@@ -1,6 +1,6 @@
 mod view;
 use crate::signing;
-use office_core::{Document, FileEdit, Format, content_hash, edit_file_with_inverse, load};
+use office_core::{Document, FileEdit, Format, content_hash, edit_file_grouped, load};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -36,13 +36,17 @@ impl Error {
     fn conflict() -> Self {
         Self::new(
             409,
-            "ファイルが別の操作で更新されました。編集内容を控えてから、再読み込みしてください。",
+            "ファイルが別の操作で更新されました。編集内容を控えてから、再読み込みしてください。名前が変わった場合は入口から開き直してください。",
         )
     }
 }
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Self {
-        Self::new(500, e)
+        if e.kind() == io::ErrorKind::NotFound {
+            Self::new(404, "文書が見つかりません。入口から開き直してください。")
+        } else {
+            Self::new(500, e)
+        }
     }
 }
 impl From<office_core::snapshot::Error> for Error {
@@ -78,9 +82,11 @@ pub enum Evaluation {
     Calculated {
         sheets: Vec<SheetView>,
         figures: Figures,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        inverse: Vec<FileEdit>,
+        title: String,
+        unchanged: bool,
+        inverse: Vec<Vec<FileEdit>>,
     },
+    Document(Box<View>),
     Rejected {
         rejected: String,
         #[serde(flatten)]
@@ -109,9 +115,10 @@ pub struct View {
     pub revision: String,
     /// Canonical single-text hash, as reported by office-inspect.
     pub content_hash: String,
-    /// Executable inverse for a structural or range edit, in application order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub inverse: Vec<FileEdit>,
+    /// One inverse group per submitted edit, in submission order. Each group is executable in array order.
+    pub inverse: Vec<Vec<FileEdit>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unchanged: Option<bool>,
 }
 
 fn digest(doc: &Document) -> Result<String, Error> {
@@ -181,6 +188,7 @@ impl Editor {
             revision,
             content_hash,
             inverse: Vec::new(),
+            unchanged: None,
         })
     }
 
@@ -253,10 +261,11 @@ impl Editor {
 
     pub fn save(&self, request: &SaveRequest) -> Result<View, Error> {
         let original = self.unchanged(&request.base_revision)?;
-        let (bytes, inverse) =
-            edit_file_with_inverse(&original, &request.edits).map_err(Error::edit)?;
+        let (bytes, inverse) = edit_file_grouped(&original, &request.edits).map_err(Error::edit)?;
         let Some(bytes) = bytes else {
-            return self.view(self.decode(&original)?, revision(&original));
+            let mut view = self.view(self.decode(&original)?, revision(&original))?;
+            view.inverse = inverse;
+            return Ok(view);
         };
         let mut next = self.view(self.decode(&bytes)?, revision(&bytes))?;
         next.inverse = inverse;
@@ -267,9 +276,12 @@ impl Editor {
     /// Recalculate with the pending edits. Nothing is written.
     pub fn evaluate(&self, request: &SaveRequest) -> Result<Evaluation, Error> {
         let original = self.unchanged(&request.base_revision)?;
-        let (edited, inverse) = match edit_file_with_inverse(&original, &request.edits) {
+        let (edited, inverse) = match edit_file_grouped(&original, &request.edits) {
             Ok(bytes) => bytes,
             Err(e) => {
+                if matches!(e, office_core::SheetEditError::Restore(_)) {
+                    return Err(Error::edit(e));
+                }
                 return Ok(Evaluation::Rejected {
                     rejected: e.to_string(),
                     details: e.details().cloned(),
@@ -282,15 +294,30 @@ impl Editor {
                 Ok(Evaluation::Calculated {
                     sheets,
                     figures,
+                    title: book.meta.title,
+                    unchanged: edited.is_none(),
                     inverse,
                 })
             }
-            _ => Err(Error::new(422, "表計算の文書を指定してください。")),
+            doc => {
+                let mut view = self.view(doc, revision(&original))?;
+                view.inverse = inverse;
+                view.unchanged = Some(edited.is_none());
+                Ok(Evaluation::Document(Box::new(view)))
+            }
         }
     }
 
     fn replace(&self, bytes: &[u8], original: &[u8]) -> Result<(), Error> {
-        let mut snapshot = office_core::snapshot::Snapshot::open(&self.path, false)?;
+        let mut snapshot =
+            office_core::snapshot::Snapshot::open(&self.path, false).map_err(|err| {
+                // The library can rename or trash a document after the initial revision check.
+                if matches!(self.path.try_exists(), Ok(false)) {
+                    Error::from(io::Error::from(io::ErrorKind::NotFound))
+                } else {
+                    Error::from(err)
+                }
+            })?;
         if snapshot.bytes != original {
             return Err(Error::conflict());
         }

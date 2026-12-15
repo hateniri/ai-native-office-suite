@@ -7,7 +7,7 @@ pub use blocks::{
     BlockRange, Position, block_text, count_blocks, heading_level, rich_cell_text, select_blocks,
     walk_blocks,
 };
-pub(crate) use blocks::{CellText, cell_text};
+pub(crate) use blocks::{CellText, apply as apply_doc, cell_text, update_meta};
 pub use formula::{Evaluator, computed_rows, display_text};
 pub(crate) use sheets::{CellWrite, new_row, set_layout_cell, set_row_cells};
 pub use sheets::{cell_address, column, find_sheet, sheet_info};

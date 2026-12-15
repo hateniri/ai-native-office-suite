@@ -333,6 +333,23 @@ fn fold(pieces: Vec<Piece>, lines: &[&str], parent: Node<'_>) -> Vec<Block> {
                     .unwrap_or(&mut root)
                     .push(b);
             }
+            // An anchored attribute line after an empty paragraph is the spelling
+            // already emitted by the JMD writer. Attribute lines immediately
+            // following nonempty Markdown still belong to that block.
+            Part::Mark(Marker::Attrs(attrs))
+                if matches!(parent.data.borrow().value, NodeValue::Document)
+                    && (piece.start == 0 || lines[piece.start - 1].trim().is_empty())
+                    && ["anchor", "x-office:id"].iter().any(|k| {
+                        attrs
+                            .get(*k)
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| id.parse::<crate::Id>().is_ok())
+                    }) =>
+            {
+                let mut blank = new_block(BlockKind::Paragraph);
+                blank.attrs = attrs;
+                blocks.push(Block::Known(blank));
+            }
             Part::Mark(Marker::Attrs(attrs)) => match blocks.last_mut() {
                 Some(Block::Known(b)) => b.attrs.extend(attrs),
                 _ => blocks.push(opaque(

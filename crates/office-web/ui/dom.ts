@@ -9,9 +9,9 @@ export class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-export async function request<T>(url: string, payload?: unknown): Promise<T> {
+export async function request<T>(url: string, payload?: unknown, method = "POST"): Promise<T> {
   const res = await fetch(url, payload === undefined ? undefined : {
-    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+    method, headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
   });
   const data = await res.json();
   if (!res.ok) throw new HttpError(res.status, data.error ?? "文書を読み書きできませんでした。");

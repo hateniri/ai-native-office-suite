@@ -58,7 +58,7 @@ button:disabled { cursor: wait; }
 .modes { background: white; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
 .modes button { min-width: 3.6rem; padding: .35rem .65rem; color: var(--muted); background: transparent; border-radius: 3px; }
 .modes [aria-pressed="true"] { color: var(--common); background: var(--common-tint); font-weight: 700; box-shadow: inset 0 -3px var(--common); }
-#status { font-size: .8rem; color: var(--muted); white-space: nowrap; }
+#status { min-inline-size: 8em; text-align: center; font-size: .8rem; color: var(--muted); white-space: nowrap; }
 #status[data-state="dirty"] { color: var(--notice-text); font-weight: 700; background: var(--notice-tint); box-shadow: 0 0 0 5px var(--notice-tint), 0 0 0 6px var(--notice-edge); border-radius: 2px; }
 #status[data-state="dirty"]::before { content: "● "; color: var(--notice-edge); }
 #save { padding: .45rem 1.45rem; color: white; background: var(--common); border-radius: 5px; font-weight: 700; }
@@ -422,3 +422,35 @@ dialog .dialog-error { margin: .6rem 0 0; color: var(--error); }
 .sheet-tools select, .sheet-tools input { font: inherit; }
 .sheet-app dialog form { display: grid; gap: .65rem; }
 .sheet-app dialog h2 { margin: 0; }
+
+/* Shared editing controls use the action and tool colors of the active document. */
+.edit-tools, .sheet-tools { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; }
+.edit-tools[hidden], .edit-tools button[hidden], .sheet-tools button[hidden] { display:none; }
+.edit-tools button, .sheet-tools button, .file-actions button, .trash-list button {
+  color:var(--common); background:white; border:1px solid currentColor; border-radius:.28rem;
+  padding:.25rem .55rem; font:inherit; font-size:.85rem; cursor:pointer;
+}
+.edit-tools button:hover:enabled, .sheet-tools button:hover:enabled { background:var(--tool-tint); }
+.edit-tools button:active:enabled, .sheet-tools button:active:enabled { color:white; background:var(--tool-text); }
+.edit-tools button:disabled, .sheet-tools button:disabled { color:#646a70; border-color:#c9cdd1; background:#eef0f2; cursor:not-allowed; }
+.edit-tools button:focus-visible,.sheet-tools :focus-visible,.title-edit:focus-visible { outline:3px solid var(--tool-fill); outline-offset:2px; }
+.sheet-tools {padding-inline:.6rem;}
+.history-tools, .file-actions, .slide-tools {font-family:var(--sans, sans-serif);}
+.slide-tools {margin:.45rem .15rem;}
+.top-block {position:relative; min-width:0;}
+.top-block.selected-block {outline:1px solid var(--tool-fill); outline-offset:3px;}
+.top-block.selected-block {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;align-items:start;}
+.block-tools {position:static; width:6.7rem; padding:.25rem; background:white; border:1px solid var(--line); border-radius:.3rem;}
+.title-edit {border:0;background:transparent;color:inherit;text-align:start;font:inherit;padding:0;cursor:pointer;overflow-wrap:anywhere;}
+.title-edit:hover {text-decoration:underline;text-decoration-thickness:1px;}
+#title input {max-width:100%;width:100%;font:inherit;color:inherit;}
+.slides-mode .document-header {position:static;width:auto;height:auto;clip-path:none;overflow:visible;white-space:normal; padding:.25rem 0;margin:0;border:0;}
+.slides-mode .document-header h1 {font:600 .95rem/1.4 sans-serif;margin:.1rem 0;}
+.slides-mode .document-header #metadata,.slides-mode .document-header #description {display:none;}
+.file-actions {display:flex;gap:.45rem;flex-wrap:wrap;padding:.25rem 0 .55rem;}
+.trash-list {margin-block:1.5rem;}
+.trash-list ul {padding:0;list-style:none;}
+.trash-list li {display:flex;align-items:center;gap:1rem;overflow-wrap:anywhere;margin-block:.4rem;}
+@media(max-width:760px){.top-block.selected-block{display:block;}.block-tools{width:fit-content;margin:.25rem 0;}}
+@media(max-width:760px){.actions{flex-wrap:wrap;min-width:0;}.toolbar{max-width:100%;}.edit-tools,.sheet-tools{max-width:100%;}.history-tools{gap:.2rem;}.top-block .block-tools{position:static;}.slides-mode .slide-tools{margin-inline:0;}}
+@media print{.edit-tools,.sheet-tools,.file-actions{display:none!important;}.top-block.selected-block{outline:0;}}

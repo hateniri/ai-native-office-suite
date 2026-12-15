@@ -357,7 +357,7 @@ fn replace_blocks(blocks: &mut [Block], find: &str, replace: &str) -> Result<usi
     Ok(count)
 }
 
-pub(super) fn apply(d: &mut DocFile, change: Change) -> Result<(Value, Option<Value>)> {
+pub(crate) fn apply(d: &mut DocFile, change: Change) -> Result<(Value, Option<Value>)> {
     let blocks = &mut d.blocks;
     Ok(match change {
         Change::DocInsertBlock {
@@ -416,22 +416,7 @@ pub(super) fn apply(d: &mut DocFile, change: Change) -> Result<(Value, Option<Va
             done(json!({"replaced_count":n}))
         }
         Change::DocUpdateMeta { meta } => {
-            let mut current = json!(d.header.meta);
-            for (key, v) in meta {
-                if !matches!(
-                    key.as_str(),
-                    "title" | "description" | "ai_notes" | "language" | "tags" | "source"
-                ) && !key.starts_with("x-")
-                {
-                    return Err(Problem::invalid(
-                        "/meta",
-                        format!("更新できないメタデータです: {key}"),
-                    ));
-                }
-                current[&key] = v;
-            }
-            d.header.meta =
-                crate::json::typed(&current).map_err(|e| Problem::invalid("/meta", e))?;
+            update_meta(&mut d.header.meta, meta)?;
             done(json!({}))
         }
         _ => {
@@ -440,4 +425,26 @@ pub(super) fn apply(d: &mut DocFile, change: Change) -> Result<(Value, Option<Va
             ));
         }
     })
+}
+
+pub(crate) fn update_meta(
+    target: &mut crate::Meta,
+    meta: serde_json::Map<String, Value>,
+) -> Result<()> {
+    let mut current = json!(*target);
+    for (key, v) in meta {
+        if !matches!(
+            key.as_str(),
+            "title" | "description" | "ai_notes" | "language" | "tags" | "source"
+        ) && !key.starts_with("x-")
+        {
+            return Err(Problem::invalid(
+                "/meta",
+                format!("更新できないメタデータです: {key}"),
+            ));
+        }
+        current[&key] = v;
+    }
+    *target = crate::json::typed(&current).map_err(|e| Problem::invalid("/meta", e))?;
+    Ok(())
 }

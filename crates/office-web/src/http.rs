@@ -252,7 +252,25 @@ fn route(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Result<R
             "text/html; charset=utf-8",
             include_bytes!("../ui/home.html"),
         )),
-        ("GET", "/api/library") => Reply::value(&serde_json::json!({"files":library.entries()?})),
+        ("GET", "/api/library") => {
+            let _lock = library.lock()?;
+            Reply::value(
+                &serde_json::json!({"files":library.entries()?,"trash":library.trash_entries()?}),
+            )
+        }
+        ("PATCH" | "DELETE", "/api/library") => {
+            let request: crate::library::FileRequest = json_body(reader, &headers)?;
+            let name = if method == "PATCH" {
+                library.rename(&request)?
+            } else {
+                library.remove(&request.name)?
+            };
+            Reply::value(&serde_json::json!({"name":name}))
+        }
+        ("POST", path) if path.starts_with("/api/library/trash/") => {
+            let name = file_name(&path["/api/library/trash/".len()..])?;
+            Reply::value(&serde_json::json!({"name":library.restore(&name)?}))
+        }
         ("POST", "/api/library") => {
             let request = json_body(reader, &headers)?;
             Reply::value(&serde_json::json!({"name":library.create(&request)?}))
@@ -275,6 +293,7 @@ fn asset(path: &str) -> Option<Reply> {
         "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
         "/app.js" => (SCRIPT, include_bytes!("../ui/app.js")),
         "/dom.js" => (SCRIPT, include_bytes!("../ui/dom.js")),
+        "/history.js" => (SCRIPT, include_bytes!("../ui/history.js")),
         "/grid.js" => (SCRIPT, include_bytes!("../ui/grid.js")),
         "/home.js" => (SCRIPT, include_bytes!("../ui/home.js")),
         "/sheets.js" => (SCRIPT, include_bytes!("../ui/sheets.js")),

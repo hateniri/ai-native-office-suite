@@ -79,7 +79,7 @@ def one_edit(view):
 def verify(file, request):
     title, original_hash, changed_hash, counts = SAMPLES[file.name]
     assert 'id="document"' in request("/").decode()
-    for path in ("/app.js", "/sheets.js", "/grid.js", "/slides.js", "/signing.js", "/dom.js", "/style.css"):
+    for path in ("/app.js", "/history.js", "/sheets.js", "/grid.js", "/slides.js", "/signing.js", "/dom.js", "/style.css"):
         assert request(path), path
     print("GET / and bundled assets 200")
     api = "/api/document"
@@ -94,7 +94,10 @@ def verify(file, request):
     edit = one_edit(initial)
     changed = json.loads(request(api, {"base_revision": saved["revision"], "edits": [edit]}))
     assert changed["content_hash"] == "sha256:" + changed_hash
-    assert changed["revision"] != saved["revision"] and changed == json.loads(request(api))
+    assert len(changed["inverse"]) == 1 and changed["inverse"][0]
+    reopened = json.loads(request(api))
+    assert reopened["inverse"] == []
+    assert changed["revision"] != saved["revision"] and dict(changed, inverse=[]) == reopened
     if changed["format"] == "jsheet":
         table = changed["sheets"][0]
         assert table["rows"][0]["cells"][edit["target"]["column_id"]] == edit["value"]
@@ -104,7 +107,7 @@ def verify(file, request):
         assert changed["blocks"][0]["content"][0]["text"] == edit["text"]
     before = file.read_bytes()
     again = json.loads(request(api, {"base_revision": changed["revision"], "edits": []}))
-    assert before == file.read_bytes() and again == changed
+    assert before == file.read_bytes() and again == reopened
     print("POST one edit 200", changed["content_hash"])
     print("POST unchanged after edit 200", len(before), "bytes, byte-identical")
     inspected = subprocess.check_output(["cargo", "run", "--quiet", "--locked", "-p", "office-inspect",

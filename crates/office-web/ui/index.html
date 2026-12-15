@@ -23,6 +23,7 @@
         </div>
       </details>
       <div class="actions">
+        <div class="edit-tools history-tools" id="history-tools" hidden><button type="button" id="undo" disabled>元に戻す</button><button type="button" id="redo" disabled>やり直す</button></div>
         <button id="open-file" type="button" hidden>開く</button>
         <button id="open-sample" type="button" hidden>見積書サンプル</button>
         <div class="modes" role="group" aria-label="表示モード">
@@ -63,6 +64,10 @@
     </main>
     <aside id="signing" aria-label="署名の流れ" hidden></aside>
   </div>
+  <dialog id="copy-confirm" aria-labelledby="copy-confirm-title"><form method="dialog">
+    <h2 id="copy-confirm-title">未保存の変更があります</h2><p>未保存の変更を含めて、別名で保存しますか？</p>
+    <div class="dialog-actions"><button value="cancel" autofocus>取り消す</button><button value="continue" class="primary">別名で保存する</button></div>
+  </form></dialog>
   <dialog id="copy" aria-labelledby="copy-title">
     <form method="dialog">
       <h2 id="copy-title">別名で保存</h2>

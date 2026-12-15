@@ -21,6 +21,7 @@ export interface SlideDeck {
 type Field = "title" | "notes";
 interface Host {
   text(slide: Slide, field: Field): string;
+  change(action:"add"|"delete"|"up"|"down",slide:Slide,index:number):void;
   field(slide: Slide, field: Field, label: string): DocumentFragment;
   block(block: Block, editable: boolean): HTMLElement;
 }
@@ -39,6 +40,10 @@ export class SlidePresenter {
   private deck!: SlideDeck;
   private layouts = new Map<string, Placeholder[]>();
   private index = 0;
+  private wanted?: {id?:string;index:number};
+  private tools=element("div",undefined,"edit-tools slide-tools");
+  private slideButtons:HTMLButtonElement[]=[];
+  prefer(id:string|undefined,index:number):void { this.wanted={id,index}; }
   private editing = false;
   private previous = control("前へ", () => this.move(-1));
   private next = control("次へ", () => this.move(1));
@@ -53,6 +58,12 @@ export class SlidePresenter {
 
   constructor(private readonly host: Host, private readonly rail: HTMLElement,
       private readonly stage: HTMLElement, private readonly phone: MediaQueryList) {
+    for(const [label,action] of [["追加","add"],["削除","delete"],["上へ","up"],["下へ","down"]] as const){
+      const b=control(label,()=>this.host.change(action,this.deck.slides[this.index],this.index));
+      b.setAttribute("aria-label","スライドを"+({add:"追加",delete:"削除",up:"上へ",down:"下へ"} as const)[action]);
+      this.slideButtons.push(b);this.tools.append(b);
+    }
+    this.tools.setAttribute("role","group");this.tools.setAttribute("aria-label","スライドの操作");
     this.previous.setAttribute("aria-label", "前へ");
     this.next.setAttribute("aria-label", "次へ");
     this.picker.setAttribute("aria-label", "スライド一覧");
@@ -68,9 +79,13 @@ export class SlidePresenter {
     });
   }
 
-  first(): void { this.index = 0; }
+  first(): void { this.index = 0; this.wanted={index:0}; }
 
   load(deck: SlideDeck, editing: boolean): void {
+    const selected=this.wanted ?? {id:this.deck?.slides[this.index]?.id,index:this.index};
+    const match=deck.slides.findIndex(s=>s.id===selected.id);
+    this.index=match>=0 ? match:selected.index;
+    this.wanted=undefined;
     this.deck = deck;
     this.editing = editing;
     this.layouts.clear();
@@ -99,7 +114,9 @@ export class SlidePresenter {
     nav.setAttribute("aria-label", "スライドの切り替え");
     nav.append(this.previous, this.where, this.picker, this.next,
       element("span", "PageUp／PageDown でも切り替え", "deck-keys"));
+    this.tools.hidden=!editing;
     this.stage.replaceChildren(nav, this.page);
+    if(this.phone.matches)nav.before(this.tools);else this.rail.before(this.tools);
     this.select(this.index);
   }
 
@@ -127,6 +144,8 @@ export class SlidePresenter {
     }
     this.rail.children[this.index]?.querySelector("button")?.removeAttribute("aria-current");
     this.index = index;
+    this.slideButtons[1].disabled=this.deck.slides.length<=1;
+    this.slideButtons[2].disabled=index===0;this.slideButtons[3].disabled=index===this.deck.slides.length-1;
     this.rail.children[index].querySelector("button")!.setAttribute("aria-current", "page");
     this.picker.selectedIndex = index;
     this.previous.disabled = index === 0;

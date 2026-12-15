@@ -1,4 +1,9 @@
+mod common;
 mod extensions;
+mod seal;
+mod transaction;
+pub use common::CommonEdit;
+pub use transaction::edit_file_grouped;
 mod geometry;
 mod layout;
 mod problem;
@@ -100,6 +105,7 @@ pub enum FileEdit {
     Cell(CellEdit),
     Slide(SlideTextEdit),
     Sheet(SheetOperationEdit),
+    Common(CommonEdit),
 }
 
 /// Apply edits in the source container. None instructs a caller to retain
@@ -116,6 +122,10 @@ pub fn edit_file_with_inverse(
     source: &[u8],
     edits: &[FileEdit],
 ) -> Result<(Option<Vec<u8>>, Vec<FileEdit>), SheetEditError> {
+    if edits.iter().any(|e| matches!(e, FileEdit::Common(_))) {
+        return edit_file_grouped(source, edits)
+            .map(|(bytes, groups)| (bytes, groups.into_iter().rev().flatten().collect()));
+    }
     if edits.is_empty() {
         return Ok((None, Vec::new()));
     }
@@ -247,7 +257,9 @@ fn edit_slides(deck: &mut SlidesFile, edits: &[FileEdit]) -> Result<bool, SaveEr
                 }
                 changed = true;
             }
-            FileEdit::Cell(_) | FileEdit::Sheet(_) => return Err(wrong_format()),
+            FileEdit::Cell(_) | FileEdit::Sheet(_) | FileEdit::Common(_) => {
+                return Err(wrong_format());
+            }
         }
     }
     let groups = deck.slides.iter_mut().flat_map(|s| {

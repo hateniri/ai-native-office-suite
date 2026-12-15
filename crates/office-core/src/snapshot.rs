@@ -109,13 +109,13 @@ struct Pending {
 }
 
 #[cfg(unix)]
-fn directory_lock(parent: &Path) -> io::Result<File> {
+pub fn directory_lock(parent: &Path) -> io::Result<File> {
     let f = File::open(parent)?;
     f.lock()?;
     Ok(f)
 }
 #[cfg(not(unix))]
-fn directory_lock(parent: &Path) -> io::Result<File> {
+pub fn directory_lock(parent: &Path) -> io::Result<File> {
     let name = format!(
         "office-dir-{}.lock",
         digest(parent.as_os_str().as_encoded_bytes())

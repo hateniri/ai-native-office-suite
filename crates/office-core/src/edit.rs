@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 mod structured;
 pub use structured::{
-    CellEdit, CellPatch, CellTarget, CellValue, FileEdit, LayoutUndo, Referrer, SheetAxis,
-    SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField, SlideTextEdit,
-    StructureError, edit_file, edit_file_with_inverse,
+    CellEdit, CellPatch, CellTarget, CellValue, CommonEdit, FileEdit, LayoutUndo, Referrer,
+    SheetAxis, SheetEditError, SheetOperation, SheetOperationEdit, SheetSplice, SlideField,
+    SlideTextEdit, StructureError, edit_file, edit_file_grouped, edit_file_with_inverse,
 };
 pub(crate) use structured::{check_json_source, checked_json_save};
 
@@ -23,7 +23,7 @@ pub enum TextPart {
     RubyReading,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextEdit {
     pub block_id: Id,

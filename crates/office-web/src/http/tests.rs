@@ -62,6 +62,20 @@ impl Drop for Sample {
         let _ = fs::remove_dir_all(&self.directory);
     }
 }
+// A GET has no submitted edits. Compare the complete view after checking
+// the operation-specific inverse groups on the save response separately.
+fn saved_view(reply: &Reply, inputs: usize, changed: bool) -> Value {
+    let mut view: Value = serde_json::from_slice(&reply.body).unwrap();
+    let groups = view["inverse"].as_array().unwrap();
+    assert_eq!(groups.len(), inputs);
+    assert!(
+        groups
+            .iter()
+            .all(|group| group.as_array().unwrap().is_empty() != changed)
+    );
+    view["inverse"] = json!([]);
+    view
+}
 fn heading(model: &Value, text: &str) -> Value {
     json!({"block_id":model["blocks"][0]["id"], "inline_path":[0], "text":text})
 }
@@ -438,9 +452,10 @@ fn slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_change
         json!([]),
         json!([slide_body(&view, "初週は二つの現場で試します。")]),
     ] {
+        let count = edits.as_array().unwrap().len();
         let reply = sample.save(&view, edits);
         assert_eq!(reply.status, 200);
-        assert_eq!(serde_json::from_slice::<Value>(&reply.body).unwrap(), view);
+        assert_eq!(saved_view(&reply, count, false), view);
         assert_eq!(fs::read(&sample.file).unwrap(), bytes);
     }
     let op = slide_body(&view, "改訂した段落");
@@ -451,10 +466,7 @@ fn slide_with_explicit_empty_notes_keeps_original_bytes_until_a_paragraph_change
         "{}",
         String::from_utf8_lossy(&reply.body)
     );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&reply.body).unwrap(),
-        sample.model()
-    );
+    assert_eq!(saved_view(&reply, 1, true), sample.model());
     deck["slides"][0]
         .as_object_mut()
         .unwrap()
@@ -507,10 +519,7 @@ fn empty_paragraph_attrs_allow_a_web_edit_and_preserve_opaque_empty_objects() {
         serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
         deck
     );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&reply.body).unwrap(),
-        sample.model()
-    );
+    assert_eq!(saved_view(&reply, 1, true), sample.model());
 }
 
 #[test]
@@ -565,11 +574,7 @@ fn empty_attrs_allow_a_web_edit_and_reopen_for_each_standard_block() {
         );
         let after = sample.model();
         assert_ne!(after["content_hash"], before["content_hash"], "{kind}");
-        assert_eq!(
-            serde_json::from_slice::<Value>(&reply.body).unwrap(),
-            after,
-            "{kind}"
-        );
+        assert_eq!(saved_view(&reply, 1, true), after, "{kind}");
         assert_eq!(
             serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
             deck,
@@ -600,10 +605,7 @@ fn empty_attrs_inside_opaque_blocks_survive_an_adjacent_web_edit() {
         serde_json::from_slice::<Value>(&fs::read(&sample.file).unwrap()).unwrap(),
         deck
     );
-    assert_eq!(
-        serde_json::from_slice::<Value>(&reply.body).unwrap(),
-        sample.model()
-    );
+    assert_eq!(saved_view(&reply, 1, true), sample.model());
 }
 
 #[test]
@@ -894,7 +896,15 @@ fn refused_edits_stale_files_and_other_formats_never_evaluate_or_write() {
     assert_eq!(fs::read(&sample.file).unwrap(), bytes);
     let report = Sample::new(REPORT);
     let body = json!({"base_revision":report.model()["revision"],"edits":[]});
-    assert_eq!(post(&report, &body), 422);
+    // Common editing can now preview JMD; a sheet target on a JMD remains invalid.
+    assert_eq!(post(&report, &body), 200);
+    let misplaced =
+        json!({"base_revision":report.model()["revision"],"edits":[quantity(&view,"4")]});
+    let reply = report.request("POST", "/api/evaluate", Some(&misplaced));
+    assert!(
+        reply.status == 422
+            || serde_json::from_slice::<Value>(&reply.body).unwrap()["rejected"].is_string()
+    );
 }
 
 #[test]
@@ -1240,7 +1250,7 @@ fn range_paste_preview_save_and_inverse_remain_atomic_across_revisions() {
             .iter()
             .any(|c| c["ref"] == "F25" && c["value"] == "= E25 >= 1")
     );
-    assert_eq!(sample.save(&saved, saved["inverse"].clone()).status, 200);
+    assert_eq!(sample.save(&saved, saved["inverse"][0].clone()).status, 200);
     assert_eq!(fs::read(&sample.file).unwrap(), source);
 }
 
@@ -1283,4 +1293,164 @@ fn paste_rejects_computed_cells_and_preserves_the_whole_range() {
         json!([{"sheet_id":t["id"],"operation":{"kind":"paste","cells":[patch(1),patch(5)]}}]);
     assert_eq!(sample.save(&before, edits).status, 422);
     assert_eq!(fs::read(&sample.file).unwrap(), src);
+}
+
+#[test]
+fn named_library_moves_preserve_bytes_titles_and_signing_records() {
+    let f = Folder::new();
+    let entry = f
+        .entries()
+        .into_iter()
+        .find(|e| e["tool"] == "contract")
+        .unwrap();
+    let name = entry["name"].as_str().unwrap();
+    let original = fs::read(f.directory.join(name)).unwrap();
+    let records = f.directory.join(".signing");
+    fs::create_dir_all(&records).unwrap();
+    fs::write(
+        records.join(format!("{name}.json")),
+        b"original signing record",
+    )
+    .unwrap();
+    let body = json!({"name":name,"new_name":"承認用"});
+    let newname = f.ok("PATCH", "/api/library", Some(&body))["name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        f.entries()
+            .iter()
+            .any(|e| e["name"] == newname && e["title"] == entry["title"])
+    );
+    assert!(!records.join(format!("{name}.json")).exists());
+    let stale = f.request(
+        "POST",
+        &(address(name) + "/api/document"),
+        Some(&json!({"base_revision":"old","edits":[]})),
+    );
+    assert_eq!(stale.0, 404);
+    assert!(
+        stale.1["error"]
+            .as_str()
+            .unwrap()
+            .contains("入口から開き直して")
+    );
+    let trash = f.ok("DELETE", "/api/library", Some(&json!({"name":newname})))["name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/library/trash/{}", super::percent_encoded(&trash));
+    let list = f.ok("GET", "/api/library", None);
+    assert_eq!(list["trash"][0]["original"], newname);
+    assert!(
+        list["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["name"] != newname)
+    );
+    assert_eq!(
+        fs::read(
+            f.directory
+                .join(".trash/.signing")
+                .join(format!("{trash}.json"))
+        )
+        .unwrap(),
+        b"original signing record"
+    );
+    fs::write(f.directory.join(&newname), b"occupied").unwrap();
+    assert_eq!(f.request("POST", &path, None).0, 409);
+    fs::remove_file(f.directory.join(&newname)).unwrap();
+    f.ok("POST", &path, None);
+    assert_eq!(fs::read(f.directory.join(&newname)).unwrap(), original);
+    assert_eq!(
+        fs::read(records.join(format!("{newname}.json"))).unwrap(),
+        b"original signing record"
+    );
+    assert!(
+        f.ok("GET", "/api/library", None)["trash"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+#[test]
+fn invalid_names_and_occupied_destinations_leave_both_sources_in_place() {
+    let f = Folder::new();
+    let name = "業務委託契約書サンプル.jmd";
+    let raw = fs::read(f.directory.join(name)).unwrap();
+    let patch = |stem: &str| {
+        f.request(
+            "PATCH",
+            "/api/library",
+            Some(&json!({"name":name,"new_name":stem})),
+        )
+        .0
+    };
+    assert_eq!(patch("週次報告サンプル"), 409);
+    for bad in ["..", "../外部", "下/文書", r"下\文書"] {
+        assert_eq!(patch(bad), 400);
+        assert_eq!(
+            f.request("DELETE", "/api/library", Some(&json!({"name":bad})))
+                .0,
+            400
+        );
+        assert_eq!(
+            f.request(
+                "POST",
+                &format!("/api/library/trash/{}", super::percent_encoded(bad)),
+                None
+            )
+            .0,
+            400
+        );
+    }
+    let side = f.directory.join(".signing");
+    fs::create_dir_all(&side).unwrap();
+    fs::write(side.join("新名称.jmd.json"), "先約".as_bytes()).unwrap();
+    assert_eq!(patch("新名称"), 409);
+    assert_eq!(fs::read(f.directory.join(name)).unwrap(), raw);
+    assert!(!f.directory.join("新名称.jmd").exists());
+}
+#[test]
+fn web_returns_an_inverse_group_for_every_edit_even_when_it_does_nothing() {
+    let file = Sample::new(REPORT);
+    let base = file.model();
+    let title = base["header"]["title"].clone();
+    let posted = json!([{"op":"set_title","title":title},{"op":"set_title","title":"改訂"}]);
+    let preview = file.request(
+        "POST",
+        "/api/evaluate",
+        Some(&json!({"base_revision":base["revision"],"edits":posted})),
+    );
+    assert_eq!(preview.status, 200);
+    let preview: Value = serde_json::from_slice(&preview.body).unwrap();
+    let saved = file.save(&base, posted);
+    assert_eq!(saved.status, 200);
+    let saved: Value = serde_json::from_slice(&saved.body).unwrap();
+    assert_eq!(saved["inverse"], preview["inverse"]);
+    assert_eq!(saved["inverse"][0], json!([]));
+    assert_eq!(saved["inverse"].as_array().unwrap().len(), 2);
+    assert_eq!(file.save(&saved, saved["inverse"][1].clone()).status, 200);
+    assert_eq!(fs::read(file.file.clone()).unwrap(), REPORT);
+}
+
+#[test]
+fn a_stale_restore_with_an_invalid_width_returns_422_on_preview_and_save() {
+    let file = Sample::named("width.jsheet", INVOICE);
+    let view = file.model();
+    let edit = json!({"sheet_id":view["sheets"][0]["id"],"operation":{
+        "kind":"restore_width","column":1,"width_px":"123.75","seal":"old-process"
+    }});
+    for endpoint in ["/api/evaluate", "/api/document"] {
+        let response = file.request(
+            "POST",
+            endpoint,
+            Some(&json!({"base_revision":view["revision"],"edits":[edit]})),
+        );
+        assert_eq!(response.status, 422);
+        let body: Value = serde_json::from_slice(&response.body).unwrap();
+        assert!(body["error"].as_str().unwrap().contains("元に戻せません"));
+        assert_eq!(fs::read(&file.file).unwrap(), INVOICE);
+    }
 }

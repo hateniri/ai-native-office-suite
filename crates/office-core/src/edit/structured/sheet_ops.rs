@@ -33,6 +33,8 @@ pub enum SheetOperation {
         width_px: Option<u32>,
     },
     RestoreWidth {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seal: Option<String>,
         column: u32,
         width_px: Option<String>,
     },
@@ -41,13 +43,22 @@ pub enum SheetOperation {
         row: Row,
     },
     RestoreRow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seal: Option<String>,
         index: usize,
         row_json: String,
     },
     RestoreColumn {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seal: Option<String>,
         index: usize,
         column_json: String,
         cells_json: String,
+    },
+    MoveRow {
+        id: Id,
+        index: usize,
+        to: usize,
     },
     DeleteRow {
         index: usize,
@@ -159,6 +170,71 @@ pub(super) fn apply(
     book: &mut SheetFile,
     action: &SheetOperationEdit,
 ) -> Result<Option<SheetOperation>, SheetEditError> {
+    let scope = (book.id, action.sheet_id);
+    let restored = matches!(
+        action.operation,
+        SheetOperation::RestoreRow { .. }
+            | SheetOperation::RestoreColumn { .. }
+            | SheetOperation::RestoreWidth { .. }
+    );
+    let result = apply_inner(book, action, scope).map_err(|err| match err {
+        SheetEditError::Save(e) if restored => SheetEditError::Restore(e),
+        other => other,
+    })?;
+    let Some(mut inverse) = result else {
+        return Ok(None);
+    };
+    match &mut inverse {
+        SheetOperation::RestoreRow {
+            index,
+            row_json,
+            seal,
+        } => {
+            *seal = Some(super::seal::issue("row", &(scope, index, row_json))?);
+        }
+        SheetOperation::RestoreColumn {
+            index,
+            column_json,
+            cells_json,
+            seal,
+        } => {
+            *seal = Some(super::seal::issue(
+                "column",
+                &(scope, index, column_json, cells_json),
+            )?);
+        }
+        SheetOperation::RestoreWidth {
+            column,
+            width_px,
+            seal,
+        } => {
+            *seal = Some(super::seal::issue("width", &(scope, column, width_px))?);
+        }
+        _ => {}
+    }
+    Ok(Some(inverse))
+}
+
+fn control_width(value: &crate::WidthPx) -> bool {
+    use num_traits::ToPrimitive;
+    let Ok(number) = serde_json::from_str(value.as_str()) else {
+        return false;
+    };
+    let Ok(exact) = crate::operations::formula::exact_number(&number) else {
+        return false;
+    };
+    exact.is_integer()
+        && exact
+            .to_integer()
+            .to_u32()
+            .is_some_and(|n| (1..=4096).contains(&n))
+}
+
+fn apply_inner(
+    book: &mut SheetFile,
+    action: &SheetOperationEdit,
+    scope: (Id, Id),
+) -> Result<Option<SheetOperation>, SheetEditError> {
     use SheetOperation::*;
     let i = layout::index(book, action.sheet_id)?;
     match &action.operation {
@@ -184,18 +260,29 @@ pub(super) fn apply(
                     .transpose()?,
             )?);
         }
-        RestoreWidth { column, width_px } => {
-            return Ok(width(
-                &mut book.sheets[i],
-                *column,
-                width_px
-                    .as_deref()
-                    .map(crate::WidthPx::parse)
-                    .transpose()
-                    .map_err(SaveError)?,
-            )?);
+        RestoreWidth {
+            column,
+            width_px,
+            seal,
+        } => {
+            let value = width_px
+                .as_deref()
+                .map(crate::WidthPx::parse)
+                .transpose()
+                .map_err(SaveError)?;
+            if value.as_ref().is_some_and(|v| !control_width(v))
+                && !super::seal::valid("width", &(scope, column, width_px), seal.as_deref())?
+            {
+                return Err(SaveError("元に戻せません。列幅を確認してください。".into()).into());
+            }
+            return Ok(width(&mut book.sheets[i], *column, value)?);
         }
-        RestoreRow { index, row_json } => {
+        RestoreRow {
+            index,
+            row_json,
+            seal,
+        } => {
+            let trusted = super::seal::valid("row", &(scope, index, row_json), seal.as_deref())?;
             let row = serde_json::from_str(row_json).map_err(|e| SaveError(e.to_string()))?;
             return Ok(apply_table_or_paste(
                 book,
@@ -203,17 +290,27 @@ pub(super) fn apply(
                     sheet_id: action.sheet_id,
                     operation: InsertRow { index: *index, row },
                 },
-                true,
-            )?);
+                trusted,
+            )
+            .map_err(|e| SaveError(format!("元に戻せません。{e}")))?);
         }
         RestoreColumn {
             index,
             column_json,
             cells_json,
+            seal,
         } => {
+            let trusted = super::seal::valid(
+                "column",
+                &(scope, index, column_json, cells_json),
+                seal.as_deref(),
+            )?;
             let mut column: Column =
                 serde_json::from_str(column_json).map_err(|e| SaveError(e.to_string()))?;
             crate::model::read_column_spelling(&mut column, column_json).map_err(SaveError)?;
+            if !trusted && column.width_px.as_ref().is_some_and(|v| !control_width(v)) {
+                return Err(SaveError("元に戻せません。列幅を確認してください。".into()).into());
+            }
             let cells = serde_json::from_str(cells_json).map_err(|e| SaveError(e.to_string()))?;
             return Ok(apply_table_or_paste(
                 book,
@@ -225,8 +322,9 @@ pub(super) fn apply(
                         cells,
                     },
                 },
-                true,
-            )?);
+                trusted,
+            )
+            .map_err(|e| SaveError(format!("元に戻せません。{e}")))?);
         }
         RemoveInsertedColumn { after, .. } => {
             if state(book)? != *after {
@@ -293,6 +391,7 @@ fn width(
         _ => return Err(position_error()),
     };
     Ok(Some(SheetOperation::RestoreWidth {
+        seal: None,
         column,
         width_px: old.map(|w| w.as_str().to_owned()),
     }))
@@ -342,6 +441,21 @@ fn apply_table_or_paste(
             t.rows.insert(*index, row);
             Ok(Some(SheetOperation::DeleteRow { index: *index, id }))
         }
+        SheetOperation::MoveRow { index, to, id } => {
+            let t = table(sheet)?;
+            if index.abs_diff(*to) != 1
+                || *to >= t.rows.len()
+                || t.rows.get(*index).map(|r| r.id) != Some(*id)
+            {
+                return Err(position_error());
+            }
+            t.rows.swap(*index, *to);
+            Ok(Some(SheetOperation::MoveRow {
+                id: *id,
+                index: *to,
+                to: *index,
+            }))
+        }
         SheetOperation::DeleteRow { index, id } => {
             let t = table(sheet)?;
             if t.rows.get(*index).map(|r| r.id) != Some(*id) {
@@ -349,6 +463,7 @@ fn apply_table_or_paste(
             }
             let row = t.rows.remove(*index);
             Ok(Some(SheetOperation::RestoreRow {
+                seal: None,
                 index: *index,
                 row_json: json_text(&row)?,
             }))
@@ -402,6 +517,7 @@ fn apply_table_or_paste(
                 .filter_map(|r| r.cells.remove(&key).map(|v| (r.id.to_string(), v)))
                 .collect();
             Ok(Some(SheetOperation::RestoreColumn {
+                seal: None,
                 index: *index,
                 column_json: json_text(&column)?,
                 cells_json: json_text(&cells)?,

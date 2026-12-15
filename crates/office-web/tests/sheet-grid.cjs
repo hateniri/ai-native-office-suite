@@ -382,7 +382,7 @@ test("Web grid copies formulas literally and pastes a selected rectangle as one 
         document.querySelector("#cell-editor").dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
     });
     const view=await (await preview).json();
-    assert.equal(view.inverse[0].operation.kind,"paste");
+    assert.equal(view.inverse[0][0].operation.kind,"paste");
     await shows(s.cell(20,"C"),"5");
     await s.cell(19,"B").click();await s.cell(20,"C").click({modifiers:["Shift"]});
     const copied=await page.evaluate(()=>{
@@ -397,7 +397,7 @@ test("Web grid copies formulas literally and pastes a selected rectangle as one 
     await s.cell(19,"D").click();
     const transfer=page.waitForResponse(r=>r.url().endsWith("/api/evaluate") && r.request().method()==="POST");
     await s.press("Control+v");
-    assert.equal((await (await transfer).json()).inverse[0].operation.cells.length,4);
+    assert.equal((await (await transfer).json()).inverse[0][0].operation.cells.length,4);
     await shows(s.cell(20,"E"),"5");
     await s.save();
     const values=(await s.json()).sheets[1].cells;

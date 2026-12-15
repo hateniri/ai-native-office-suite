@@ -13,9 +13,9 @@ export class HttpError extends Error {
         this.status = status;
     }
 }
-export async function request(url, payload) {
+export async function request(url, payload, method = "POST") {
     const res = await fetch(url, payload === undefined ? undefined : {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok)
