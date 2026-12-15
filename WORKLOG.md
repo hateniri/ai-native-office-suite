@@ -8587,6 +8587,168 @@ LinuxのPlaywright 1.56.1、WebKit 26.0で同じ入口・4道具・署名を標�
 
 2026-12-16（日本時間）。第111専用クローンで取得した起点は第110独立判定OKの `777c4b9d3a3ad0d89e095df05f221d53679a00e2`。06:06:32にHEADとorigin/mainの一致、作業ツリーがcleanであることを確認した。06:03:33の1分負荷16.52を待ち行列に記録し、15.64で専用クローンと第110環境の複写を開始した。待ち行列は `target/batch111/QUEUE.md`。
 
+### 実装とAPI
+
+製品版 `63f9464532a035c9f3339d014ccadd4503140669`。コアの `edit/structured/common.rs` は段落・スライドの構造操作と3形式の題名を、`sheet_ops.rs` は明細行の移動と復元値の検査を扱う。`transaction.rs` はブロックの未知欄、スライドのノート・配置、外部ファイルの元の表記を逆操作で復元する。JMDではIDを持つ空段落も開き直せる。`seal.rs` はOSの乱数からプロセス固有の鍵を作り、復元対象の文書・シート・位置・内容にHMAC-SHA256を付ける。通常の値は同じ入力検査で復元でき、型や幅の例外には発行済みの照合値が要る。
+
+Webの `/api/evaluate` と保存の `POST /api/document` は、送信した編集と同じ順序で `inverse: [[…], […], …]` を返す。実質的に変化しない入力にも空配列が1つ対応する。複数項目を戻すときは外側を後ろから、各項目の内側を先頭から適用する。試算は保存ファイルを書き換えない。先行検証でデスクトップの保存応答にもWeb用の履歴が混入したため、HTTPとネイティブの応答を分けた。デスクトップでは通常の保存に逆操作欄は付かず、従来の表構造の逆操作は実行順の1配列で返る。
+
+`ui/history.ts` と各道具の入力処理は、1回の確定または構造操作を履歴1項目として100件保持する。保存前の取り消しでは送信予定からforwardを外し、保存後はinverseを送信予定に加える。保存点に戻ると確認が消える。IME未確定中は履歴を積まず、文字欄のCtrl/Cmd+Zは通常の入力に渡す。入口の `library/files.rs` は文書と署名記録の両方の移動先を確認してから移し、衝突時は409を返す。
+
+編集したファイルの完全な一覧は `git diff --name-only 777c4b9 63f9464532a035c9f3339d014ccadd4503140669`。UIは `ui/app.ts`、`sheets.ts`、`slides.ts`、`home.ts`、共通DOM・HTML・CSSと生成JS。試験は `common_edit.rs`、ネイティブ保存応答の `crates/office-desktop/tests/documents.rs`、WebのHTTP・スモーク・Playwright、通し確認の `run-through.cjs`・`common-edit-checks.cjs`・`mcp-poll-save.py`。
+
+<details>
+<summary>変更ファイル全47件</summary>
+
+```text
+Cargo.lock
+WORKLOG.md
+crates/office-core/Cargo.toml
+crates/office-core/src/edit.rs
+crates/office-core/src/edit/structured.rs
+crates/office-core/src/edit/structured/common.rs
+crates/office-core/src/edit/structured/problem.rs
+crates/office-core/src/edit/structured/seal.rs
+crates/office-core/src/edit/structured/sheet_ops.rs
+crates/office-core/src/edit/structured/transaction.rs
+crates/office-core/src/lib.rs
+crates/office-core/src/markdown/parse.rs
+crates/office-core/src/operations.rs
+crates/office-core/src/operations/blocks.rs
+crates/office-core/src/operations/formula.rs
+crates/office-core/src/snapshot.rs
+crates/office-core/tests/common_edit.rs
+crates/office-desktop/Cargo.lock
+crates/office-desktop/tests/documents.rs
+crates/office-web/src/document.rs
+crates/office-web/src/http.rs
+crates/office-web/src/http/tests.rs
+crates/office-web/src/library.rs
+crates/office-web/src/library/files.rs
+crates/office-web/tests/common-edit-checks.cjs
+crates/office-web/tests/entrance.cjs
+crates/office-web/tests/legacy-blocks.cjs
+crates/office-web/tests/mcp-poll-save.py
+crates/office-web/tests/run-through.cjs
+crates/office-web/tests/sheet-grid.cjs
+crates/office-web/tests/smoke.py
+crates/office-web/ui/app.js
+crates/office-web/ui/app.ts
+crates/office-web/ui/dom.js
+crates/office-web/ui/dom.ts
+crates/office-web/ui/history.js
+crates/office-web/ui/history.ts
+crates/office-web/ui/home.html
+crates/office-web/ui/home.js
+crates/office-web/ui/home.ts
+crates/office-web/ui/index.html
+crates/office-web/ui/sheets.js
+crates/office-web/ui/sheets.ts
+crates/office-web/ui/slides.js
+crates/office-web/ui/slides.ts
+crates/office-web/ui/style.css
+experiments/collab-proto/Cargo.lock
+```
+
+</details>
+
+### 最終全回帰
+
+第110の563件を試験名と実行単位で突き合わせ、全件を同じ名前で維持した。改名・欠落0件。追加22件を含む**585件成功、失敗0、無視0**。製品・デスクトップ・共同編集のfmtは全3構成で出力0バイト。clippyは全6構成で警告0。HTTPスモークは週次報告・請求書・提案・空ノート付き提案の4文書で編集、保存、再読込に成功した。
+
+| 試験 | 第110 | 第111成功 |
+| --- | ---: | ---: |
+| 製品Rust release | 395 | 408 |
+| デスクトップGUIあり | 7 | 8 |
+| デスクトップGUIなし | 7 | 8 |
+| 共同編集 | 79 | 79 |
+| ワークフロー | 39 | 39 |
+| 既存文書の画面 | 5 | 5 |
+| スキーマ | 2 | 2 |
+| 表計算の画面 | 12 | 12 |
+| 入口・共通編集・通し確認 | 17 | 24 |
+
+第110の検証環境を複写し、Windows用のオフラインキャッシュに同じローカルキャッシュからhmac 0.12.1とsubtle 2.6.1を補った。ビルド、回帰、撮影は開始前に `target/batch111/with-load.sh` で1分負荷を確認した。完全な実行票、終了コード、時刻、負荷は `target/batch111/regression/verified/`、全試験名と件数は同ディレクトリと `target/batch111/regression-summary.json`。
+
+TypeScript 5.9.3の `tsc -p crates/office-web/ui/tsconfig.json --outDir "$out"` で別ディレクトリへ再生成し、9個のJSを `cmp` で照合した。検証のコマンドは以下のとおり。製品のルートから、`target/batch111/regress-env.sh` の環境で実行した。デスクトップのGUIライブラリとWindowsクロス環境を含む実際の設定は `regress.sh`・`cross-clippy.sh` に記録した。
+
+```sh
+cargo build --offline --locked --release --workspace --bins
+cargo fmt --all --check
+cargo test --release --offline --locked --workspace -- --list
+cargo test --release --offline --locked --workspace --no-fail-fast
+cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+python3 -B crates/office-web/tests/smoke.py
+manifest=crates/office-desktop/Cargo.toml
+cargo fmt --manifest-path "$manifest" --all --check
+cargo test --offline --locked --manifest-path "$manifest"
+cargo test --offline --locked --manifest-path "$manifest" --no-default-features
+cargo clippy --offline --locked --manifest-path "$manifest" --all-targets -- -D warnings
+cargo clippy --offline --locked --manifest-path "$manifest" --no-default-features --all-targets -- -D warnings
+manifest=experiments/collab-proto/Cargo.toml
+cargo fmt --manifest-path "$manifest" --all --check
+cargo test --offline --locked --manifest-path "$manifest"
+cargo clippy --offline --locked --manifest-path "$manifest" --all-targets -- -D warnings
+cargo clippy --offline --locked --release --target x86_64-pc-windows-gnu -p office-mcp -p office-web -p office-inspect --bins -- -D warnings
+cargo clippy --offline --locked --release --target x86_64-pc-windows-gnu --manifest-path crates/office-desktop/Cargo.toml --bin office-desktop -- -D warnings
+(cd services/workflow-langgraph && "$batch_dir/../batch18/venv/bin/python" -B -m unittest discover -v -s tests)
+node --test --test-reporter=tap crates/office-web/tests/legacy-blocks.cjs
+node --test --test-reporter=tap crates/office-core/tests/*.test.cjs
+node --test --test-concurrency=1 --test-reporter=tap crates/office-web/tests/sheet-grid.cjs
+node --test --test-concurrency=1 --test-reporter=tap crates/office-web/tests/entrance.cjs
+```
+
+### 4道具の通し確認
+
+各道具は新しい一時フォルダーに同梱4文書を複写し、Chromiumで入口から作成した。先行計測で直前のGET応答を拾う競合が見つかったため、最終版のMCP計測器は保存を開始した要求オブジェクトから直接応答を取得する。指示書4.1の8段階で撮影し、未編集での退出、取り消し2回・やり直し1回と分岐、空の題名の拒否、題名変更、未保存での入口・戻る・PDF・別名保存の取り消し、保存後の履歴、再読込、改名・409・削除・復元を確認した。各道具の開始・終了時刻、各手順のPNG・撮影時刻・SHA-256、保存と復元のファイルSHA-256は `target/batch111/run-through/<道具>/result.json`。
+
+| 道具 | 開始〜終了（JST） | 手順の画像数 | pageerror / unhandledrejection | 道具ごとの結果 |
+| --- | --- | ---: | --- | --- |
+| JK文章 | 07:40:19.358〜07:40:28.149 | 11 | 0 / 0 | 段落2件に入力、順序変更、見出し削除。全取り消し後の保存は元ファイルとバイト一致。 |
+| JK表計算 | 07:40:30.313〜07:40:38.361 | 10 | 0 / 0 | 数量、明細の行追加と上移動、帳票への挿入、範囲貼り付け、幅151pxを操作。参照のB14とB15、値と幅の取り消し・やり直しを照合。 |
+| JKプレゼン | 07:40:40.546〜07:40:49.645 | 11 | 0 / 0 | 1枚から3枚へ追加、題名入力、上下移動と選択維持、2枚削除。残り1枚で削除不可。390×800で帯と本文が横幅内。 |
+| JK契約書 | 07:40:52.074〜07:41:09.584 | 11 | 0 / 0 | 1人目の押印、段落追加で印を隠す、全取り消しで印を再表示、再追加と保存時の無効化確認。記名押印欄の削除・上下移動は無効。 |
+
+### 未編集ファイルとPDFの実物
+
+Web APIで同梱の4文書を無編集保存し、元のファイルと比較した。`/api/pdf` の出力は第110のPDF実物とバイト単位で一致した。照合票と実物は `target/batch111/pdf/final/`。
+
+| 文書 | 未編集保存前後のSHA-256 | 第110と一致したPDFのSHA-256 |
+| --- | --- | --- |
+| JK文章 | `6b56357600bde8eb0f0faac6ebdb6a4b2fb2d90386109169876f076f92f63d06` | `c559579b45f6fd0d2d59006d1f136189ecb42b680bae4509f90ad0b4d7024b09` |
+| JK表計算 | `23c10093fb3d0f265e31affd9be0a3a0f43cd377c2e665ebc37800bd2b2a8581` | `8926547a0f0454f1629005525bbca0abc6e1be13c490bfb96781f5571498ce4d` |
+| JKプレゼン | `21b34e83d2ef4eb5cac5f06ce6fe8b9494ca5b10515b558c4ff1d279a86fcade` | `2a04c8d5ca56dd276c71db1dfbd98978f802ccbcfe40fbcbd68978ab2441458a` |
+| JK契約書 | `f0496dd64ba84500c82b1b9f307ce65ef3df4333598de8ebbd87fe1d554077bd` | `b9bc49cd1dad2ca0e9b6c5a0201ec77451afb1c8c27ecb77244ffb88639a8d35` |
+
+### 別端末の実画面9枚
+
+yokohama-gpu-01-ubuntuのChrome 158.0.8127.88から、案内のSSH転送を通してdev-01の入口を開いた。全9枚は同日、製品版 `63f9464532a035c9f3339d014ccadd4503140669`。端末で受け取ったJSとCSSの10ファイルも製品版とハッシュ照合した。原寸PNGと撮影票は `target/batch111/screens/`。
+
+| 画面 | 撮影日時（JST） | 寸法 | PNG SHA-256 |
+| --- | --- | --- | --- |
+| 入口と削除した文書（`01-entrance.png`） | 2026-12-16 07:25:11.035 | 1280×860 | `efd888b8664676431819f3bcb9644d07ab176cabefd2030dc01cdc101a513307` |
+| JK文章の段落操作（`02-document.png`） | 2026-12-16 07:25:02.822 | 1280×860 | `efd75dd0f8e45e4c8c6ca69f9b50d2d2687c0b8d7bbdd92799aa72c7ff5ded05` |
+| JK表計算の操作と履歴（`03-sheet.png`） | 2026-12-16 07:25:13.898 | 1280×860 | `5fb4c363565f3edb00825c0d3adac1be77a4e89259514a47c34e5e63cbab93c5` |
+| JKプレゼンのスライド操作（`04-slides.png`） | 2026-12-16 07:25:27.195 | 1280×860 | `9e684be9a7421c78af6796bc5d06db4d1fe71d08ae12b45e5dc753f00c2ba37d` |
+| JKプレゼンの小画面（`05-slides-phone.png`） | 2026-12-16 07:25:27.384 | 390×800 | `2a536a5bdec0b83874d5e4ce6f1480967b01cdeabb93f3e8969875219113705a` |
+| 変更中の契約書と非表示の印（`06-contract.png`） | 2026-12-16 07:25:35.916 | 1280×860 | `961dbd5c1179dea87b41070e3641a6937d42a017f9da160d1d56b3f2065576ba` |
+| 1人押印した署名画面（`07-signing.png`） | 2026-12-16 07:25:35.227 | 1280×860 | `5541d95858ff3bc1e8d567e2b88d4d2315dd644e95bb8b412ca8d046a9eb6e3b` |
+| 題名の編集（`08-title.png`） | 2026-12-16 07:25:07.273 | 1280×860 | `822606bdfe5ff173cf825cc53d81d5501d6468e6f2fedef2c4638e763ce1d364` |
+| 未保存での別名保存の確認（`09-unsaved.png`） | 2026-12-16 07:25:07.968 | 1280×860 | `b27e7d0672c5a5a8ae193e05a65887629d5e9f71d458696af4753ede1a9058e4` |
+
+### 留意事項と独立判定
+
+| 留意 | 第111の結果 |
+| --- | --- |
+| 第109-1　確認から保存までの間の押印 | 本人確認・送付バッチへの申し送りを継続。 |
+| 第109-2　署名取得と保存のロック | 契約書を開いたまま5秒周期の実GETに重ね、同じフォルダーの `週次報告サンプル.jmd` を別プロセスの実MCPで更新。認証済み `doc_update_meta` の開始から応答まで **186.014 ms**、実測したGETの間隔 5004.0 ms、GETとの重なり 186.036 ms、HTTP 200、MCP版 1→2。測定票は `run-through/contract/result.json`。 |
+| 第109-3　PDFの淡緑 | 第112へ申し送り。 |
+| 第110-1　辺ごとの罫線上書き | 罫線編集を扱う後続に申し送り。 |
+| 第110-2　明細の復元値 | 行・列・幅の検査、通常値と発行済み例外の復元、古い照合値と不正値の拒否を確認。 |
+| 第110-3　表計算の帯の配色 | 道具色、押下・無効・フォーカス枠と左右の余白を適用。明細先頭の上移動が無効、下移動が有効な状態を実画面に記録。 |
+
 ### 要確認
 
-設計の正本は `target/batch111/INSTRUCTIONS.md`。第109留意2は、署名状態取得と実際のMCP保存を並行させて測定する。
+今回のMCP保存は応答まで1秒未満で、1秒以上の待ちは発生しなかった。進行管理への新しい設計判断は0件。
+
+提出時のHEAD・origin/main・リモートmainは `target/batch111/push-verification.json`、ローカル・リモート・判定側の取得版の照合は `target/batch111/checker-fetch.json`、判定後の最終版は `target/batch111/review-verification.json` に記録する。独立判定の正本は `docs/REVIEW_BATCH111.md`。
