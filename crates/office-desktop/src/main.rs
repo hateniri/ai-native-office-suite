@@ -14,7 +14,7 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 use tauri::{
-    AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewEvent, WebviewUrl, WebviewWindow,
+    AppHandle, DragDropEvent, Manager, RunEvent, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 
@@ -315,20 +315,20 @@ fn main() {
                 }
             }
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 if let Some(view) = window.get_webview_window("main") {
                     api.prevent_close();
                     send_menu(&view, "close");
                 }
             }
-        })
-        .on_webview_event(|webview, event| {
-            if let WebviewEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+            // Wry dispatches a drop on the single main WebView as a window event.
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 if let Some(path) = paths.first() {
-                    external(webview.app_handle(), path.to_owned());
+                    external(window.app_handle(), path.to_owned());
                 }
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             pick_location,

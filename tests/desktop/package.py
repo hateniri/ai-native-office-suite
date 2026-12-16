@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import plistlib
@@ -31,6 +32,17 @@ def verify(path, tree, kind):
     (fontdir,) = (
         p.parent for p in tree.rglob("OFL-1.1.txt") if p.parent.name == "fonts"
     )
+    expected_id = "jp.co.datavault.office"
+    display_name = "JKオフィス"
+    with (
+        main.open("rb") as binary,
+        mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as image,
+    ):
+        assert image.find(expected_id.encode()) >= 0, (
+            main,
+            "packaged Tauri identifier",
+        )
+    metadata = []
     if kind == "deb":
         assert run("dpkg-deb", "-f", path, "Package") == "jk-office"
     if kind in ("deb", "appimage"):
@@ -40,15 +52,16 @@ def verify(path, tree, kind):
             if p.is_file() and not p.is_symlink() and "applications" in p.parts
         )
         content = desktop.read_text()
-        metadata = ET.parse(
+        component = ET.parse(
             next(tree.rglob("jp.co.datavault.office.metainfo.xml"))
         ).getroot()
         assert (
-            metadata.findtext("id") == "jp.co.datavault.office"
-            and metadata.findtext("name") == "JKオフィス"
+            component.findtext("id") == "jp.co.datavault.office"
+            and component.findtext("name") == "JKオフィス"
         )
-        assert metadata.findtext("launchable") == desktop.name
+        assert component.findtext("launchable") == desktop.name
         mime = next(tree.rglob("jp.co.datavault.office.xml")).read_text()
+        metadata.extend([content, ET.tostring(component, encoding="unicode"), mime])
         assert all(
             f'pattern="*.{suffix}"' in mime for suffix in ("jmd", "jsheet", "jslide")
         )
@@ -70,10 +83,12 @@ def verify(path, tree, kind):
             command,
             env=dict(os.environ, JK_CHECK_EXE=str(main)),
         )
-        assert actual == "JKオフィス", actual
+        assert actual == display_name, actual
+        metadata.append(actual)
     if kind == "dmg":
         info = plistlib.loads((main.parent.parent / "Info.plist").read_bytes())
-        assert info["CFBundleIdentifier"] == "jp.co.datavault.office"
+        metadata.append(plistlib.dumps(info).decode())
+        assert info["CFBundleIdentifier"] == expected_id
         assert info.get("CFBundleDisplayName", info["CFBundleName"]) == "JKオフィス"
         assert info["CFBundleExecutable"] == "jk-office"
         assert {
@@ -81,6 +96,9 @@ def verify(path, tree, kind):
             for item in info["CFBundleDocumentTypes"]
             for s in item["CFBundleTypeExtensions"]
         } >= {"jmd", "jsheet", "jslide"}
+    obsolete = ("文書エディター", "Office Editor", "org.example")
+    counts = {name: sum(value.count(name) for value in metadata) for name in obsolete}
+    assert metadata and not any(counts.values()), counts
     # Preserve the entire extracted file set. Only move the canonical resource
     # directory to the relative location expected by the batch-112 scanner.
     with tempfile.TemporaryDirectory() as view:
@@ -101,6 +119,9 @@ def verify(path, tree, kind):
                 shutil.copyfile(source, dest)
         found = inspect(root)
     return dict(
+        identifier=expected_id,
+        display_name=display_name,
+        obsolete_metadata_matches=counts,
         executable=main.relative_to(tree).as_posix(),
         sidecar=sidecar.relative_to(tree).as_posix(),
         font_directory=fontdir.relative_to(tree).as_posix(),

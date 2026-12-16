@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -375,6 +376,81 @@ def window_lifecycle(d, created):
     )
 
 
+def drag_file(d, path):
+    source = subprocess.Popen(
+        ["/usr/bin/python3", "-B", ROOT / "tests/desktop/drag_source.py", path],
+        env=d.env,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        main = d.window()
+
+        def source_window():
+            matches = subprocess.run(
+                [
+                    "xdotool",
+                    "search",
+                    "--onlyvisible",
+                    "--name",
+                    "^JK file drop fixture$",
+                ],
+                text=True,
+                capture_output=True,
+            )
+            return matches.stdout.strip()
+
+        button = until(source_window)
+        xdo("windowmove", main, 0, 0)
+        xdo("windowmove", button, 1390, 180, "windowraise", button)
+        xdo("mousemove", "--window", button, 65, 35, "mousedown", 1)
+        time.sleep(0.25)
+        for x in (1440, 1410, 1300, 1190, 1080, 950, 850, 800):
+            xdo("mousemove", x, 275)
+            time.sleep(0.12)
+        xdo("mouseup", 1)
+        output, _ = source.communicate(timeout=15)
+        assert source.returncode == 0 and "uri-sent" in output
+    finally:
+        if source.poll() is None:
+            source.terminate()
+            source.wait(timeout=5)
+
+
+def check_drops(d, name):
+    other = d.profile / "ドロップの確認"
+    other.mkdir()
+    target = other / "関連文書.jmd"
+    shutil.copyfile(d.folder / name, target)
+    drag_file(d, target)
+    d.ready("document")
+    d.wait(
+        "document.querySelector('#filename').textContent===arguments[0]", target.name
+    )
+    invalid = other / "対象外.txt"
+    invalid.write_text("試験ファイル")
+    drag_file(d, invalid)
+    d.wait(
+        "document.querySelector('#error').textContent.includes('この種類のファイルは開けません。')"
+    )
+    d.go("/")
+    d.ready()
+    d.wait(
+        "document.querySelector('#tools').textContent.includes(arguments[0])",
+        target.name,
+    )
+    d.stop()
+    d.start()
+    d.ready()
+    d.wait(
+        "document.querySelector('#tools').textContent.includes(arguments[0])",
+        target.name,
+    )
+    return dict(
+        opened=target.name, rejected=invalid.name, parent_restored_after_restart=True
+    )
+
+
 def overview(d, control, out, web):
     created, parity = create_templates(d, web)
     same_packs = round_trip_pack(d, created["sheet"], web)
@@ -391,6 +467,7 @@ def overview(d, control, out, web):
         ).hexdigest(),
         removed_pack_list=[],
         signing_post=result,
+        drops=check_drops(d, created["document"]),
         close_choices=3,
         conflict_stayed_open=True,
         restart_undo_disabled=True,
