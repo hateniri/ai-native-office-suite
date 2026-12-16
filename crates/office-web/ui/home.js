@@ -1,4 +1,4 @@
-import { element, nameDialog, request, toolNames } from "./dom.js";
+import { desktop, nativeShell, element, nameDialog, request, toolNames } from "./dom.js";
 const tools = [
     { tool: "document", purpose: "報告書や議事録など、文章の書類", create: "新しい文章を作る", file: "週次報告",
         icon: "M6 3h9l4 4v14H6zM9 10h7M9 13.5h7M9 17h5" },
@@ -130,3 +130,19 @@ async function refresh() {
 }
 // Returning with the back button must show the latest names and times.
 window.addEventListener("pageshow", () => void refresh());
+if (desktop) {
+    document.title = "JKオフィス";
+    const chooseTool = () => document.querySelector(".tool .create")?.focus();
+    const shell = nativeShell({
+        dirty: () => false, save: async () => true, action: command => { if (command === "new")
+            chooseTool(); },
+        error: e => { errorBox.textContent = String(e); errorBox.hidden = false; }
+    });
+    const choose = document.querySelector("#choose-folder");
+    choose.hidden = false;
+    choose.onclick = () => { void shell?.open("folder"); };
+    if (location.hash === "#new") {
+        history.replaceState(null, "", "/");
+        void refresh().then(chooseTool);
+    }
+}

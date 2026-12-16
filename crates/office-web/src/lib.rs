@@ -3,8 +3,9 @@ mod http;
 mod library;
 mod signing;
 
+pub use ::http::{Request, Response};
 pub use document::{Editor, Error as EditorError, Evaluation, SaveRequest, View, create_sample};
-pub use http::{Access, Site};
+pub use http::{Access, DESKTOP_ORIGIN, DESKTOP_WEB_ORIGIN, Site, desktop_request};
 pub use library::Library;
 pub use office_core::fonts::FontFile;
 use std::io::{self, BufRead, Write};

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-jk-jmd"><comment>JK文章・JK契約書</comment><glob pattern="*.jmd"/></mime-type>
+  <mime-type type="application/x-jk-jsheet"><comment>JK表計算</comment><glob pattern="*.jsheet"/></mime-type>
+  <mime-type type="application/x-jk-jslide"><comment>JKプレゼン</comment><glob pattern="*.jslide"/></mime-type>
+</mime-info>

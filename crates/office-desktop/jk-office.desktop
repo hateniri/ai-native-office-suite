@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=JKオフィス
+Comment=文章・表計算・プレゼン・契約書の編集
+Exec=jk-office %F
+Icon=jk-office
+Terminal=false
+Categories=Office;
+StartupWMClass=jk-office
+MimeType=application/x-jk-jmd;application/x-jk-jsheet;application/x-jk-jslide;

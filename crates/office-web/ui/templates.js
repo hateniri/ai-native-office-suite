@@ -1,4 +1,4 @@
-import { element } from "./dom.js";
+import { element, workspaceFetch } from "./dom.js";
 export function setupTemplates(base) {
     const panel = document.querySelector("#templates");
     const list = document.querySelector("#pack-list");
@@ -7,7 +7,7 @@ export function setupTemplates(base) {
     const api = base + "/api/templates";
     panel.hidden = false;
     async function request(url, options) {
-        const response = await fetch(url, options);
+        const response = await workspaceFetch(url, options);
         const result = await response.json();
         if (!response.ok)
             throw new Error(result.error || response.statusText);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>文書エディター</title>
+  <title>JKオフィス</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -13,7 +13,7 @@
   <header class="appbar">
     <div class="toolbar">
       <a id="home" href="/" hidden>一覧へ</a>
-      <div class="identity"><span class="file-icon" aria-hidden="true"></span><span id="tool-name">文書エディター</span></div>
+      <div class="identity"><span class="file-icon" aria-hidden="true"></span><span id="tool-name">JKオフィス</span></div>
       <span id="filename"></span>
       <details id="file-menu" class="menu" hidden>
         <summary>ファイル</summary>
@@ -24,8 +24,6 @@
       </details>
       <div class="actions">
         <div class="edit-tools history-tools" id="history-tools" hidden><button type="button" id="undo" disabled>元に戻す</button><button type="button" id="redo" disabled>やり直す</button></div>
-        <button id="open-file" type="button" hidden>開く</button>
-        <button id="open-sample" type="button" hidden>見積書サンプル</button>
         <div class="modes" role="group" aria-label="表示モード">
           <button id="read" type="button" aria-pressed="true" disabled>閲覧</button>
           <button id="edit" type="button" aria-pressed="false" disabled>編集</button>
@@ -35,6 +33,7 @@
         <button id="save" type="button" disabled>保存</button>
       </div>
     </div>
+    <button id="open-pdf" type="button" hidden>PDF を開く</button>
     <div id="receipt" role="status" hidden>保存した文書のハッシュ <code id="hash"></code><div id="signing-save-notice" hidden></div></div>
     <div id="error" role="alert" hidden></div>
   </header>

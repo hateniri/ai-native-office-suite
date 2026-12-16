@@ -1,0 +1,21 @@
+{
+  "productName": "jk-office",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "desktopTemplate": "jk-office.desktop",
+        "section": "editors",
+        "files": {
+          "/usr/share/mime/packages/jp.co.datavault.office.xml": "jk-office-mime.xml",
+          "/usr/share/metainfo/jp.co.datavault.office.metainfo.xml": "jp.co.datavault.office.metainfo.xml"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/share/mime/packages/jp.co.datavault.office.xml": "jk-office-mime.xml",
+          "/usr/share/metainfo/jp.co.datavault.office.metainfo.xml": "jp.co.datavault.office.metainfo.xml"
+        }
+      }
+    }
+  }
+}

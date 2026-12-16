@@ -1,28 +1,32 @@
 [package]
 name = "office-desktop"
+default-run = "jk-office"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 
 [[bin]]
-name = "office-desktop"
+name = "jk-office"
 path = "src/main.rs"
 required-features = ["gui"]
 
 [features]
 default = ["gui", "custom-protocol"]
-gui = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog"]
+gui = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:tauri-plugin-single-instance", "dep:open", "dep:gtk"]
 custom-protocol = ["tauri?/custom-protocol"]
 
 [dependencies]
 office-web = { path = "../office-web" }
-serde = { version = "1", features = ["derive"] }
-tauri = { version = "2", optional = true }
-tauri-plugin-dialog = { version = "2", optional = true }
-
-[build-dependencies]
-tauri-build = { version = "2", optional = true }
-
-[dev-dependencies]
+url = "2"
 serde_json = "1"
 tempfile = "3"
+open = { version = "5", optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+tauri = { version = "2", optional = true , features = [] }
+tauri-plugin-dialog = { version = "2", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", features = ["v3_24"], optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true , features = [] }

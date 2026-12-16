@@ -19,6 +19,7 @@ interface Host {
   /** The marks in the document changed. */
   changed(): void;
   failed(error: unknown): void;
+  readOnly?: boolean;
 }
 
 const when = new Intl.DateTimeFormat("ja-JP", {month:"long", day:"numeric", hour:"2-digit", minute:"2-digit"});
@@ -190,6 +191,16 @@ export class SigningPanel {
     this.reload.hidden = !this.needsReload;
     this.message.textContent = this.needsReload ? "この契約書は他の画面で更新されています。最新の本文を読み直してから署名してください。"
       : dirty ? `本文を変更中です。保存すると、記名押印済みの${this.signedCount}人分が無効になります。` : "";
+    if (this.host.readOnly) {
+      const message = state.stale ? "署名を始めた後に内容が変わったため、これまでの記録は無効です。" :
+        !state.started ? "記名押印はまだ始まっていません。" :
+        state.signers.every(s => s.signed_at) ? "全員の記名押印がそろいました。" : "記名押印の途中です。";
+      const list = element("ul", undefined, "steps");
+      for (const signer of state.signers) list.append(element("li", signer.name + "　" +
+        (state.stale ? "無効" : signer.signed_at ? signed(signer.signed_at) : "未押印")));
+      this.element.replaceChildren(element("h2", "記名押印の状態"), element("p",message), list);
+      return;
+    }
     const next = state.signers.findIndex(s => !s.signed_at);
     const showOrder = !state.started || (this.choosingOrder && this.needsReload);
     const title = element("h2", showOrder ? "署名の順番を決める" : state.stale ? "契約書が変わりました"

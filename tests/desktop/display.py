@@ -1,0 +1,199 @@
+"""Run batch 112's browser measurements against real WebKitGTK DOM nodes."""
+
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+
+from check import FILES, ROOT, api, dirty, native_button, native_item, open_file
+from driver import Desktop, until, xdo
+
+
+def original_function(name):
+    # The browser acceptance file is an executable. Import its actual function
+    # declarations without executing its Playwright runner or editing a 112 test.
+    src = (ROOT / "tests/display/browser.cjs").read_text()
+    start = re.search(r"^(?:async )?function " + name + r"\(", src, re.M)
+    if not start:
+        raise ValueError("missing display check " + name)
+    return src[start.start() : src.index("\n}", start.end()) + 2]
+
+
+def measure(d, tool):
+    metric = d.js(original_function("measure") + ";return measure(arguments[0]);", tool)
+    assert not metric["issue"], metric
+    helpers = """
+    const engine='webkit';
+    const page={locator:selector=>({first(){return this},evaluate(f){return f(document.querySelector(selector))}})};
+    const assert={ok:(v,why)=>{if(!v)throw Error(why)},equal:(a,b)=>{if(a!==b)throw Error(a+' != '+b)}};
+    """
+    face = d.js(
+        helpers
+        + original_function("physicalFaces")
+        + ";const done=arguments[1];physicalFaces(page,arguments[0]).then(done,e=>done({error:String(e)}));",
+        metric["font_selector"],
+        asynchronous=True,
+    )
+    assert face["loaded"] and face["distinguishable"], face
+    metric["actual"] = face
+    if tool == "slides":
+        view = api(d, "api/document")
+        metric["slides"] = []
+        for i in range(len(view["slides"])):
+            d.js(
+                "document.querySelectorAll('.deck-thumb button')[arguments[0]].click()",
+                i,
+            )
+            result = d.js(
+                helpers
+                + original_function("board")
+                + ";const done=arguments[2];board(page,arguments[0],arguments[1]).then(done,e=>done({error:String(e)}));",
+                view,
+                i,
+                asynchronous=True,
+            )
+            assert "slots" in result, result
+            metric["slides"].append(result)
+    return metric
+
+
+def bounds(w):
+    text = subprocess.check_output(["xwininfo", "-id", str(w)], text=True)
+    return [
+        int(re.search(pattern, text)[1])
+        for pattern in (
+            r"Absolute upper-left X:\s*(-?\d+)",
+            r"Absolute upper-left Y:\s*(-?\d+)",
+            r"Width:\s*(\d+)",
+            r"Height:\s*(\d+)",
+        )
+    ]
+
+
+def shots(d, out, size, revision):
+    width, height = size
+    listing = []
+    d.go("/")
+    d.ready()
+    main = d.window()
+    xdo("windowactivate", "--sync", main)
+    xdo("key", "alt+F10")
+    time.sleep(0.35)
+
+    def snap(name):
+        time.sleep(0.4)
+        path = out / f"{width}x{height}-{name}.png"
+        subprocess.run(["scrot", "-o", path], check=True)
+        blob = path.read_bytes()
+        assert struct.unpack(">II", blob[16:24]) == (width, height), path
+        listing.append(
+            dict(
+                name=name,
+                file=path.name,
+                width=width,
+                height=height,
+                commit=revision,
+                captured=datetime.now(timezone.utc).isoformat(),
+                sha256=hashlib.sha256(blob).hexdigest(),
+            )
+        )
+
+    snap("home")
+    for tool, name in FILES.items():
+        open_file(d, name, tool)
+        snap(tool)
+    open_file(d, FILES["document"], "document")
+    w = d.window()
+    left, top, _, _ = bounds(w)
+    xdo("mousemove", left + 28, top + 12, "click", 1)
+    time.sleep(0.2)
+    native_item("開く", "MENU_ITEM")
+    snap("native-menu")
+    xdo("key", "Escape")
+    d.click("#edit")
+    d.pointer("#blocks textarea", 3)
+    native_item("コピー", "MENU_ITEM")
+    snap("edit-context")
+    xdo("key", "Escape")
+    dirty(d, "閉じる前の入力")
+    xdo("key", "alt+F4")
+    native_button("保存して閉じる", False)
+    snap("close-confirm")
+    native_button("キャンセル")
+    d.click("#save")
+    d.wait("!document.querySelector('#receipt').hidden")
+    d.click("#export-pdf")
+    until(
+        lambda: (
+            subprocess.run(
+                ["xdotool", "search", "--onlyvisible", "--name", "^PDF に書き出す$"],
+                capture_output=True,
+            ).returncode
+            == 0
+        )
+    )
+    snap("pdf-chooser")
+    xdo("key", "Escape")
+    open_file(d, FILES["slides"], "slides")
+    d.click(".deck-play")
+    d.wait("!!document.querySelector('.deck-player[open]')")
+    snap("fullscreen")
+    xdo("key", "Escape")
+    (out / f"screens-{width}.json").write_text(
+        json.dumps(listing, indent=2, ensure_ascii=False) + "\n"
+    )
+    return listing
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--screens", nargs=2, type=int)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Desktop(args.binary, tmp, out)
+        d.folder.mkdir(parents=True, exist_ok=True)
+        for name in FILES.values():
+            shutil.copy2(ROOT / "tests/fixtures/display" / name, d.folder / name)
+        try:
+            d.start()
+            d.ready()
+            if args.screens:
+                commit = (
+                    os.environ.get("JK_PRODUCT_REV")
+                    or subprocess.check_output(
+                        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                    ).strip()
+                )
+                shots(d, out, tuple(args.screens), commit)
+            else:
+                rows = []
+                for width, height in [(1280, 640), (1536, 784)]:
+                    d.dimensions(width, height)
+                    for tool, name in FILES.items():
+                        print(f"Measuring {width}x{height} {tool}", flush=True)
+                        open_file(d, name, tool)
+                        row = measure(d, tool)
+                        assert (row["width"], row["height"]) == (width, height), row
+                        rows.append(row)
+                (out / "display.json").write_text(
+                    json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
+                )
+                print("8 native views; violations", sum(len(r["issue"]) for r in rows))
+        finally:
+            d.stop()
+
+
+if __name__ == "__main__":
+    main()

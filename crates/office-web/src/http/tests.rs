@@ -145,7 +145,7 @@ fn removing_an_unknown_pack_returns_404_with_its_id_and_reason() {
 fn serves_the_bundled_ui_and_document_model() {
     let sample = Sample::new(REPORT);
     for (path, expected) in [
-        ("/", "文書エディター"),
+        ("/", "JKオフィス"),
         ("/app.js", "/api/document"),
         ("/sheets.js", "SheetGrid"),
         ("/grid.js", "parseInput"),

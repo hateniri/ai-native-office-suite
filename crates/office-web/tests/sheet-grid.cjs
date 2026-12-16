@@ -331,62 +331,17 @@ test("refused and failed calculations never hide behind an old result", async t 
 });
 
 test("the desktop entry opens the sample and evaluates through its commands", async t => {
-    const s = await open(t), {page, url} = s;
-    const fontNames = [
-        "NotoSansCJKjp-Regular.otf", "NotoSansCJKjp-Bold.otf",
-        "NotoSerifCJKjp-Regular.otf", "NotoSerifCJKjp-Bold.otf",
-    ];
-    const documentCommands = ["current_document", "open_sample", "evaluate_document", "save_document"];
-    await page.exposeFunction("forward", async (command, args) => {
-        switch (command) {
-        case "body_font":
-            assert.ok(fontNames.includes(args.name), "unregistered font: " + args.name);
-            return fs.readFile(path.join(__dirname, "../../office-pdf/assets", args.name), "base64");
-        case "current_document":
-            return null;
-        case "open_sample":
-        case "evaluate_document":
-        case "save_document": {
-            const endpoint = command === "evaluate_document" ? "api/evaluate" : "api/document";
-            const reply = await fetch(url + endpoint, args.request && {
-                method: "POST", body: JSON.stringify(args.request), headers: {"Content-Type": "application/json"},
-            });
-            return {...await reply.json(), selection: 1};
-        }
-        default:
-            throw new Error("unregistered desktop command: " + command);
-        }
-    });
-    await page.addInitScript(() => {
-        window.calls = [];
-        window.__TAURI__ = {core: {invoke: async (command, args = {}) => {
-            window.calls.push({command, name: args.name});
-            const result = await window.forward(command, args);
-            if (command !== "body_font") return result;
-            // Base64 crosses the Playwright binding. The real Tauri command returns an ArrayBuffer.
-            const binary = atob(result);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-            return bytes.buffer;
-        }}};
-    });
-    await page.reload();
-    await page.locator("#status", {hasText: "「見積書サンプル」を選んでください"}).waitFor();
-    await page.locator("#open-sample").click();
-    await shows(s.figure("見積合計"), "¥631,702");
-    await s.press("ArrowRight");
-    await page.keyboard.type("3");
-    await s.press("Enter");
-    await shows(s.cell(1, "F"), "¥105,000");
-    await s.save();
-    assert.ok(await page.locator("#error").isHidden());
-    assert.ok(await s.figure("見積合計").isVisible());
-    const calls = await page.evaluate(() => window.calls);
-    const allowedCommands = [...documentCommands, "body_font"];
-    assert.deepEqual(calls.filter(c => !allowedCommands.includes(c.command)), []);
-    assert.equal(calls.length, 8);
-    assert.deepEqual(calls.filter(c => c.command !== "body_font").map(c => c.command), documentCommands);
-    assert.deepEqual(calls.filter(c => c.command === "body_font").map(c => c.name).sort(), [...fontNames].sort());
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "office-real-desktop-"));
+    t.after(() => fs.rm(dir, {recursive:true, force:true}));
+    const root = path.resolve(__dirname, "../../..");
+    const binary = process.env.OFFICE_DESKTOP_BIN || path.join(root,"crates/office-desktop/target/release/jk-office");
+    const runner = spawn("bash", [path.join(root,"tests/desktop/run.sh"),binary,dir,"--sample"], {stdio:"inherit"});
+    const [code, signal] = await once(runner,"exit");
+    assert.deepEqual([code,signal],[0,null]);
+    const result = JSON.parse(await fs.readFile(path.join(dir,"e2e.json"),"utf8"));
+    assert.equal(result.sample,"見積書サンプル.jsheet");
+    assert.equal(result.live_total,"¥105,000");
+    assert.match(result.saved_sha256,/^[0-9a-f]{64}$/);
 });
 
 test("rectangular selection and quoted TSV round-trip across reversed selections and empty rows", async () => {

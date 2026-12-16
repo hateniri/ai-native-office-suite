@@ -1,4 +1,4 @@
-import {element} from "./dom.js";
+import {element, workspaceFetch} from "./dom.js";
 
 interface Template {
   title:string; template_id:string; fields:{name:string; required:boolean}[];
@@ -21,7 +21,7 @@ export function setupTemplates(base: string): void {
   panel.hidden = false;
 
   async function request(url:string, options?:RequestInit) {
-    const response = await fetch(url, options);
+    const response = await workspaceFetch(url, options);
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || response.statusText);
     return result;

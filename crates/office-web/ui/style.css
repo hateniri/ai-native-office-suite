@@ -482,3 +482,11 @@ body:not(.sheet-mode, .slides-mode) :is(#title, #description, #blocks),
 @media print { .deck-play, .deck-player { display: none !important; } }
 
 .deck-canvas .slide-image { display: block; width: min(100%, calc(var(--image-width) * var(--logical-px))); height: auto; }
+
+/* The native window chrome and commands stay fixed while the document remains selectable. */
+html.native body { -webkit-user-select:none; user-select:none; overscroll-behavior:contain; }
+html.native #blocks, html.native .grid, html.native .deck-canvas, html.native .document-header,
+html.native input, html.native textarea { -webkit-user-select:text; user-select:text; }
+html.native :is(.appbar, .toolbar, .identity, .block-tools, .notice, button, summary) {
+  -webkit-user-select: none; user-select: none;
+}

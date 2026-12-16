@@ -57,8 +57,8 @@ async function open(t, viewport = {width: 1280, height: 860}, copySamples = fals
     page.on("dialog", d => { page.asked.push(d.message()); return page.answer ? d.accept() : d.dismiss(); });
     await page.goto(url);
     await page.locator(".files a").nth(3).waitFor();
-    assert.equal(await page.title(), "文書の一覧 ｜ 文書エディター");
-    assert.equal(await page.locator(".identity").innerText(), "文書エディター");
+    assert.equal(await page.title(), "文書の一覧 ｜ JKオフィス");
+    assert.equal(await page.locator(".identity").innerText(), "JKオフィス");
     return {
         page, dir, url,
         enter: async tool => {

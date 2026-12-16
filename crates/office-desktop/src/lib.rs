@@ -1,88 +1,129 @@
-use office_web::{Editor, Evaluation, SaveRequest, View};
-use serde::Serialize;
+use office_web::{DESKTOP_ORIGIN, Editor, Library, Request, Response, desktop_request};
 use std::{
-    path::Path,
-    sync::{Mutex, MutexGuard},
+    borrow::Cow,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
 };
+use tempfile::NamedTempFile;
 
-#[derive(Debug, Serialize)]
-pub struct OpenDocument {
-    selection: u64,
-    #[serde(flatten)]
-    view: View,
+pub const APP_NAME: &str = "JKオフィス";
+pub type SchemeResponse = Response<Cow<'static, [u8]>>;
+
+pub struct Workspace {
+    library: Library,
+    folder: PathBuf,
+    config: PathBuf,
+    generation: u64,
 }
 
-#[derive(Default)]
-struct ActiveFile {
-    selection: u64,
-    editor: Option<Editor>,
-}
-
-/// The single editor window may save only the file selected by its native picker.
-#[derive(Default)]
-pub struct Documents(Mutex<ActiveFile>);
-
-impl Documents {
-    fn active(&self) -> Result<MutexGuard<'_, ActiveFile>, String> {
-        self.0
-            .lock()
-            .map_err(|_| "文書の状態を取得できませんでした。".into())
-    }
-
-    pub fn open(&self, path: &Path) -> Result<OpenDocument, String> {
-        let (editor, view) = Editor::open_with_view(path)
-            .map_err(|e| format!("{} を開けませんでした。{e}", path.display()))?;
-        let mut active = self.active()?;
-        active.selection += 1;
-        active.editor = Some(editor);
-        Ok(OpenDocument {
-            selection: active.selection,
-            view,
+impl Workspace {
+    pub fn restore(documents: &Path, config: &Path) -> Result<Self, String> {
+        let location = config.join("workspace.json");
+        let saved = fs::read(&location)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<PathBuf>(&b).ok());
+        let folder = saved
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(|| documents.join(APP_NAME));
+        let library = Library::open(&folder).map_err(|e| e.to_string())?;
+        Ok(Self {
+            library,
+            folder: folder.canonicalize().map_err(|e| e.to_string())?,
+            config: location,
+            generation: 1,
         })
     }
 
-    pub fn current(&self) -> Result<Option<OpenDocument>, String> {
-        let active = self.active()?;
-        active
-            .editor
-            .as_ref()
-            .map(|editor| {
-                let view = editor.get().map_err(|e| e.to_string())?;
-                Ok(OpenDocument {
-                    selection: active.selection,
-                    view,
-                })
-            })
-            .transpose()
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
-    /// Create the bundled estimate and make it the active file.
-    pub fn open_sample(&self, path: &Path) -> Result<OpenDocument, String> {
-        office_web::create_sample(path)
-            .map_err(|e| format!("{} を作成できませんでした。{e}", path.display()))?;
-        self.open(path)
-    }
-
-    pub fn evaluate(&self, selection: u64, request: &SaveRequest) -> Result<Evaluation, String> {
-        self.selected(selection, |editor| editor.evaluate(request))
-    }
-
-    pub fn save(&self, selection: u64, request: &SaveRequest) -> Result<OpenDocument, String> {
-        let view = self.selected(selection, |editor| editor.save(request))?;
-        Ok(OpenDocument { selection, view })
-    }
-
-    fn selected<T>(
-        &self,
-        selection: u64,
-        run: impl FnOnce(&Editor) -> Result<T, office_web::EditorError>,
-    ) -> Result<T, String> {
-        let active = self.active()?;
-        let editor = active.editor.as_ref().ok_or("先に文書を開いてください。")?;
-        // Two different files can have the same base revision (identical bytes).
-        if selection != active.selection {
-            return Err("開いている文書が切り替わりました。再読み込みしてください。".into());
+    /// A picker, OS association or drop supplies this path. Validate the
+    /// document before replacing the current folder or its persisted location.
+    pub fn activate(&mut self, selected: &Path, directory: bool) -> Result<String, String> {
+        let path = selected
+            .canonicalize()
+            .map_err(|e| format!("{} を開けませんでした。{e}", selected.display()))?;
+        let (folder, page) = if directory {
+            if !path.is_dir() {
+                return Err("フォルダーを選んでください。".into());
+            }
+            (path.as_path(), "/".into())
+        } else {
+            if !supported(&path) {
+                return Err("この種類のファイルは開けません。".into());
+            }
+            let parent = path
+                .parent()
+                .ok_or("ファイルの親フォルダーがありません。")?;
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or("ファイル名を読み取れません。")?;
+            Editor::open_with_view(&path).map_err(|e| e.to_string())?;
+            let mut url = url::Url::parse(DESKTOP_ORIGIN).expect("fixed application origin");
+            url.path_segments_mut()
+                .expect("hierarchical URL")
+                .extend(["files", name, ""]);
+            (parent, url.path().to_owned())
+        };
+        if self.folder != folder {
+            let next = Library::open(folder).map_err(|e| e.to_string())?;
+            self.remember(folder)?;
+            self.library = next;
+            self.folder = folder.to_owned();
+        } else if !self.config.is_file() {
+            self.remember(folder)?;
         }
-        run(editor).map_err(|e| e.to_string())
+        self.generation += 1;
+        Ok(page)
     }
+
+    fn remember(&self, folder: &Path) -> Result<(), String> {
+        let parent = self
+            .config
+            .parent()
+            .ok_or("設定の保存先を取得できません。")?;
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut file = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut file, folder).map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        file.persist(&self.config).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn handle(&self, request: Request<Vec<u8>>) -> SchemeResponse {
+        desktop_request(&self.library, self.generation, request)
+    }
+
+    pub fn pdf(&self, generation: u64, name: &str) -> Result<Vec<u8>, String> {
+        if self.generation != generation {
+            return Err("開いている文書が切り替わりました。".into());
+        }
+        self.library
+            .editor(name)
+            .and_then(|editor| editor.pdf())
+            .map_err(|e| e.to_string())
+    }
+}
+
+pub fn supported(path: &Path) -> bool {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| matches!(ext, "jmd" | "jsheet" | "jslide"))
+}
+/// The first argument names the executable. A relative association path is
+/// resolved in the sender's working directory, including on second launch.
+pub fn launch_file(
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+    cwd: &Path,
+) -> Option<PathBuf> {
+    args.into_iter()
+        .skip(1)
+        .find(|arg| !arg.to_string_lossy().starts_with('-'))
+        .map(|arg| cwd.join(arg))
 }

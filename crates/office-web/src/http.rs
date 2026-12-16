@@ -33,7 +33,14 @@ pub struct Access {
     pub origin: Option<String>,
 }
 
-impl Access {
+pub(super) trait Address {
+    fn allows(&self, host: &str, origin: Option<&String>) -> bool;
+    fn signing_read_only(&self) -> bool {
+        false
+    }
+}
+
+impl Address for Access {
     fn allows(&self, host: &str, origin: Option<&String>) -> bool {
         let port = self.port;
         let loopback = ["127.0.0.1", "localhost"].iter().any(|name| {
@@ -115,7 +122,7 @@ impl Reply {
     }
 }
 
-pub fn handle(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Reply {
+pub(super) fn handle(reader: &mut impl BufRead, site: Site<'_>, access: &impl Address) -> Reply {
     route(reader, site, access).unwrap_or_else(|err| {
         Reply::json(err.status, serde_json::json!(err).to_string().into_bytes())
     })
@@ -159,7 +166,7 @@ fn read_body(reader: &mut impl BufRead, headers: &Headers, limit: usize) -> Resu
     Ok(body)
 }
 
-fn percent_encoded(name: &str) -> String {
+pub(crate) fn percent_encoded(name: &str) -> String {
     name.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
@@ -200,7 +207,7 @@ fn pack_error(err: office_core::pack::Error) -> Error {
     Error::new(status, err)
 }
 
-fn route(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Result<Reply, Error> {
+fn route(reader: &mut impl BufRead, site: Site<'_>, access: &impl Address) -> Result<Reply, Error> {
     let mut remaining = MAX_HEADERS;
     let first = header_line(reader, &mut remaining)?;
     let mut words = first.split_whitespace();
@@ -233,6 +240,16 @@ fn route(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Result<R
             403,
             "この文書を開いたローカルのアドレスから操作してください。",
         ));
+    }
+    if access.signing_read_only()
+        && method == "POST"
+        && (path == "/api/signing"
+            || path
+                .strip_prefix("/files/")
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(_, tail)| tail == "api/signing"))
+    {
+        return Err(not_allowed());
     }
     if let Some(name) = path.strip_prefix("/fonts/") {
         let font = office_core::fonts::FontFile::body_file(name)
@@ -410,3 +427,6 @@ fn document_route(
 
 #[cfg(test)]
 mod tests;
+
+mod desktop;
+pub use desktop::{DESKTOP_ORIGIN, DESKTOP_WEB_ORIGIN, desktop_request};

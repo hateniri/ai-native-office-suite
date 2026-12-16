@@ -45,6 +45,7 @@ impl FontFile {
             [
                 parent.join("fonts"),
                 parent.join("../Resources/fonts"),
+                parent.join("../lib/jk-office/fonts"),
                 parent.join("../share/ai-native-office-suite/fonts"),
             ]
             .into_iter()

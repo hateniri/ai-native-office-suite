@@ -1,0 +1,84 @@
+name: Desktop
+on:
+  push:
+    branches: ["**"]
+    tags: ["batch-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/batch-')) && '["ubuntu-24.04","windows-2022","macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux desktop build and test tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2t64 webkit2gtk-driver xvfb openbox xdotool scrot strace dbus-x11 gir1.2-atspi-2.0 python3-gi python3-pil
+      - name: Install the bundle tool
+        run: npm install --global @tauri-apps/cli@2.13.0
+      - name: Build JKOffice and its PDF sidecar
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          NO_STRIP: '1'
+          PYTHONUTF8: '1'
+        run: python tools/desktop_package.py dist
+      - name: Check the installed files and shared original fonts
+        env:
+          PYTHONUTF8: '1'
+        run: python tests/desktop/package.py dist
+      - name: Upload distribution and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: JKOffice-${{ runner.os }}
+          path: dist/
+      - name: Build the Web reference and verify release features
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p evidence
+          cargo build --release --locked -p office-web
+          cargo tree --locked --manifest-path crates/office-desktop/Cargo.toml -e features > evidence/release-features.txt
+          if grep -E '(tauri|tauri-runtime-wry|wry) feature "devtools"' evidence/release-features.txt; then exit 1; fi
+      - name: Install Tauri WebDriver
+        if: runner.os == 'Linux'
+        run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Exercise the extracted desktop offline and trace connections
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p evidence installed
+          dpkg-deb -x dist/*.deb installed
+          sudo unshare --net bash -euc '
+            ip link set lo up
+            ip -o link show > "$1/evidence/interfaces.txt"
+            exec runuser -u "$2" -- env TAURI_DRIVER="$3" OFFICE_WEB_BIN="$1/target/release/office-web" JK_CONNECT_TRACE="$1/evidence/connect.log" bash "$1/tests/desktop/run.sh" "$1/installed/usr/bin/jk-office" "$1/evidence"
+          ' bash "$PWD" "$(id -un)" "$(command -v tauri-driver)"
+          python tests/desktop/connections.py evidence/connect.log evidence/connections.json
+      - name: Measure both native window sizes
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s '-screen 0 1700x1000x24' dbus-run-session -- bash -ec 'openbox >/dev/null 2>&1 & /usr/bin/python3 -B tests/desktop/display.py installed/usr/bin/jk-office evidence'
+          for size in '1280 640' '1536 784'; do
+            read -r width height <<< "$size"
+            xvfb-run -a -s "-screen 0 ${width}x${height}x24" dbus-run-session -- bash -ec 'openbox >/dev/null 2>&1 & /usr/bin/python3 -B tests/desktop/display.py installed/usr/bin/jk-office evidence --screens "$1" "$2"' bash "$width" "$height"
+          done
+      - name: Upload native measurements
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-evidence
+          path: evidence/

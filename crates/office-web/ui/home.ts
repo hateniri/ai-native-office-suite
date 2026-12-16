@@ -1,4 +1,4 @@
-import {element, nameDialog, request, toolNames, type Tool} from "./dom.js";
+import {desktop, nativeShell, element, nameDialog, request, toolNames, type Tool} from "./dom.js";
 
 interface Entry { name: string; title: string; modified: number; tool?: Tool; error?: string; }
 
@@ -117,3 +117,20 @@ async function refresh(): Promise<void> {
 }
 // Returning with the back button must show the latest names and times.
 window.addEventListener("pageshow", () => void refresh());
+
+
+if (desktop) {
+  document.title = "JKオフィス";
+  const chooseTool = () => document.querySelector<HTMLButtonElement>(".tool .create")?.focus();
+  const shell = nativeShell({
+    dirty:()=>false, save:async()=>true, action:command=>{if(command==="new") chooseTool();},
+    error:e=>{errorBox.textContent=String(e);errorBox.hidden=false;}
+  });
+  const choose = document.querySelector<HTMLButtonElement>("#choose-folder")!;
+  choose.hidden = false;
+  choose.onclick = () => { void shell?.open("folder"); };
+  if(location.hash === "#new") {
+    history.replaceState(null,"","/");
+    void refresh().then(chooseTool);
+  }
+}

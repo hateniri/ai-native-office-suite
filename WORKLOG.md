@@ -8960,3 +8960,20 @@ GitHubのジョブ注記は、アカウントの支払い失敗または利用�
 | `49736530083` | Linux WebKit | `webkit.json` | `5f61ec68f9284561abab34a3094a8f3b48df65f9a2b67864a1cb2b8e14fe0f1f` |
 
 3 OS照合の4件は `target/batch112/PUBLISH_RESULT.md` の完全値とも一致した。Linuxの2件は独立判定書の省略表記と末尾が異なるため、上表には取得したJSONの完全値を記載した。
+
+## 第113バッチ　デスクトップ版の完成（JKオフィス）
+
+2026-12-16 17:09 JST、dev-01 の1分負荷11.75で投入。専用クローンは `/tank/userdata/codex-tmp/batch113-source`。開始時の HEAD・origin/main・リモートmain は `b4150d924b1ebd469459dc2046ab4a780d409ced` で作業ツリーは clean。進行管理は、第112再判定OKの `08138a3` 以降が第112の記録追記だけであることを確認し、この起点を承認した。設計は翔太さんの指示によりClaude確定。待った工程の時刻と1分負荷は `target/batch113/QUEUE.md` に記録した。
+
+### 決定と変更した試験
+
+| 対象 | 第112の照合 | 第113の照合 |
+| --- | --- | --- |
+| sheet-grid.cjs の `the desktop entry opens the sample and evaluates through its commands` | 模擬IPCで見積書を開き、再計算・保存とフォント4原本の呼び出しを観察 | tauri-driver と WebKitWebDriver で配布実行ファイルを起動。入口から見積書を開き、本文4字体、入力後の計算、保存前後の実ファイルを観察 |
+| desktop/documents の `edit_and_reopen_report`・`edit_and_reopen_sheet`・`edit_and_reopen_slides` | ネイティブ文書命令による3形式の編集、既知ハッシュ、再オープン | 製品の作業フォルダーと独自スキームの GET・POST で同じ内容、ハッシュ、再オープン、未編集保存時のバイトを照合 |
+| `package_edit_and_revert_restores_every_byte`・`external_byte_change_conflicts_even_if_content_hash_is_unchanged` | パッケージの復元と外部変更の競合 | 同じZIP原本と外部変更を、実際のスキームの保存・読み戻しで照合 |
+| `failed_opens_keep_the_active_file_and_old_selections_cannot_save`・`sample_is_created_evaluated_and_saved_only_for_the_current_selection` | 選択世代、失敗時保持、サンプル作成・評価・保存 | OSファイル選択から使う製品の切り替え処理、ページの世代、フォルダーAPIでの新規作成、評価・保存を照合 |
+| `native_sheet_operations_keep_the_flat_inverse` | 選択文書への列幅操作とフラットな逆操作 | 試験名を維持。共通APIの編集1件につき1組の逆操作を受け、列幅の評価・保存・復元で元バイトに戻ることを照合 |
+| Web入口の試験2期待値と `serves_the_bundled_ui_and_document_model` の1期待値 | 旧製品名・旧ページ題 | 進行管理の回答2に従い「文書の一覧 ｜ JKオフィス」と「JKオフィス」に更新。試験名と残りの操作・主張を維持 |
+
+進行管理の回答3に従い、同梱4テンプレートから作る実ファイルを同じ版のWebと照合する。生成時に設定される文書ID（JMDはヘッダーの `id`、JSHEET・JSLIDEはトップレベルの `id`）と `created_at`・`updated_at` の各値を検証し、残りの全バイトを比較する。業種別パッケージは通常のファイル入力から取り込み、Webの一覧と照合して取り外す。業種別テンプレートに値を入れて文書を作る共通画面・APIは、バッチ未割当の後続となった。決定全文は `target/batch113/QUESTIONS.md` にある。

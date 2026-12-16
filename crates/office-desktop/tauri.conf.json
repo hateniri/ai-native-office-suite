@@ -1,26 +1,30 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Office Editor",
+  "productName": "JKオフィス",
+  "mainBinaryName": "jk-office",
   "version": "0.1.0",
-  "identifier": "org.example.office-editor",
-  "build": {
-    "frontendDist": "../office-web/ui"
-  },
+  "identifier": "jp.co.datavault.office",
+  "build": { "frontendDist": "../office-web/ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [
-      { "label": "main", "title": "文書エディター", "width": 1080, "height": 760 }
-    ],
+    "windows": [],
     "security": {
-      "capabilities": [
-        { "identifier": "editor", "windows": ["main"], "permissions": [] }
-      ],
+      "capabilities": [{"identifier":"editor","windows":["main"],"permissions":[]}],
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {
     "active": true,
-    "resources": {"../office-pdf/assets/*.otf": "fonts/", "../office-pdf/assets/OFL-1.1.txt": "fonts/OFL-1.1.txt"},
-    "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
+    "shortDescription": "JKオフィス",
+    "category": "Productivity",
+    "resources": {"../office-pdf/assets/*.otf":"fonts/","../office-pdf/assets/OFL-1.1.txt":"fonts/OFL-1.1.txt"},
+    "icon": ["icons/icon.png","icons/icon.icns","icons/icon.ico"],
+    "fileAssociations": [
+      {"ext":["jmd"],"name":"JK文章・JK契約書","mimeType":"application/x-jk-jmd","role":"Editor"},
+      {"ext":["jsheet"],"name":"JK表計算","mimeType":"application/x-jk-jsheet","role":"Editor"},
+      {"ext":["jslide"],"name":"JKプレゼン","mimeType":"application/x-jk-jslide","role":"Editor"}
+    ],
+    "windows": {"nsis":{"installMode":"currentUser","displayLanguageSelector":false,"languages":["Japanese"]}},
+    "macOS": {"bundleName":"JKオフィス"}
   }
 }
