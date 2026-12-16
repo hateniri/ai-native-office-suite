@@ -113,6 +113,24 @@ fn invoice_has_both_sheets_cell_coordinates_and_calculated_amounts() {
     assert!(!text[0].contains("未評価"));
 }
 
+fn bookmarks(pdf: &Path) -> Vec<(String, u32)> {
+    let doc = lopdf::Document::load(pdf).unwrap();
+    let pages = doc.get_pages();
+    doc.get_outlines(None, None, &mut Default::default())
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|item| {
+            let lopdf::Outline::Destination(dest) = item else {
+                panic!("expected a flat outline")
+            };
+            let title = lopdf::decode_text_string(dest.title().unwrap()).unwrap();
+            let id = dest.page().unwrap().as_reference().unwrap();
+            (title, *pages.iter().find(|(_, p)| **p == id).unwrap().0)
+        })
+        .collect()
+}
+
 #[test]
 fn slides_have_distinct_pages_and_no_speaker_notes() {
     let dir = tempdir().unwrap();
@@ -121,14 +139,18 @@ fn slides_have_distinct_pages_and_no_speaker_notes() {
     assert_eq!(text.len(), 2);
     contains(
         &text[0],
-        &[
-            "点検アプリ導入提案",
-            "現場で試す",
-            "初週は二つの現場で試します。",
-            "点検",
-            "てんけん",
-        ],
+        &["初週は二つの現場で試します。", "点検", "てんけん"],
     );
+    for unplaced in ["現場で試す", "点検アプリ導入提案"] {
+        assert!(!text[0].contains(unplaced));
+    }
+    assert_eq!(
+        bookmarks(&pdf),
+        vec![("現場で試す".into(), 1), ("次の判断".into(), 2)]
+    );
+    let rerun = cli(&dir.path().join("proposal.jslide"), &pdf);
+    assert!(rerun.status.success());
+    assert!(!String::from_utf8_lossy(&rerun.stderr).contains("欄の無い内容"));
     contains(&text[1], &["次の判断"]);
     assert!(!text[0].contains("次の判断"));
     assert!(!text[1].contains("現場で試す"));
@@ -318,11 +340,109 @@ fn slide_tables_keep_direct_and_nested_cell_text_on_the_same_slide() {
     let long = json!({"id": id(), "type": "paragraph", "content": [
         {"t": "text", "text": format!("{}最後の段落", "長い行\n".repeat(32))}
     ]});
+    deck["slides"][1]["layout"] = json!("title-and-body");
     deck["slides"][1]["blocks"] = json!([{"role": "body", "items": [table, long]}]);
     let pdf = generate(&dir, "table.jslide", &deck.to_string());
     let text = pages(&pdf);
     assert_eq!(text.len(), 2);
-    contains(&text[1], &["項目", "結果", "最後の段落"]);
+    contains(&text[1], &["項目", "結果"]);
+    assert!(!text[1].contains("最後の段落"));
+    let input = dir.path().join("table.jslide");
+    let bytes = fs::read(&input).unwrap();
+    assert!(std::str::from_utf8(&bytes).unwrap().contains("最後の段落"));
+    let check = office_pdf::slide_check(&office_core::load(&bytes).unwrap()).unwrap();
+    assert_eq!(check.overflow_slides, vec![2]);
+    let rerun = cli(&input, &pdf);
+    assert!(rerun.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&rerun.stderr).trim(),
+        "警告: 2枚目のスライドは文字が枠に収まらないため、収まる行までを出力しました。"
+    );
+}
+
+#[test]
+fn empty_hidden_titles_and_unplaced_roles_follow_the_board_and_outline() {
+    let dir = tempdir().unwrap();
+    let mut deck: Value = serde_json::from_str(PROPOSAL).unwrap();
+    deck["slides"][0]["title"] = json!(" ");
+    deck["slides"][0]["hidden"] = json!(true);
+    deck["slides"][0]["blocks"][0]["role"] = json!("unplaced");
+    let input = dir.path().join("unplaced.jslide");
+    let output = generate(&dir, "unplaced.jslide", &deck.to_string());
+    assert_eq!(
+        bookmarks(&output),
+        vec![("1枚目（非表示）".into(), 1), ("次の判断".into(), 2)]
+    );
+    assert!(!pages(&output)[0].contains("二つの現場"));
+    let run = cli(&input, &output);
+    assert!(run.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&run.stderr).trim(),
+        "警告: 1枚目のスライドには配置に欄の無い内容があるため、PDF に出力しませんでした。"
+    );
+    deck["slides"][0]["blocks"][0]["items"] = json!([]);
+    assert!(
+        office_pdf::slide_check(&office_core::load(deck.to_string().as_bytes()).unwrap())
+            .unwrap()
+            .unplaced_content_slides
+            .is_empty()
+    );
+}
+
+#[test]
+fn slide_images_and_table_rows_are_omitted_as_complete_elements() {
+    use office_core::{Document, PackageContents};
+    let mut source: Value = serde_json::from_str(PROPOSAL).unwrap();
+    source["slides"].as_array_mut().unwrap().truncate(1);
+    let bounds = json!({"x":100, "y":100, "w":600, "h":95});
+    source["layouts"][0]["placeholders"][0]["box"] = bounds;
+    let id = || office_core::Id::generate().unwrap();
+    let asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Z0.png";
+    let img = json!({"id":id(),"type":"image","attrs":{"src":asset,"alt":"試験図"}});
+    let table = json!({"id":id(),"type":"table","children":[
+        {"id":id(),"type":"table_row","children":[{"id":id(),"type":"table_cell","content":[{"t":"text","text":"FIRST"}]}]},
+        {"id":id(),"type":"table_row","children":[{"id":id(),"type":"table_cell","content":[{"t":"text","text":"SECOND\nOMITTED"}]}]}
+    ]});
+    let dir = tempdir().unwrap();
+    for (name, items, images, overflow) in [
+        ("image", json!([img.clone()]), 1, false),
+        ("table", json!([table.clone()]), 0, true),
+        ("remaining", json!([table, img]), 0, true),
+    ] {
+        source["slides"][0]["blocks"][0]["items"] = items;
+        let mut doc = office_core::load(source.to_string().as_bytes()).unwrap();
+        let Document::Slides(ref mut deck) = doc else {
+            unreachable!()
+        };
+        let mut package = PackageContents::default();
+        package.files.insert(
+            asset.into(),
+            include_bytes!("../../../tests/display/rectangle.png")
+                .as_slice()
+                .into(),
+        );
+        deck.package = Some(package);
+        let check = office_pdf::slide_check(&doc).unwrap();
+        assert_eq!(!check.overflow_slides.is_empty(), overflow);
+        let (bytes, n) = office_pdf::render(&doc).unwrap();
+        assert_eq!(n, 1);
+        let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+        let page = pdf.get_dictionary(pdf.get_pages()[&1]).unwrap();
+        let resources = pdf.get_dict_in_dict(page, b"Resources").unwrap();
+        let image_count = if resources.has(b"XObject") {
+            pdf.get_page_images(pdf.get_pages()[&1]).unwrap().len()
+        } else {
+            0
+        };
+        assert_eq!(image_count, images);
+        let file = dir.path().join(format!("{name}.pdf"));
+        fs::write(&file, bytes).unwrap();
+        if name != "image" {
+            let text = pages(&file);
+            contains(&text[0], &["FIRST"]);
+            assert!(!text[0].contains("SECOND") && !text[0].contains("OMITTED"));
+        }
+    }
 }
 
 #[test]

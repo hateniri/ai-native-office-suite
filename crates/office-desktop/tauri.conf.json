@@ -20,6 +20,7 @@
   },
   "bundle": {
     "active": true,
+    "resources": {"../office-pdf/assets/*.otf": "fonts/", "../office-pdf/assets/OFL-1.1.txt": "fonts/OFL-1.1.txt"},
     "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }

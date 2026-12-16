@@ -1,0 +1,215 @@
+{
+  "format": "jslide",
+  "format_version": "1.0",
+  "id": "01KCD10000000000000000000B",
+  "meta": {
+    "title": "共同点検計画 2027",
+    "description": "紙の点検表をタブレット入力に置き換える提案。数値と会社名は架空です。",
+    "language": "ja-JP",
+    "created_at": "2026-12-14T09:00:00+09:00",
+    "updated_at": "2026-12-14T09:00:00+09:00",
+    "tags": [
+      "提案",
+      "サンプル"
+    ]
+  },
+  "size": {
+    "width": 1920,
+    "height": 1080
+  },
+  "theme": "business-default",
+  "layouts": [
+    {
+      "name": "検証配置",
+      "placeholders": [
+        {
+          "role": "title",
+          "box": {
+            "x": 128,
+            "y": 90,
+            "w": 1584,
+            "h": 210
+          }
+        },
+        {
+          "role": "body",
+          "box": {
+            "x": 288,
+            "y": 370,
+            "w": 1230,
+            "h": 540
+          }
+        }
+      ]
+    }
+  ],
+  "slides": [
+    {
+      "id": "01KCD1000000000000000D0030",
+      "layout": "title",
+      "title": "共同点検のご提案",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000Y0001",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "調査番号 JK-2048-A17"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0002",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "2026年12月16日"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "非公開ノート JK-SECRET-1"
+    },
+    {
+      "id": "01KCD1000000000000000D00B0",
+      "layout": "two-column",
+      "title": "二つの拠点",
+      "blocks": [
+        {
+          "role": "left",
+          "items": [
+            {
+              "id": "01KCD1000000000000000Y0003",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "横浜第一工場"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0004",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "更新台数 125 台"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "role": "right",
+          "items": [
+            {
+              "id": "01KCD1000000000000000Y0005",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "青葉設備事業所"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0006",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "調査台数 248 台"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "非公開ノート JK-SECRET-2"
+    },
+    {
+      "id": "01KCD1000000000000000D00Y0",
+      "layout": "検証配置",
+      "title": "長い資材番号",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000Y0007",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "ABCD0123456789EFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0008",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "検査票を照合します。"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "非公開ノート JK-SECRET-3"
+    },
+    {
+      "id": "01KCD1000000000000000D0170",
+      "layout": "title-and-body",
+      "title": "実施手順",
+      "blocks": [
+        {
+          "role": "body",
+          "items": [
+            {
+              "id": "01KCD1000000000000000Y0009",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "担当を決める"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0010",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "結果を共有する"
+                }
+              ]
+            },
+            {
+              "id": "01KCD1000000000000000Y0011",
+              "type": "paragraph",
+              "content": [
+                {
+                  "t": "text",
+                  "text": "次回確認は4月15日"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "notes": "非公開ノート JK-SECRET-4"
+    }
+  ]
+}

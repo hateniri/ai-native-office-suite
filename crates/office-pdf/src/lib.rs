@@ -79,7 +79,9 @@ impl FromStr for Backend {
 impl Backend {
     pub fn render(&self, document: &Document, output: PdfOutput<'_>) -> Result<(Vec<u8>, usize)> {
         match self {
-            Self::Krilla(assets) => renderer::render(document, assets, output),
+            Self::Krilla(assets) => {
+                renderer::render(document, assets, output).map(|(bytes, pages, _)| (bytes, pages))
+            }
         }
     }
 }
@@ -120,6 +122,11 @@ fn check_destination(input: &Path, output: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Layout preflight for a saved document, using the same faces and compositor as export.
+pub fn slide_check(document: &Document) -> Result<office_core::SlidePdfCheck> {
+    renderer::slide_check(document)
+}
+
 /// Load and check the input, finish rendering, then atomically publish the output.
 pub fn export(input: &Path, output: &Path) -> Result<usize> {
     export_with(input, output, &Backend::default(), PdfOutput::Standard)
@@ -131,6 +138,15 @@ pub fn export_with(
     backend: &Backend,
     kind: PdfOutput<'_>,
 ) -> Result<usize> {
+    export_checked(input, output, backend, kind).map(|(pages, _)| pages)
+}
+
+pub fn export_checked(
+    input: &Path,
+    output: &Path,
+    backend: &Backend,
+    kind: PdfOutput<'_>,
+) -> Result<(usize, office_core::SlidePdfCheck)> {
     let expected = Format::from_extension(extension(input))
         .ok_or("入力に対応する拡張子は .jmd、.jsheet、.jslide です。")?;
     if !extension(output).eq_ignore_ascii_case("pdf") {
@@ -147,7 +163,8 @@ pub fn export_with(
         )
         .into());
     }
-    let (pdf, pages) = backend.render(&document, kind)?;
+    let Backend::Krilla(assets) = backend;
+    let (pdf, pages, check) = renderer::render(&document, assets, kind)?;
     let directory = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -156,5 +173,5 @@ pub fn export_with(
     temp.write_all(&pdf)?;
     temp.as_file().sync_all()?;
     temp.persist(output)?;
-    Ok(pages)
+    Ok((pages, check))
 }

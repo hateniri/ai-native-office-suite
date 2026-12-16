@@ -6,6 +6,7 @@ mod signing;
 pub use document::{Editor, Error as EditorError, Evaluation, SaveRequest, View, create_sample};
 pub use http::{Access, Site};
 pub use library::Library;
+pub use office_core::fonts::FontFile;
 use std::io::{self, BufRead, Write};
 
 /// Read one HTTP request and write its full response on the given streams.

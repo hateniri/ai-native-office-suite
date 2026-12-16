@@ -27,8 +27,9 @@ pub struct PdfAssets {
 impl PdfAssets {
     pub fn bundled() -> Self {
         Self {
-            japanese_font: include_bytes!("../assets/NotoSansJP-Regular.otf")
-                .as_slice()
+            japanese_font: office_core::fonts::FontFile::Invoice
+                .bytes()
+                .unwrap_or_default()
                 .into(),
             srgb_profile: SRGB_V4.into(),
         }
@@ -131,7 +132,7 @@ pub(super) fn render(
     document: &Document,
     assets: &PdfAssets,
     output: PdfOutput<'_>,
-) -> Result<(Vec<u8>, usize)> {
+) -> Result<(Vec<u8>, usize, office_core::SlidePdfCheck)> {
     validate_srgb_profile(assets.srgb_profile.as_ref())?;
     let archived = !matches!(output, PdfOutput::Standard);
     let mut config = ConfigurationBuilder::new().with_version(PdfVersion::Pdf17);
@@ -147,15 +148,28 @@ pub(super) fn render(
         ..Default::default()
     });
     pdf.set_metadata(metadata(document, output)?);
+    if assets.japanese_font.as_ref().is_empty() {
+        return Err("PDF の同梱フォント NotoSansJP-Regular.otf を読み取れません。".into());
+    }
     let regular = Typeface::new(&assets.japanese_font)?;
+    let mut check = office_core::SlidePdfCheck::default();
     let pages = if let Some(invoice) = invoice::plan(document, &regular)? {
         invoice.draw(&mut pdf, &regular)
     } else {
-        let fonts = Fonts::new(regular);
-        document::render(&mut pdf, &fonts, document)?
+        let fonts = Fonts::new(regular, matches!(document, Document::Slides(_)));
+        document::render(&mut pdf, &fonts, document, &mut check)?
     };
     let bytes = pdf
         .finish()
         .map_err(|e| format!("krilla PDF の生成に失敗しました: {e:?}"))?;
-    Ok((bytes, pages))
+    Ok((bytes, pages, check))
+}
+
+pub(crate) fn slide_check(document: &Document) -> Result<office_core::SlidePdfCheck> {
+    let Document::Slides(deck) = document else {
+        return Ok(Default::default());
+    };
+    let assets = PdfAssets::bundled();
+    let fonts = Fonts::new(Typeface::new(&assets.japanese_font)?, true);
+    document::slides(&mut krilla::Document::new(), &fonts, deck, false)
 }

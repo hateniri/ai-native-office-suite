@@ -1,0 +1,58 @@
+name: Display and PDF
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engines:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON((github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/batch-')) && '[{"os":"ubuntu-24.04","engine":"chromium"},{"os":"ubuntu-24.04","engine":"webkit"},{"os":"windows-latest","engine":"edge"},{"os":"macos-latest","engine":"webkit"}]' || '[{"os":"ubuntu-24.04","engine":"chromium"},{"os":"ubuntu-24.04","engine":"webkit"}]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the shipped Web and PDF tools
+        run: cargo build --locked --release -p office-web -p office-pdf
+      - name: Stage and test the distribution
+        shell: bash
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          mkdir -p runtime browser-tools
+          suffix=""
+          if [[ "$RUNNER_OS" = Windows ]]; then suffix=".exe"; fi
+          cp "target/release/office-pdf$suffix" "target/release/office-web$suffix" runtime/
+          python tools/stage_fonts.py runtime/fonts
+          python -m pip install pymupdf==1.26.7 fonttools==4.61.1
+          npm install --prefix browser-tools --no-audit --no-fund playwright-core@1.56.1
+          if [[ "$ENGINE" != edge ]]; then
+            node browser-tools/node_modules/playwright-core/cli.js install --with-deps "$ENGINE"
+          fi
+          export NODE_PATH="$(node -p 'require("node:path").resolve("browser-tools/node_modules")')"
+          python tests/display/run.py "$ENGINE" runtime measurements
+      - uses: actions/upload-artifact@v4
+        with:
+          name: display-${{ matrix.os }}-${{ matrix.engine }}
+          path: measurements/*.json
+  compare:
+    needs: engines
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: display-*
+          path: measurements
+      - name: Compare document widths and page overflow across engines
+        run: python3 tests/display/compare.py measurements

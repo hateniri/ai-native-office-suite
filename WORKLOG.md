@@ -8752,3 +8752,20 @@ yokohama-gpu-01-ubuntuのChrome 158.0.8127.88から、案内のSSH転送を通�
 今回のMCP保存は応答まで1秒未満で、1秒以上の待ちは発生しなかった。進行管理への新しい設計判断は0件。
 
 提出時のHEAD・origin/main・リモートmainは `target/batch111/push-verification.json`、ローカル・リモート・判定側の取得版の照合は `target/batch111/checker-fetch.json`、判定後の最終版は `target/batch111/review-verification.json` に記録する。独立判定の正本は `docs/REVIEW_BATCH111.md`。
+
+## 第112バッチ　画面とPDFを揃える
+
+第111独立判定OKの `30ffe32d7d9624c0218988e5ecf9733f95231466` を専用クローンに取得し、HEAD・origin/mainの一致と作業ツリーcleanを確認した。指示書、収束決定§4.2・§5・§6・§8.2、形式仕様5.2、第110のWebKit先行実測、第111判定の留意4を参照した。
+
+### 作業前に確定したPDF比較対象
+
+第111の4つの実物のPDFコンテンツストリームを展開し、週次報告（report.jmd）・見積書（estimate.jsheet）・提案（proposal.jslide）・業務委託契約（contract.jmd）のすべてで `#E6F0EB` と `#A1B3AB` を検出した。4文書をバイト一致の除外対象として先に記録した。提案は配置も変わる。淡緑のない専用の請求書レイアウト（tests/fixtures/invoice.jsheet）は対照として新旧のバイトを比較する。元の版・色・4実物のSHA-256は `target/batch112/baseline.json`。
+
+### 設計の要確認（3件とも決定済み）
+
+正本は `target/batch112/QUESTIONS_NEON_CONVERGE.md` §2・§3、`QUESTIONS_FINAL2.md` §3。Neon の最終確認は `QUESTIONS_NEON_FINAL2.md`。通常のPDFと画面で一致を求めるのは記名押印欄、当事者、氏名、印の場所。模擬押印は画面側の記録で、印影・日時・状態の確定PDFとの照合は本人確認・送付バッチで行う。スライドは入る行・表行・画像を枠内に描き、書き出し時に通知する。デッキ名は文書情報、各題名はページを指すしおりに残す。
+
+| 第111の試験名 | 第112の試験名 | 変更した主張 |
+| --- | --- | --- |
+| `slides_have_distinct_pages_and_no_speaker_notes` | 同名 | 本文欄のみのページから題名とデッキ名を除き、各題名のしおりと飛び先を照合。本文・ルビ・ノートの分離を維持。 |
+| `slide_tables_keep_direct_and_nested_cell_text_on_the_same_slide` | 同名 | 2枚目を本文欄のある配置にして表の2セルを保持。欄外の末尾は原稿に残り、PDFから欠け、コアとCLIが2枚目を通知する。 |

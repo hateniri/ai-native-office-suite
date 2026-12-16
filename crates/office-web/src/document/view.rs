@@ -7,6 +7,27 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+fn slide_images(deck: &office_core::SlidesFile) -> BTreeMap<String, String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    fn visit(deck: &office_core::SlidesFile, block: &Block, images: &mut BTreeMap<String, String>) {
+        if let Some((name, media, bytes)) = deck.image_asset(block) {
+            images
+                .entry(name.into())
+                .or_insert_with(|| format!("data:{media};base64,{}", STANDARD.encode(bytes)));
+        }
+        for child in block.children() {
+            visit(deck, child, images);
+        }
+    }
+    let mut images = BTreeMap::new();
+    for group in deck.slides.iter().flat_map(|s| &s.blocks) {
+        for block in &group.items {
+            visit(deck, block, &mut images);
+        }
+    }
+    images
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "format", rename_all = "lowercase")]
 pub(super) enum Content {
@@ -23,6 +44,8 @@ pub(super) enum Content {
         header: Meta,
         size: SlideSize,
         layout_reference: SlideSize,
+        typography: office_core::SlideTypography,
+        images: BTreeMap<String, String>,
         layouts: Vec<Layout>,
         slides: Vec<Slide>,
     },
@@ -46,6 +69,8 @@ impl From<Document> for Content {
             Document::Slides(s) => Self::Jslide {
                 layouts: s.resolved_layouts().cloned().collect(),
                 layout_reference: SlideSize::layout_reference(),
+                typography: office_core::SLIDE_TYPE,
+                images: slide_images(&s),
                 size: s.size,
                 header: s.meta,
                 slides: s.slides,

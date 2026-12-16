@@ -261,9 +261,7 @@ impl Editor {
         format!("{}.pdf", stem.to_string_lossy())
     }
 
-    /// Render the stored file with the office-pdf program installed beside this
-    /// one, so the bundled fonts are not embedded in every application.
-    pub fn pdf(&self) -> Result<Vec<u8>, Error> {
+    fn pdf_program(&self) -> Result<std::process::Command, Error> {
         let program = std::env::current_exe()?
             .with_file_name(format!("office-pdf{}", std::env::consts::EXE_SUFFIX));
         if !program.is_file() {
@@ -272,12 +270,30 @@ impl Editor {
                 "PDF の書き出しには、office-web と同じ場所に office-pdf が必要です。",
             ));
         }
+        Ok(std::process::Command::new(program))
+    }
+
+    pub(crate) fn pdf_check(&self) -> Result<office_core::SlidePdfCheck, Error> {
+        if self.format != Format::Jslide {
+            return Ok(Default::default());
+        }
+        let run = self
+            .pdf_program()?
+            .arg("--check-slides")
+            .arg(&self.path)
+            .output()?;
+        if !run.status.success() {
+            return Err(Error::new(422, String::from_utf8_lossy(&run.stderr)));
+        }
+        serde_json::from_slice(&run.stdout).map_err(|e| Error::new(500, e))
+    }
+
+    /// Render the saved document with the same executable used by CLI callers.
+    pub fn pdf(&self) -> Result<Vec<u8>, Error> {
+        let mut program = self.pdf_program()?;
         let id = office_core::Id::generate().map_err(|e| Error::new(500, e))?;
         let output = std::env::temp_dir().join(format!("office-web-{id}.pdf"));
-        let run = std::process::Command::new(program)
-            .arg(&self.path)
-            .arg(&output)
-            .output()?;
+        let run = program.arg(&self.path).arg(&output).output()?;
         let bytes = fs::read(&output);
         let _ = fs::remove_file(&output);
         if !run.status.success() {

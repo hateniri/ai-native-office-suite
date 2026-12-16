@@ -3,6 +3,26 @@ use std::{env, path::Path, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--check-slides") {
+        args.next();
+        let (Some(path), None) = (args.next(), args.next()) else {
+            return ExitCode::from(2);
+        };
+        let check = || -> Result<String, Box<dyn std::error::Error>> {
+            let doc = office_core::load(&std::fs::read(path)?)?;
+            Ok(serde_json::to_string(&office_pdf::slide_check(&doc)?)?)
+        };
+        return match check() {
+            Ok(json) => {
+                println!("{json}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("office-pdf: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut backend = None;
     let mut kind = PdfOutput::Standard;
     while let Some(flag) = args.peek() {
@@ -34,13 +54,23 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     };
-    match office_pdf::export_with(
+    match office_pdf::export_checked(
         Path::new(&input),
         Path::new(&output),
         &backend.unwrap_or_default(),
         kind,
     ) {
-        Ok(pages) => {
+        Ok((pages, check)) => {
+            for n in check.overflow_slides {
+                eprintln!(
+                    "警告: {n}枚目のスライドは文字が枠に収まらないため、収まる行までを出力しました。"
+                );
+            }
+            for n in check.unplaced_content_slides {
+                eprintln!(
+                    "警告: {n}枚目のスライドには配置に欄の無い内容があるため、PDF に出力しませんでした。"
+                );
+            }
             println!("{}: {pages} ページ", Path::new(&output).display());
             ExitCode::SUCCESS
         }

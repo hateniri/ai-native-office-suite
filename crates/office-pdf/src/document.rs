@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    flow::{Flow, Paper, Row},
+    flow::{Flow, Paper, Row, SlotBox},
     typography::{Face, Fonts, Rich, Style},
 };
 use office_core::operations::{Evaluator, Problem};
@@ -14,6 +14,7 @@ pub(crate) fn render(
     pdf: &mut krilla::Document,
     fonts: &Fonts,
     document: &Document,
+    check: &mut office_core::SlidePdfCheck,
 ) -> Result<usize> {
     match document {
         Document::Doc(doc) => {
@@ -46,7 +47,10 @@ pub(crate) fn render(
             flow.finish()
         }
         Document::Sheet(book) => sheets(pdf, fonts, book),
-        Document::Slides(deck) => slides(pdf, fonts, deck),
+        Document::Slides(deck) => {
+            *check = slides(pdf, fonts, deck, true)?;
+            Ok(deck.slides.len())
+        }
     }
 }
 
@@ -172,6 +176,19 @@ fn draw_block(
     }
 
     let (style, before, after) = match b.kind {
+        _ if body.leading.is_some() => {
+            let mut style = body;
+            if b.kind == BlockKind::Heading {
+                style.size *= 1.12;
+                style.bold = true;
+            }
+            let gap = if depth > 0 {
+                office_core::SLIDE_TYPE.item_gap
+            } else {
+                office_core::SLIDE_TYPE.paragraph_gap
+            };
+            (style, 0., style.size * gap)
+        }
         BlockKind::Heading => {
             let level = b.attrs.get("level").and_then(Value::as_u64).unwrap_or(1);
             let size: f32 = match level {
@@ -324,38 +341,139 @@ fn sheets(pdf: &mut krilla::Document, fonts: &Fonts, book: &SheetFile) -> Result
     Ok(count)
 }
 
-fn slides(pdf: &mut krilla::Document, fonts: &Fonts, deck: &SlidesFile) -> Result<usize> {
+fn has_content(block: &Block) -> bool {
+    let Block::Known(block) = block else {
+        return false;
+    };
+    matches!(block.kind, BlockKind::Table | BlockKind::Image)
+        || Rich::inlines(&block.content).has_text()
+        || block.children.iter().any(has_content)
+}
+
+pub(crate) fn slides(
+    pdf: &mut krilla::Document,
+    fonts: &Fonts,
+    deck: &SlidesFile,
+    paint: bool,
+) -> Result<office_core::SlidePdfCheck> {
+    use krilla::{
+        destination::XyzDestination,
+        geom::Point,
+        outline::{Outline, OutlineNode},
+    };
+    use office_core::{SLIDE_TYPE as metrics, SlideSize};
+
     if deck.slides.is_empty() {
         return Err("出力するスライドがありません。".into());
     }
     let paper = Paper::slide(deck.size.width, deck.size.height)?;
-    let body = Style::gothic(17.0, false);
-    let mut count = 0;
-    for (i, slide) in deck.slides.iter().enumerate() {
-        let mut flow = Flow::new(pdf, fonts, paper, true);
-        let hidden = if slide.hidden == Some(true) {
-            "（非表示）"
-        } else {
-            ""
-        };
-        let label = format!(
-            "{}     {} / {}{hidden}",
-            deck.meta.title,
-            i + 1,
-            deck.slides.len()
+    let reference = SlideSize::layout_reference();
+    let sx = deck.size.width as f32 / reference.width as f32;
+    let sy = deck.size.height as f32 / reference.height as f32;
+    let mut outline = Outline::new();
+    let mut check = office_core::SlidePdfCheck::default();
+    for (index, slide) in deck.slides.iter().enumerate() {
+        let title = slide.title.as_deref().unwrap_or("");
+        let cover = slide.layout == "title";
+        let title_style = Style::slide(
+            if cover {
+                metrics.cover_title
+            } else {
+                metrics.title
+            },
+            true,
+            metrics.title_leading,
         );
-        section(
-            &mut flow,
-            &label,
-            slide.title.as_deref().unwrap_or(""),
-            29.0,
-        )?;
-        for group in &slide.blocks {
-            for block in &group.items {
-                draw_block(&mut flow, block, body, 0, "")?;
+        let layout = deck.resolved_layouts().find(|l| l.name == slide.layout);
+        let placeholders = layout.map_or(&[][..], |l| l.placeholders.as_slice());
+        let mut slots = Vec::new();
+        let mut add_slot = |role: Option<&str>, bounds: SlotBox| -> Result<()> {
+            let mut flow = Flow::slot(pdf, fonts, bounds);
+            let show_title = role.is_none() || role == Some("title");
+            if show_title && !title.is_empty() {
+                let gap = if role.is_none() {
+                    title_style.size * 0.25
+                } else {
+                    0.
+                };
+                flow.paragraph(&Rich::plain(title), title_style, 0, 0., gap)?;
+            }
+            let size = if cover && role == Some("body") {
+                metrics.cover_body
+            } else {
+                metrics.body
+            };
+            let body = Style::slide(size, false, metrics.body_leading);
+            for group in &slide.blocks {
+                if role.is_none_or(|name| group.role == name) {
+                    for block in &group.items {
+                        if let Some((_, media, bytes)) = deck.image_asset(block) {
+                            flow.image(media, bytes)?;
+                        } else {
+                            draw_block(&mut flow, block, body, 0, "")?;
+                        }
+                    }
+                }
+            }
+            slots.push(flow.into_slot(bounds, role == Some("title")));
+            Ok(())
+        };
+        if placeholders.is_empty() {
+            // As in the editor's flow layout, percentage padding uses the board width.
+            let pad = deck.size.width as f32 * metrics.flow_inset;
+            add_slot(
+                None,
+                SlotBox {
+                    x: pad,
+                    y: pad,
+                    w: deck.size.width as f32 - 2. * pad,
+                    h: (deck.size.height as f32 - 2. * pad).max(0.),
+                },
+            )?;
+        } else {
+            for place in placeholders {
+                let b = &place.bounds;
+                let number = |n: &serde_json::Number| n.as_f64().unwrap_or_default() as f32;
+                add_slot(
+                    Some(&place.role),
+                    SlotBox {
+                        x: number(&b.x) * sx,
+                        y: number(&b.y) * sy,
+                        w: number(&b.w) * sx,
+                        h: number(&b.h) * sy,
+                    },
+                )?;
             }
         }
-        count += flow.finish()?;
+        if slots.iter().any(|slot| slot.overflow) {
+            check.overflow_slides.push(index + 1);
+        }
+        if !placeholders.is_empty()
+            && slide.blocks.iter().any(|g| {
+                !placeholders.iter().any(|p| p.role == g.role) && g.items.iter().any(has_content)
+            })
+        {
+            check.unplaced_content_slides.push(index + 1);
+        }
+        if paint {
+            paper.paint_slide(pdf, deck.size.width, &slots)?;
+        }
+        let title = title.trim();
+        let mut label = if title.is_empty() {
+            format!("{}枚目", index + 1)
+        } else {
+            title.to_owned()
+        };
+        if slide.hidden == Some(true) {
+            label.push_str("（非表示）");
+        }
+        outline.push_child(OutlineNode::new(
+            label,
+            XyzDestination::new(index, Point::from_xy(0., 0.)),
+        ));
     }
-    Ok(count)
+    if paint {
+        pdf.set_outline(outline);
+    }
+    Ok(check)
 }

@@ -5,7 +5,7 @@ use krilla::{
     surface::Surface,
     text::{Font, GlyphId, KrillaGlyph},
 };
-use office_core::{Inline, InlineKind, InlineValue};
+use office_core::{Inline, InlineKind, InlineValue, fonts::FontFile};
 use std::{ops::Range, rc::Rc, sync::OnceLock};
 use unicode_linebreak::linebreaks;
 
@@ -19,6 +19,7 @@ pub(crate) struct Style {
     pub face: Face,
     pub size: f32,
     pub bold: bool,
+    pub leading: Option<f32>,
 }
 impl Style {
     pub const fn gothic(size: f32, bold: bool) -> Self {
@@ -26,12 +27,20 @@ impl Style {
             face: Face::Gothic,
             size,
             bold,
+            leading: None,
+        }
+    }
+    pub fn slide(size: f32, bold: bool, leading: f32) -> Self {
+        Self {
+            leading: Some(leading),
+            ..Self::gothic(size, bold)
         }
     }
     pub const BODY: Self = Self {
         face: Face::Mincho,
         size: 11.0,
         bold: false,
+        leading: None,
     };
 }
 
@@ -43,6 +52,9 @@ struct Run {
     marks: Vec<String>,
 }
 impl Rich {
+    pub fn has_text(&self) -> bool {
+        self.0.iter().any(|r| !r.text.trim().is_empty())
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -177,66 +189,54 @@ impl<'a> Typeface<'a> {
     }
 }
 
-// Keep the full CJK coverage and the four font roles of the original layouts.
-// Each immutable bundled face is parsed only when a document actually uses it.
-struct BundledFace {
-    data: &'static [u8],
-    cached: OnceLock<Typeface<'static>>,
-}
-
-impl BundledFace {
-    const fn new(data: &'static [u8]) -> Self {
-        Self {
-            data,
-            cached: OnceLock::new(),
-        }
+// Cache parsed faces, borrowing the shared immutable OTF originals.
+fn bundled_face(file: FontFile) -> Result<&'static Typeface<'static>> {
+    static FACES: [OnceLock<Typeface<'static>>; 4] = [const { OnceLock::new() }; 4];
+    let cell = &FACES[file as usize];
+    if let Some(face) = cell.get() {
+        return Ok(face);
     }
-    fn get(&'static self) -> &'static Typeface<'static> {
-        self.cached.get_or_init(|| {
-            Typeface::from_bytes(self.data, self.data.into()).expect("valid bundled CJK font")
-        })
-    }
+    let data = file.bytes()?;
+    let face = Typeface::from_bytes(data, data.into())?;
+    Ok(cell.get_or_init(|| face))
 }
-
-static SANS: BundledFace = BundledFace::new(include_bytes!("../assets/NotoSansCJKjp-Regular.otf"));
-static SANS_BOLD: BundledFace =
-    BundledFace::new(include_bytes!("../assets/NotoSansCJKjp-Bold.otf"));
-static SERIF: BundledFace =
-    BundledFace::new(include_bytes!("../assets/NotoSerifCJKjp-Regular.otf"));
-static SERIF_BOLD: BundledFace =
-    BundledFace::new(include_bytes!("../assets/NotoSerifCJKjp-Bold.otf"));
 
 pub(crate) struct Fonts<'a> {
     sans: Typeface<'a>,
+    slide: bool,
 }
 
 impl<'a> Fonts<'a> {
-    pub fn new(sans: Typeface<'a>) -> Self {
-        Self { sans }
+    pub fn new(sans: Typeface<'a>, slide: bool) -> Self {
+        Self { sans, slide }
     }
 
-    fn face(&self, style: Style, text: &str) -> &Typeface<'_> {
+    fn face(&self, style: Style, text: &str) -> Result<&Typeface<'_>> {
         match (style.face, style.bold) {
-            (Face::Gothic, false) if self.sans.covers(text) => &self.sans,
-            (Face::Gothic, false) => SANS.get(),
-            (Face::Gothic, true) => SANS_BOLD.get(),
-            (Face::Mincho, false) => SERIF.get(),
-            (Face::Mincho, true) => SERIF_BOLD.get(),
+            (Face::Gothic, false) if !self.slide && self.sans.covers(text) => Ok(&self.sans),
+            (Face::Gothic, false) => bundled_face(FontFile::Sans),
+            (Face::Gothic, true) => bundled_face(FontFile::SansBold),
+            (Face::Mincho, false) => bundled_face(FontFile::Serif),
+            (Face::Mincho, true) => bundled_face(FontFile::SerifBold),
         }
     }
 
     pub fn shape(&self, text: &Rich, style: Style, width: f32) -> Result<Rc<Shaped>> {
-        let face = &self.face(style, "").face;
+        let face = &self.face(style, "")?.face;
         let unit = style.size / face.units_per_em() as f32;
+        let face_height = face.height() as f32 * unit;
+        let leading = style.leading.map(|factor| factor * style.size);
         let mut shaped = Shaped {
             lines: vec![Line::default()],
-            ascent: face.ascender() as f32 * unit,
-            line_height: face.height() as f32 * unit + 1.5,
+            slide: self.slide,
+            ascent: face.ascender() as f32 * unit
+                + leading.map_or(0., |height| (height - face_height) / 2.),
+            line_height: leading.unwrap_or(face_height + 1.5),
         };
         let mut paragraphs = vec![Vec::new()];
         for span in &text.0 {
             let bold = style.bold || span.marks.iter().any(|m| m == "bold");
-            let face = self.face(Style { bold, ..style }, &span.text);
+            let face = self.face(Style { bold, ..style }, &span.text)?;
             let marks = Decoration::from_marks(&span.marks);
             let base = normalize_breaks(&span.text);
             if let Some(reading) = span.reading.as_deref().filter(|r| !r.is_empty()) {
@@ -246,7 +246,7 @@ impl<'a> Fonts<'a> {
                         ..style
                     },
                     reading,
-                );
+                )?;
                 let reading = normalize_breaks(reading);
                 if !base.is_empty() && !base.contains('\n') && !reading.contains('\n') {
                     let ruby = small.run(&reading, style.size * 0.47, Decoration::default())?;
@@ -432,6 +432,7 @@ pub(crate) struct Shaped {
     lines: Vec<Line>,
     line_height: f32,
     ascent: f32,
+    slide: bool,
 }
 
 impl Shaped {
@@ -465,7 +466,7 @@ impl Shaped {
             // A long ID or formula may have no Unicode line break. Keep each
             // glyph cluster (including combining marks) or ruby base intact.
             for piece in word.drain(..) {
-                if piece.width > width {
+                if piece.width > width && !self.slide {
                     return Err("一文字が用紙の描画幅を超えています。".into());
                 }
                 self.fit(piece.width, width).push(piece, ruby_height);

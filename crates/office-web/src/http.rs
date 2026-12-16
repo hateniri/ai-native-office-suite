@@ -93,10 +93,15 @@ impl Reply {
         };
         write!(
             out,
-            "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n",
+            "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'\r\n",
             self.status,
             self.media,
-            self.body.len()
+            self.body.len(),
+            if self.media == "font/otf" {
+                "private, max-age=86400"
+            } else {
+                "no-store"
+            }
         )?;
         if let Some(name) = &self.download {
             write!(
@@ -229,6 +234,15 @@ fn route(reader: &mut impl BufRead, site: Site<'_>, access: &Access) -> Result<R
             "この文書を開いたローカルのアドレスから操作してください。",
         ));
     }
+    if let Some(name) = path.strip_prefix("/fonts/") {
+        let font = office_core::fonts::FontFile::body_file(name)
+            .ok_or_else(|| Error::new(404, "フォントが見つかりません。"))?;
+        if method != "GET" {
+            return Err(not_allowed());
+        }
+        let bytes = font.bytes().map_err(|e| Error::new(503, e))?;
+        return Ok(Reply::asset("font/otf", bytes));
+    }
     if let Some(asset) = asset(path) {
         return match method {
             "GET" => Ok(asset),
@@ -290,6 +304,7 @@ fn asset(path: &str) -> Option<Reply> {
         "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
         "/app.js" => (SCRIPT, include_bytes!("../ui/app.js")),
         "/dom.js" => (SCRIPT, include_bytes!("../ui/dom.js")),
+        "/fonts.js" => (SCRIPT, include_bytes!("../ui/fonts.js")),
         "/history.js" => (SCRIPT, include_bytes!("../ui/history.js")),
         "/grid.js" => (SCRIPT, include_bytes!("../ui/grid.js")),
         "/home.js" => (SCRIPT, include_bytes!("../ui/home.js")),
@@ -375,6 +390,7 @@ fn document_route(
             let action = json_body(reader, headers)?;
             Reply::value(&editor.signing(Some(&action))?)
         }
+        ("GET", "/api/pdf/check") => Reply::value(&editor.pdf_check()?),
         ("GET", "/api/pdf") => Ok(Reply {
             status: 200,
             media: "application/pdf",

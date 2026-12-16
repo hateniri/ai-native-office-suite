@@ -1,3 +1,4 @@
+import { loadBodyFonts } from "./fonts.js";
 import { EditHistory } from "./history.js";
 import { newSheetId } from "./grid.js";
 import { setupTemplates } from "./templates.js";
@@ -367,10 +368,21 @@ function blockNode(b, inItem = false, editable = editing) {
         case "divider":
             root = element("hr");
             break;
-        case "image":
+        case "image": {
+            const data = model?.format === "jslide" && typeof a.src === "string" ? model.images[a.src] : undefined;
+            if (data) {
+                const picture = element("img");
+                picture.alt = String(a.alt ?? a.caption ?? "画像");
+                picture.className = "slide-image";
+                picture.onload = () => picture.style.setProperty("--image-width", String(picture.naturalWidth));
+                picture.src = data;
+                root = picture;
+                break;
+            }
             root = element("div", undefined, "protected");
             root.append(caption("画像"), String(a.caption ?? a.alt ?? a.view ?? a.source ?? ""));
             break;
+        }
         case "footnote": {
             root = element("aside", undefined, "footnote");
             const name = String(a.name ?? "");
@@ -797,6 +809,7 @@ async function openFile(command) {
     paper.inert = true;
     controls();
     try {
+        await readyBody();
         const view = await desktop.invoke(command, { hasChanges: hasChanges() });
         if (!view)
             return;
@@ -918,6 +931,30 @@ byId("save-as").addEventListener("click", async () => {
     }
     askCopyName(model.file_name.replace(/\.[^.]+$/, "") + " のコピー");
 });
+function slideNumbers(numbers) {
+    const labels = numbers.slice(0, 5).map(n => n + "枚目");
+    if (numbers.length > 5)
+        labels.push("ほか" + (numbers.length - 5) + "枚");
+    return labels.join("、");
+}
+async function confirmPdf(view) {
+    if (isContract(view)) {
+        const state = await webRequest(base + "/api/signing");
+        return state.stale || !state.signers.some(s => s.signed_at != null) ||
+            confirm("書き出す PDF には、この画面の記名押印（模擬）は入りません。記名押印欄は、印の場所を示した空欄で出力されます。書き出しますか？");
+    }
+    if (view.format !== "jslide")
+        return true;
+    const check = await webRequest(base + "/api/pdf/check");
+    const lines = [];
+    if (check.overflow_slides.length)
+        lines.push(slideNumbers(check.overflow_slides) +
+            "のスライドは、文字が枠に収まっていません。PDF には枠に収まる行までを出力し、残りの行は出力しません。");
+    if (check.unplaced_content_slides.length)
+        lines.push(slideNumbers(check.unplaced_content_slides) +
+            "のスライドには、配置に欄の無い内容があり、PDF に出力しません。");
+    return !lines.length || confirm(lines.join("\n") + "書き出しますか？");
+}
 byId("export-pdf").addEventListener("click", async () => {
     fileMenu.open = false;
     if (!model || busy || navigating || !finishField() || !grid.commit() || !await grid.settle())
@@ -927,6 +964,8 @@ byId("export-pdf").addEventListener("click", async () => {
     errorBox.hidden = true;
     status.textContent = "PDF を作成中…";
     try {
+        if (!await confirmPdf(model))
+            return;
         const res = await fetch(base + "/api/pdf");
         if (!res.ok)
             throw new Error((await res.json()).error);
@@ -975,12 +1014,21 @@ window.addEventListener("beforeunload", e => {
         e.returnValue = "";
     }
 });
+let bodyFonts;
+function readyBody() {
+    bodyFonts ??= loadBodyFonts(desktop ? name => desktop.invoke("body_font", { name }) : undefined)
+        .catch(() => {
+        bodyFonts = undefined;
+        throw new Error("同梱の本文フォントを読み込めません。文書を開き直してください。");
+    });
+    return bodyFonts;
+}
 async function loadDocument(continueSigning = false) {
     busy = "open";
     paper.inert = true;
     controls();
     try {
-        const view = desktop ? await desktop.invoke("current_document") : await webDocument();
+        const [view] = await Promise.all([desktop ? desktop.invoke("current_document") : webDocument(), readyBody()]);
         busy = undefined;
         if (view) {
             paper.inert = false;

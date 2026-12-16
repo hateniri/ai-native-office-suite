@@ -2,7 +2,7 @@
 
 use office_desktop::{Documents, OpenDocument};
 use office_web::{Evaluation, SaveRequest};
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[tauri::command]
@@ -83,11 +83,28 @@ async fn save_document(
     documents.save(selection, &request)
 }
 
+#[tauri::command]
+fn body_font(app: tauri::AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+    let font = office_web::FontFile::body_file(&name).ok_or("対応していない字体です。")?;
+    let resources = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("fonts");
+    let bytes = if resources.is_dir() {
+        std::fs::read(resources.join(font.name())).map_err(|e| e.to_string())?
+    } else {
+        font.bytes().map_err(|e| e.to_string())?.to_vec()
+    };
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Documents::default())
         .invoke_handler(tauri::generate_handler![
+            body_font,
             open_document,
             open_sample,
             evaluate_document,

@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-krilla = { version = "=0.8.2", default-features = false, features = ["simple-text"] }
+krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 office-core = { path = "../office-core" }
 rustybuzz = "0.20.1"
 unicode-linebreak = "0.1.5"

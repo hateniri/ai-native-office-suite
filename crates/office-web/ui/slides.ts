@@ -16,6 +16,8 @@ interface Size { width: number; height: number }
 interface Placeholder { role: string; box: {x: number; y: number; w: number; h: number} }
 export interface SlideDeck {
   slides: Slide[]; size: Size; layout_reference: Size;
+  typography: Record<string, number>;
+  images: Record<string, string>;
   layouts: {name: string; placeholders: Placeholder[]}[];
 }
 type Field = "title" | "notes";
@@ -48,6 +50,10 @@ export class SlidePresenter {
   private previous = control("前へ", () => this.move(-1));
   private next = control("次へ", () => this.move(1));
   private where = element("span", undefined, "deck-position");
+  private play = control("全画面再生", () => this.startPlayback());
+  private player = element("dialog", undefined, "deck-player");
+  private playIndex = 0;
+  private fullscreen = false;
   private picker = element("select");
   private page = element("section", undefined, "deck-page");
   private surface = element("div", undefined, "deck-surface");
@@ -64,6 +70,30 @@ export class SlidePresenter {
       this.slideButtons.push(b);this.tools.append(b);
     }
     this.tools.setAttribute("role","group");this.tools.setAttribute("aria-label","スライドの操作");
+    this.play.className = "deck-play";
+    this.player.setAttribute("aria-label", "スライドの全画面再生");
+    this.player.addEventListener("click", event => {
+      if ((event.target as Element).closest("button")) return;
+      event.preventDefault();
+      this.playStep(1);
+    });
+    this.player.addEventListener("keydown", event => {
+      const step = ["ArrowLeft","ArrowUp","PageUp"].includes(event.key) ? -1
+        : [" ","ArrowRight","ArrowDown","PageDown"].includes(event.key) ? 1 : 0;
+      if (!step && event.key !== "Escape") return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (step) this.playStep(step); else this.player.close();
+    });
+    this.player.addEventListener("close", () => {
+      if (this.fullscreen && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      this.fullscreen = false;
+      this.select(this.playIndex);
+      this.play.focus();
+    });
+    document.addEventListener("fullscreenchange", () => {
+      if (this.fullscreen && !document.fullscreenElement && this.player.open) this.player.close();
+    });
     this.previous.setAttribute("aria-label", "前へ");
     this.next.setAttribute("aria-label", "次へ");
     this.picker.setAttribute("aria-label", "スライド一覧");
@@ -114,6 +144,8 @@ export class SlidePresenter {
     nav.setAttribute("aria-label", "スライドの切り替え");
     nav.append(this.previous, this.where, this.picker, this.next,
       element("span", "PageUp／PageDown でも切り替え", "deck-keys"));
+    this.play.disabled = !deck.slides.some(slide => !slide.hidden);
+    nav.append(this.play);
     this.tools.hidden=!editing;
     this.stage.replaceChildren(nav, this.page);
     if(this.phone.matches)nav.before(this.tools);else this.rail.before(this.tools);
@@ -123,6 +155,43 @@ export class SlidePresenter {
   move(step: number): void {
     const index = this.index + step;
     if (index >= 0 && index < this.deck.slides.length) this.select(index);
+  }
+
+  private async startPlayback(): Promise<void> {
+    this.playIndex = this.deck.slides[this.index].hidden
+      ? this.deck.slides.findIndex(slide => !slide.hidden) : this.index;
+    if (this.playIndex < 0 || this.player.open || this.play.disabled) return;
+    this.play.disabled = true;
+    if (!this.player.isConnected) document.body.append(this.player);
+    this.drawPlayback();
+    // Place the modal above the native fullscreen element in the top layer.
+    try {
+      if (document.fullscreenEnabled && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+        this.fullscreen = true;
+      }
+    } catch { /* The dialog also fills an ordinary browser window. */ }
+    this.play.disabled = false;
+    this.player.showModal();
+    this.player.focus();
+  }
+
+  private playStep(step: number): void {
+    let i = this.playIndex + step;
+    while (this.deck.slides[i]?.hidden) i += step;
+    if (!this.deck.slides[i]) return;
+    this.playIndex = i;
+    this.drawPlayback();
+  }
+
+  private drawPlayback(): void {
+    const slide = this.deck.slides[this.playIndex];
+    const canvas = this.canvas(slide, false, false);
+    canvas.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+    canvas.dataset.playIndex = String(this.playIndex);
+    const close = control("再生を終了", () => this.player.close());
+    close.className = "play-exit";
+    this.player.replaceChildren(canvas, close);
   }
 
   private caption(i: number): void {
@@ -208,6 +277,9 @@ export class SlidePresenter {
     frame.style.aspectRatio = size.width + " / " + size.height;
     frame.style.setProperty("--deck-ratio", String(size.width / size.height));
     frame.style.setProperty("--logical-px", (100 / size.width) + "cqw");
+    for (const [name, value] of Object.entries(this.deck.typography)) {
+      frame.style.setProperty("--slide-" + name.replace(/_/g, "-"), String(value));
+    }
     frame.dataset.layout = slide.layout;
     frame.classList.toggle("deck-edit", editable);
     const places = this.layouts.get(slide.layout);

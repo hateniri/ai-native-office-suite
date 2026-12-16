@@ -14,8 +14,8 @@ use std::rc::Rc;
 
 const MM: f32 = 72.0 / 25.4;
 const INK: [u8; 3] = [31, 41, 43];
-const TINT: [u8; 3] = [230, 240, 235];
-const RULE: [u8; 3] = [161, 179, 171];
+const TINT: [u8; 3] = [242, 242, 242];
+const RULE: [u8; 3] = [179, 179, 179];
 
 #[derive(Clone, Copy)]
 pub(crate) struct Paper {
@@ -107,6 +107,11 @@ fn fill(surface: &mut Surface<'_>, [r, g, b]: [u8; 3]) {
 }
 
 enum Op {
+    Image {
+        image: krilla::image::Image,
+        y: f32,
+        size: krilla::geom::Size,
+    },
     Line {
         text: Rc<Shaped>,
         i: usize,
@@ -122,6 +127,69 @@ enum Op {
     },
 }
 
+impl Op {
+    fn draw(&self, surface: &mut Surface<'_>) {
+        match *self {
+            Op::Image { ref image, y, size } => {
+                surface.push_transform(&Transform::from_translate(0., y));
+                surface.draw_image(image.clone(), size);
+                surface.pop();
+            }
+            Op::Line { ref text, i, x, y } => {
+                fill(surface, INK);
+                text.draw(surface, i, x, y);
+            }
+            Op::Rect { x, y, w, h, color } => {
+                fill(surface, color);
+                rectangle(surface, x, y, w, h);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SlotBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+pub(crate) struct SlideSlot {
+    bounds: SlotBox,
+    ops: Vec<Op>,
+    offset: f32,
+    pub overflow: bool,
+}
+
+impl Paper {
+    pub fn paint_slide(
+        self,
+        pdf: &mut krilla::Document,
+        width: u32,
+        slots: &[SlideSlot],
+    ) -> Result<()> {
+        let settings =
+            PageSettings::from_wh(self.width, self.height).ok_or("スライドの寸法が不正です。")?;
+        let mut page = pdf.start_page_with(settings);
+        let mut surface = page.surface();
+        let scale = self.width / width as f32;
+        surface.push_transform(&Transform::from_scale(scale, scale));
+        for slot in slots {
+            let b = slot.bounds;
+            surface.push_transform(&Transform::from_translate(b.x, b.y + slot.offset));
+            for op in &slot.ops {
+                op.draw(&mut surface);
+            }
+            surface.pop();
+        }
+        surface.pop();
+        surface.finish();
+        page.finish();
+        Ok(())
+    }
+}
+
 pub(crate) struct Row {
     pub cells: Vec<Rich>,
     pub header: bool,
@@ -130,11 +198,13 @@ struct ShapedRow {
     cells: Vec<Rc<Shaped>>,
     heights: Vec<f32>,
     header: bool,
+    inset_x: f32,
+    inset_y: f32,
 }
 const PAD: f32 = 4.0;
 impl ShapedRow {
     fn height(&self) -> f32 {
-        2.0 * PAD + self.heights.iter().sum::<f32>()
+        2.0 * self.inset_y + self.heights.iter().sum::<f32>()
     }
 }
 
@@ -146,6 +216,7 @@ pub(crate) struct Flow<'a> {
     ops: Vec<Op>,
     y: f32,
     pages: usize,
+    items: Vec<(usize, f32)>,
 }
 impl<'a> Flow<'a> {
     pub fn new(
@@ -162,38 +233,94 @@ impl<'a> Flow<'a> {
             ops: vec![],
             y: 0.0,
             pages: 0,
+            items: vec![],
         }
     }
-    fn flush(&mut self) -> Result<()> {
-        let scale = if self.slide && self.y > self.paper.inner_height() {
-            self.paper.inner_height() / self.y
+    pub fn slot(pdf: &'a mut krilla::Document, fonts: &'a Fonts<'a>, bounds: SlotBox) -> Self {
+        Self::new(
+            pdf,
+            fonts,
+            Paper {
+                width: bounds.w,
+                height: bounds.h,
+                margin: 0.,
+            },
+            true,
+        )
+    }
+
+    pub fn into_slot(mut self, bounds: SlotBox, bottom: bool) -> SlideSlot {
+        let bottoms: Vec<_> = self.items.iter().map(|&(_, y)| y).collect();
+        let fit = office_core::fitting_slide_items(&bottoms, bounds.h);
+        let overflow = fit != self.items.len();
+        let end = fit.checked_sub(1).map_or(0, |last| self.items[last].0);
+        self.ops.truncate(end);
+        let offset = if bottom {
+            (bounds.h - self.y).max(0.)
         } else {
-            1.0
+            0.
         };
-        let left = self.paper.margin + (1.0 - scale) * self.paper.inner_width() / 2.0;
+        SlideSlot {
+            bounds,
+            ops: self.ops,
+            offset,
+            overflow,
+        }
+    }
+
+    fn end_item(&mut self) {
+        if self.slide {
+            let start = self.items.last().map_or(0, |&(end, _)| end);
+            let too_wide = self.ops[start..].iter().any(|op| match op {
+                Op::Line { text, i, x, .. } => {
+                    *x < -0.01 || *x + text.width(*i) > self.paper.inner_width() + 0.01
+                }
+                _ => false,
+            });
+            let end = if too_wide || self.items.last().is_some_and(|&(_, y)| !y.is_finite()) {
+                f32::INFINITY
+            } else {
+                self.y
+            };
+            self.items.push((self.ops.len(), end));
+        }
+    }
+
+    pub fn image(&mut self, media: &str, bytes: &[u8]) -> Result<()> {
+        use krilla::{geom::Size, image::Image};
+        let data: krilla::Data = bytes.to_vec().into();
+        let image = match media {
+            "image/png" => Image::from_png(data, true),
+            "image/jpeg" => Image::from_jpeg(data, true),
+            "image/gif" => Image::from_gif(data, true),
+            "image/webp" => Image::from_webp(data, true),
+            _ => return Err("スライドの画像形式を読み取れません。".into()),
+        }?;
+        let (w, h) = image.size();
+        let width = self.paper.inner_width().min(w as f32);
+        let height = width * h as f32 / w as f32;
+        let size = Size::from_wh(width, height).ok_or("画像の寸法が不正です。")?;
+        self.ops.push(Op::Image {
+            image,
+            y: self.y,
+            size,
+        });
+        self.y += height;
+        self.end_item();
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<()> {
         let settings = PageSettings::from_wh(self.paper.width, self.paper.height)
             .ok_or("用紙の寸法が不正です。")?;
         let mut page = self.pdf.start_page_with(settings);
         let mut surface = page.surface();
-        surface.push_transform(&Transform::from_row(
-            scale,
-            0.,
-            0.,
-            scale,
-            left,
+        surface.push_transform(&Transform::from_translate(
+            self.paper.margin,
             self.paper.margin,
         ));
         for op in self.ops.drain(..) {
-            match op {
-                Op::Line { text, i, x, y } => {
-                    fill(&mut surface, INK);
-                    text.draw(&mut surface, i, x, y);
-                }
-                Op::Rect { x, y, w, h, color } => {
-                    fill(&mut surface, color);
-                    rectangle(&mut surface, x, y, w, h);
-                }
-            }
+            op.draw(&mut surface);
         }
         surface.pop();
         surface.finish();
@@ -216,7 +343,13 @@ impl<'a> Flow<'a> {
         }
     }
     fn indent(&self, depth: usize) -> f32 {
-        (depth as f32 * 13.0).min(self.paper.inner_width() / 3.0)
+        (depth as f32
+            * if self.slide {
+                office_core::SLIDE_TYPE.list_indent * office_core::SLIDE_TYPE.body
+            } else {
+                13.0
+            })
+        .min(self.paper.inner_width() / 3.0)
     }
     pub fn paragraph(
         &mut self,
@@ -252,6 +385,7 @@ impl<'a> Flow<'a> {
                 y: self.y,
             });
             self.y += h;
+            self.end_item();
         }
         self.y += after;
         Ok(())
@@ -269,19 +403,35 @@ impl<'a> Flow<'a> {
             color: RULE,
         });
         self.y += 5.0;
+        self.end_item();
         Ok(())
     }
 
     fn shape_row(&self, row: &Row, columns: &[usize], width: f32) -> Result<ShapedRow> {
         let blank = Rich::default();
-        let size = if self.slide { 14.0 } else { 9.5 };
+        let size = if self.slide {
+            office_core::SLIDE_TYPE.body * office_core::SLIDE_TYPE.table_size
+        } else {
+            9.5
+        };
+        let metrics = office_core::SLIDE_TYPE;
+        let (inset_x, inset_y) = if self.slide {
+            (size * metrics.cell_inline, size * metrics.cell_block)
+        } else {
+            (PAD, PAD)
+        };
+        let style = if self.slide {
+            Style::slide(size, row.header, metrics.body_leading)
+        } else {
+            Style::gothic(size, row.header)
+        };
         let mut cells = Vec::new();
         let mut heights: Vec<f32> = vec![];
         for &index in columns {
             let cell = self.fonts.shape(
                 row.cells.get(index).unwrap_or(&blank),
-                Style::gothic(size, row.header),
-                width - 2.0 * PAD,
+                style,
+                width - 2.0 * inset_x,
             )?;
             heights.resize(heights.len().max(cell.count()), 0.0);
             for (i, h) in heights.iter_mut().take(cell.count()).enumerate() {
@@ -293,6 +443,8 @@ impl<'a> Flow<'a> {
             cells,
             heights,
             header: row.header,
+            inset_x,
+            inset_y,
         })
     }
     fn draw_row(
@@ -303,7 +455,7 @@ impl<'a> Flow<'a> {
         col_width: f32,
         right: &[bool],
     ) {
-        let h = 2.0 * PAD + row.heights[lines.clone()].iter().sum::<f32>();
+        let h = 2.0 * row.inset_y + row.heights[lines.clone()].iter().sum::<f32>();
         let w = col_width * row.cells.len() as f32;
         if row.header {
             self.ops.push(Op::Rect {
@@ -330,12 +482,12 @@ impl<'a> Flow<'a> {
                 h,
                 color: RULE,
             });
-            let mut y = self.y + PAD;
+            let mut y = self.y + row.inset_y;
             for i in lines.clone().take_while(|&i| i < cell.count()) {
                 let start = if right[j] && !row.header {
-                    left + col_width - PAD - cell.width(i)
+                    left + col_width - row.inset_x - cell.width(i)
                 } else {
-                    left + PAD
+                    left + row.inset_x
                 };
                 self.ops.push(Op::Line {
                     text: Rc::clone(cell),
@@ -361,6 +513,7 @@ impl<'a> Flow<'a> {
             h: 0.5,
             color: RULE,
         });
+        self.end_item();
     }
     fn band(&mut self, rows: &[Row], columns: &[usize], align: &[bool], indent: f32) -> Result<()> {
         let width = (self.paper.inner_width() - indent) / columns.len() as f32;
@@ -379,18 +532,19 @@ impl<'a> Flow<'a> {
                 let need = if keep {
                     row.height()
                 } else {
-                    2.0 * PAD + row.heights[first]
+                    2.0 * row.inset_y + row.heights[first]
                 };
                 if need > self.available() && !self.ops.is_empty() {
                     self.flush()?;
                     if let Some(head) = &header
-                        && head.height() + 2.0 * PAD + row.heights[first] <= self.available()
+                        && head.height() + 2.0 * row.inset_y + row.heights[first]
+                            <= self.available()
                     {
                         self.draw_row(head, 0..head.heights.len(), indent, width, &right);
                     }
                 }
                 let mut end = first;
-                let mut h = 2.0 * PAD;
+                let mut h = 2.0 * row.inset_y;
                 while end < row.heights.len() && h + row.heights[end] <= self.available() {
                     h += row.heights[end];
                     end += 1;
@@ -405,7 +559,11 @@ impl<'a> Flow<'a> {
                 header = Some(row);
             }
         }
-        self.y += 6.0;
+        self.y += if self.slide {
+            office_core::SLIDE_TYPE.body * office_core::SLIDE_TYPE.table_gap
+        } else {
+            6.0
+        };
         Ok(())
     }
     pub fn table(&mut self, rows: &[Row], align: &[bool], depth: usize) -> Result<()> {
@@ -414,7 +572,11 @@ impl<'a> Flow<'a> {
             return Ok(());
         }
         let x = self.indent(depth);
-        let capacity = (((self.paper.inner_width() - x) / 65.0).floor() as usize).max(2);
+        let capacity = if self.slide {
+            count.max(2)
+        } else {
+            (((self.paper.inner_width() - x) / 65.0).floor() as usize).max(2)
+        };
         let mut start = 0;
         while start < count {
             let mut band = vec![];

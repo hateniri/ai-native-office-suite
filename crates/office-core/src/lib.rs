@@ -2,6 +2,7 @@
 pub mod auth;
 mod edit;
 mod error;
+pub mod fonts;
 pub mod forms;
 mod json;
 mod markdown;

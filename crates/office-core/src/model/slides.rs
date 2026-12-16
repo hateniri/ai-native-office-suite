@@ -57,6 +57,81 @@ pub struct Bounds {
     pub extra: Extra,
 }
 
+/// Shared typography in slide-local CSS pixels. Box coordinates use layout_reference().
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SlideTypography {
+    pub title: f32,
+    pub cover_title: f32,
+    pub body: f32,
+    pub cover_body: f32,
+    pub title_leading: f32,
+    pub body_leading: f32,
+    pub paragraph_gap: f32,
+    pub list_indent: f32,
+    pub item_gap: f32,
+    pub flow_inset: f32,
+    pub table_size: f32,
+    pub cell_inline: f32,
+    pub cell_block: f32,
+    pub table_gap: f32,
+}
+
+pub const SLIDE_TYPE: SlideTypography = SlideTypography {
+    title: 64.,
+    cover_title: 96.,
+    body: 44.,
+    cover_body: 48.,
+    title_leading: 1.3,
+    body_leading: 1.6,
+    paragraph_gap: 0.45,
+    list_indent: 1.3,
+    item_gap: 0.2,
+    flow_inset: 0.04,
+    table_size: 0.91,
+    cell_inline: 0.5,
+    cell_block: 0.25,
+    table_gap: 0.3,
+};
+
+/// Results for the saved deck, in file order (one-based, including hidden pages).
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SlidePdfCheck {
+    pub overflow_slides: Vec<usize>,
+    pub unplaced_content_slides: Vec<usize>,
+}
+
+/// Number of complete lines, table rows or images within a placeholder.
+/// Both the preflight and the PDF compositor consume this result.
+pub fn fitting_slide_items(bottoms: &[f32], height: f32) -> usize {
+    bottoms.partition_point(|bottom| *bottom <= height)
+}
+
+/// Locate an image in this deck's validated package without opening external paths.
+impl SlidesFile {
+    pub fn image_asset<'a>(
+        &'a self,
+        block: &'a Block,
+    ) -> Option<(&'a str, &'static str, &'a [u8])> {
+        let Block::Known(b) = block else { return None };
+        if b.kind != super::BlockKind::Image {
+            return None;
+        }
+        let src = b.attrs.get("src")?.as_str()?;
+        if !src.starts_with("assets/") {
+            return None;
+        }
+        let data = self.package.as_ref()?.files.get(src)?;
+        let media = match src.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => return None,
+        };
+        Some((src, media, data))
+    }
+}
+
 impl SlideSize {
     /// Logical coordinate space of layout boxes (FORMAT_SPEC 5.2).
     pub fn layout_reference() -> Self {
