@@ -1,0 +1,202 @@
+{
+  "sample": "見積書サンプル.jsheet",
+  "saved_sha256": "81bbe6854b1aa1e354d6d9322e29bcc83d95df3db21ad1dc2b78162c6c7bb6d6",
+  "live_total": "¥105,000",
+  "created": {
+    "document": "現地-document.jmd",
+    "sheet": "現地-sheet.jsheet",
+    "slides": "現地-slides.jslide",
+    "contract": "現地-contract.jmd"
+  },
+  "template_bytes": {
+    "document": {
+      "file": "現地-document.jmd",
+      "native_sha256": "a73523a600a7fa35e6d7af475832bd4e3247a923f3441a8f36e586c2ad1a2988",
+      "web_sha256": "815ec3cd8161b19b6979cc915014015486caf7bd56308b9fa15eb3c85e7df3cd",
+      "compared_sha256": "5275db16432c644ca3b8bf679bd6febe113d7cd12062244dad0e1831c5d372fa",
+      "generated_native": {
+        "id": "01M9Z3ZA9PNHXRSVXK3PYHB4JX",
+        "created_at": "2026-12-16T09:47:11.030587522Z",
+        "updated_at": "2026-12-16T09:47:11.030587522Z"
+      },
+      "generated_web": {
+        "id": "01M9Z3ZBYNDJWRCDP3J41T6MYC",
+        "created_at": "2026-12-16T09:47:12.725000750Z",
+        "updated_at": "2026-12-16T09:47:12.725000750Z"
+      },
+      "excluded": [
+        "id",
+        "created_at",
+        "updated_at"
+      ],
+      "unchanged_save": true
+    },
+    "sheet": {
+      "file": "現地-sheet.jsheet",
+      "native_sha256": "1b3541bfca46bb15536fb9c7dcdf0fa2d64d1cc757445010e2bd6dfa3b655f37",
+      "web_sha256": "42fe2ca51809c6684bd18b4bc31683671e045e9f7d043597c02bf7798e2c5fbe",
+      "compared_sha256": "62f89de0076b4883c15f55ead36ce472156b61618ff0ff0a0119d6433d997e83",
+      "generated_native": {
+        "id": "01M9Z3ZDNMBNMWEV6C9258PKZ5",
+        "created_at": "2026-12-16T09:47:14.484455625Z",
+        "updated_at": "2026-12-16T09:47:14.484455625Z"
+      },
+      "generated_web": {
+        "id": "01M9Z3ZEBRZQQ0813MK5HBXR9R",
+        "created_at": "2026-12-16T09:47:15.192703550Z",
+        "updated_at": "2026-12-16T09:47:15.192703550Z"
+      },
+      "excluded": [
+        "id",
+        "created_at",
+        "updated_at"
+      ],
+      "unchanged_save": true
+    },
+    "slides": {
+      "file": "現地-slides.jslide",
+      "native_sha256": "a8be767f7a1122c8416fe4d234ff85e70a10bc06dfa419ecfae4d445d6b907bd",
+      "web_sha256": "70a77fb94fc5561c3be7fe17c89be629bbdac1fbb7dac93e6a97017a63dbdc6a",
+      "compared_sha256": "15e10d3b04a14401f9c051e4fc24ea62a884395d0ec658b23e498def44ad7a38",
+      "generated_native": {
+        "id": "01M9Z3ZF67H7MVJ35A82CGJT6M",
+        "created_at": "2026-12-16T09:47:16.039875555Z",
+        "updated_at": "2026-12-16T09:47:16.039875555Z"
+      },
+      "generated_web": {
+        "id": "01M9Z3ZP8JE1M668XV9VDEEA2A",
+        "created_at": "2026-12-16T09:47:23.282133663Z",
+        "updated_at": "2026-12-16T09:47:23.282133663Z"
+      },
+      "excluded": [
+        "id",
+        "created_at",
+        "updated_at"
+      ],
+      "unchanged_save": true
+    },
+    "contract": {
+      "file": "現地-contract.jmd",
+      "native_sha256": "9f1d613a7063a9795c84821dc40eecadf10b7875569101f3d4b8c5545ff54202",
+      "web_sha256": "34a6964f2af5f976adf3786307398500e34088288af0202d71b3361720076406",
+      "compared_sha256": "577ebc62bc742d23abcb21cdd099dce3dbfc5b1dadf7212d6339ace1868106f3",
+      "generated_native": {
+        "id": "01M9Z3ZRAN7FAFMD8VRZ7T94C5",
+        "created_at": "2026-12-16T09:47:25.397481593Z",
+        "updated_at": "2026-12-16T09:47:25.397481593Z"
+      },
+      "generated_web": {
+        "id": "01M9Z3ZS4QFE86CVE20WDVKZNC",
+        "created_at": "2026-12-16T09:47:26.231548855Z",
+        "updated_at": "2026-12-16T09:47:26.231548855Z"
+      },
+      "excluded": [
+        "id",
+        "created_at",
+        "updated_at"
+      ],
+      "unchanged_save": true
+    }
+  },
+  "identical_pack_list": {
+    "packs": [
+      {
+        "industry": "士業・事務受託",
+        "license": "Apache-2.0",
+        "name": "委任状",
+        "pack_id": "01KBY400000000000000000000",
+        "publisher": "帳場 仕様例",
+        "revision": 1,
+        "templates": [
+          {
+            "ai_instructions": "スキャンと利用者が選んだ登録情報から、宛名・日付・委任事項・記名押印の四欄を読み取る。\n宛名は敬称を除いた名前、日付は YYYY-MM-DD、記名押印は委任者の記名文字列として用いる。\n見出し・固定文・欄の順と押印位置を保つ。判読できない値は推測せず、作成前に利用者に確認する。\n印影を作成・転写せず、承認は委任者本人に委ねる。\n",
+            "fields": [
+              {
+                "master": {
+                  "property": "name",
+                  "source": "partner"
+                },
+                "name": "宛名",
+                "required": true,
+                "type": "text"
+              },
+              {
+                "fill": "today",
+                "name": "日付",
+                "required": true,
+                "type": "date"
+              },
+              {
+                "name": "委任事項",
+                "required": true,
+                "type": "text"
+              },
+              {
+                "master": {
+                  "property": "representative_name",
+                  "source": "company"
+                },
+                "name": "記名押印",
+                "required": true,
+                "type": "text"
+              }
+            ],
+            "format": "jmd",
+            "key": "delegation",
+            "presets": [
+              {
+                "deadline_after_hours": 72,
+                "graph_id": "approval",
+                "graph_version": "1",
+                "id": "review",
+                "steps": [
+                  {
+                    "assignees": [
+                      "principal"
+                    ],
+                    "deadline_after_hours": 48,
+                    "mode": "sequential",
+                    "quorum": "all",
+                    "remind_on_deadline": true,
+                    "step_id": "confirm",
+                    "title": "委任者による内容確認"
+                  }
+                ]
+              }
+            ],
+            "revision": 1,
+            "rules": [
+              {
+                "field": "委任事項",
+                "kind": "max_length",
+                "limit": 120,
+                "message": "委任事項が120字を超えています。印刷前に改行位置を確認してください。",
+                "severity": "warning"
+              }
+            ],
+            "template_id": "pack:01KBY400000000000000000000/delegation",
+            "title": "委任状"
+          }
+        ],
+        "version": "1.0.0"
+      }
+    ]
+  },
+  "imported_file_sha256": "55b41f2db68856d47bf3298dafe368528a32dd96a3ad1449d1e7716013670da8",
+  "removed_pack_list": [],
+  "signing_post": 405,
+  "drops": {
+    "opened": "関連文書.jmd",
+    "rejected": "対象外.txt",
+    "parent_restored_after_restart": true
+  },
+  "close_choices": 3,
+  "conflict_stayed_open": true,
+  "restart_undo_disabled": true,
+  "pdf": {
+    "document": "7ab02b96b7ff3848b1e3ce31835db2dfbd5b540f5e8c72d4aa0fa33851b97518",
+    "sheet": "d2b98d651a2dcf4f2a90ac00faa23a1fee728756fdb9312d7472b4f9c77d2a3a",
+    "slides": "78ce0b3c32d2cb7454f96b3c9d14b8525422c185b3bfddd424e3492e62658dfd",
+    "contract": "66b5b3e59bf09e3d91781668af6be49116c83df543993d8827a90d8ca9952685"
+  }
+}

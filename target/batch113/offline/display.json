@@ -1,0 +1,656 @@
+[
+  {
+    "toolbar_height": 66,
+    "width": 1280,
+    "issue": [],
+    "font_selector": "#blocks p, #blocks .body-heading",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "206年1月日の点検報告。横浜第一工場から届いた査票と承認番号JK-48A7を照合しま非常用空調設備につても担当者全員で再確す内装事は予定どおり進み、壁下地終わ什器じゅうき納品が遅れる見込め来週作業順入替え（金）塗先行棚取付け移5火連絡隣務所へ前案必要程佐藤位置現鈴木明型発注高橋次回",
+      "NotoSerifCJKjp-Bold.otf": "共同点検の進捗報告み具合気になっていること来週予定"
+    },
+    "tool": "document",
+    "height": 640,
+    "tokens": [
+      "2026-12-14",
+      "2026年12月16日",
+      "12月18日",
+      "12月21日",
+      "12月11日",
+      "12月18日",
+      "12月21日",
+      "12月23日",
+      "12月15日",
+      "12月18日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 671.375,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Mincho\""
+    }
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1280,
+    "issue": [],
+    "font_selector": ".grid td",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "設備JK-2048定期検査回¥13,5679%点作業日報告書の成式交換部品（フィルター）個パッキン員用飲料水本軽減出張旅費人行政手数立替件対象外"
+    },
+    "tool": "sheet",
+    "height": 640,
+    "tokens": [
+      "2026-12-13",
+      "¥247,418,458",
+      "¥24,741,179",
+      "¥272,159,637",
+      "¥123,456,789",
+      "¥246,913,578",
+      "¥120,000",
+      "¥360,000",
+      "¥48,000",
+      "¥48,000",
+      "¥3,200",
+      "¥38,400",
+      "¥450",
+      "¥10,800",
+      "¥110",
+      "¥5,280",
+      "¥18,400",
+      "¥36,800",
+      "¥5,600",
+      "¥5,600"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 1280,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    }
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1280,
+    "issue": [],
+    "font_selector": ".deck-surface .deck-title, .deck-surface .deck-content p",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "調査番号JK-2048A176年月日",
+      "NotoSansCJKjp-Bold.otf": "共同点検のご提案"
+    },
+    "tool": "slides",
+    "height": 640,
+    "tokens": [
+      "2026年12月16日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 768,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    },
+    "slides": [
+      {
+        "slots": [
+          {
+            "x": 64,
+            "w": 640,
+            "y": 120,
+            "h": 104,
+            "role": "title"
+          },
+          {
+            "x": 64,
+            "w": 640,
+            "y": 248,
+            "h": 120,
+            "role": "body"
+          }
+        ],
+        "w": 768,
+        "h": 432
+      },
+      {
+        "slots": [
+          {
+            "x": 38.390625,
+            "w": 691.1875,
+            "y": 22.390625,
+            "h": 60.796875,
+            "role": "title"
+          },
+          {
+            "x": 38.390625,
+            "w": 336,
+            "y": 99.1875,
+            "h": 307.1875,
+            "role": "left"
+          },
+          {
+            "x": 393.59375,
+            "w": 336,
+            "y": 99.1875,
+            "h": 307.1875,
+            "role": "right"
+          }
+        ],
+        "w": 768,
+        "h": 432
+      },
+      {
+        "slots": [
+          {
+            "x": 51.1875,
+            "w": 633.59375,
+            "y": 35.984375,
+            "h": 84,
+            "role": "title"
+          },
+          {
+            "x": 115.1875,
+            "w": 492,
+            "y": 148,
+            "h": 216,
+            "role": "body"
+          }
+        ],
+        "w": 768,
+        "h": 432
+      },
+      {
+        "slots": [
+          {
+            "x": 38.390625,
+            "w": 691.1875,
+            "y": 22.390625,
+            "h": 60.796875,
+            "role": "title"
+          },
+          {
+            "x": 38.390625,
+            "w": 691.1875,
+            "y": 99.1875,
+            "h": 307.1875,
+            "role": "body"
+          }
+        ],
+        "w": 768,
+        "h": 432
+      }
+    ]
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1280,
+    "issue": [],
+    "font_selector": "#blocks .party .signer span:first-child, #blocks .party .seal, #blocks p",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "株式会社みどり商店（以下「甲」という。）青葉設備乙は、の舗における空調点検業務つて次契約を締結す本委託しこれ受定期年2回果報告書作成消耗部品交換間071月日から3まで料額6,円費税別請求領た翌末指銀行口座へ振込ん支払終え内提出及び通じ知得相手方秘密承諾なく第三者開示義了後も続又が違反当め催是正さき解除事項誠実協議立証記名押印各自そ録保有4東京都架区見町一丁目番号代表取役勅使河原小百合神奈川県市例四5長谷エリカ美咲"
+    },
+    "tool": "contract",
+    "height": 640,
+    "tokens": [
+      "2026-12-14",
+      "2027年1月1日",
+      "2027年12月31日",
+      "600,000円",
+      "2026年12月14日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 671.375,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    }
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1536,
+    "issue": [],
+    "font_selector": "#blocks p, #blocks .body-heading",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "206年1月日の点検報告。横浜第一工場から届いた査票と承認番号JK-48A7を照合しま非常用空調設備につても担当者全員で再確す内装事は予定どおり進み、壁下地終わ什器じゅうき納品が遅れる見込め来週作業順入替え（金）塗先行棚取付け移5火連絡隣務所へ前案必要程佐藤位置現鈴木明型発注高橋次回",
+      "NotoSerifCJKjp-Bold.otf": "共同点検の進捗報告み具合気になっていること来週予定"
+    },
+    "tool": "document",
+    "height": 784,
+    "tokens": [
+      "2026-12-14",
+      "2026年12月16日",
+      "12月18日",
+      "12月21日",
+      "12月11日",
+      "12月18日",
+      "12月21日",
+      "12月23日",
+      "12月15日",
+      "12月18日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 663.6875,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Mincho\""
+    }
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1536,
+    "issue": [],
+    "font_selector": ".grid td",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "設備JK-2048定期検査回¥13,5679%点作業日報告書の成式交換部品（フィルター）個パッキン員用飲料水本軽減出張旅費人行政手数立替件対象外"
+    },
+    "tool": "sheet",
+    "height": 784,
+    "tokens": [
+      "2026-12-13",
+      "¥247,418,458",
+      "¥24,741,179",
+      "¥272,159,637",
+      "¥123,456,789",
+      "¥246,913,578",
+      "¥120,000",
+      "¥360,000",
+      "¥48,000",
+      "¥48,000",
+      "¥3,200",
+      "¥38,400",
+      "¥450",
+      "¥10,800",
+      "¥110",
+      "¥5,280",
+      "¥18,400",
+      "¥36,800",
+      "¥5,600",
+      "¥5,600"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 1536,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    }
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1536,
+    "issue": [],
+    "font_selector": ".deck-surface .deck-title, .deck-surface .deck-content p",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "調査番号JK-2048A176年月日",
+      "NotoSansCJKjp-Bold.otf": "共同点検のご提案"
+    },
+    "tool": "slides",
+    "height": 784,
+    "tokens": [
+      "2026年12月16日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 1024,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    },
+    "slides": [
+      {
+        "slots": [
+          {
+            "x": 85.328125,
+            "w": 853.328125,
+            "y": 160,
+            "h": 138.65625,
+            "role": "title"
+          },
+          {
+            "x": 85.328125,
+            "w": 853.328125,
+            "y": 330.65625,
+            "h": 160,
+            "role": "body"
+          }
+        ],
+        "w": 1024,
+        "h": 576
+      },
+      {
+        "slots": [
+          {
+            "x": 51.1875,
+            "w": 921.59375,
+            "y": 29.859375,
+            "h": 81.0625,
+            "role": "title"
+          },
+          {
+            "x": 51.1875,
+            "w": 448,
+            "y": 132.265625,
+            "h": 409.59375,
+            "role": "left"
+          },
+          {
+            "x": 524.796875,
+            "w": 448,
+            "y": 132.265625,
+            "h": 409.59375,
+            "role": "right"
+          }
+        ],
+        "w": 1024,
+        "h": 576
+      },
+      {
+        "slots": [
+          {
+            "x": 68.265625,
+            "w": 844.796875,
+            "y": 48,
+            "h": 112,
+            "role": "title"
+          },
+          {
+            "x": 153.59375,
+            "w": 656,
+            "y": 197.328125,
+            "h": 288,
+            "role": "body"
+          }
+        ],
+        "w": 1024,
+        "h": 576
+      },
+      {
+        "slots": [
+          {
+            "x": 51.1875,
+            "w": 921.59375,
+            "y": 29.859375,
+            "h": 81.0625,
+            "role": "title"
+          },
+          {
+            "x": 51.1875,
+            "w": 921.59375,
+            "y": 132.265625,
+            "h": 409.59375,
+            "role": "body"
+          }
+        ],
+        "w": 1024,
+        "h": 576
+      }
+    ]
+  },
+  {
+    "toolbar_height": 66,
+    "width": 1536,
+    "issue": [],
+    "font_selector": "#blocks .party .signer span:first-child, #blocks .party .seal, #blocks p",
+    "fonts": {
+      "NotoSansCJKjp-Regular.otf": "株式会社みどり商店（以下「甲」という。）青葉設備乙は、の舗における空調点検業務つて次契約を締結す本委託しこれ受定期年2回果報告書作成消耗部品交換間071月日から3まで料額6,円費税別請求領た翌末指銀行口座へ振込ん支払終え内提出及び通じ知得相手方秘密承諾なく第三者開示義了後も続又が違反当め催是正さき解除事項誠実協議立証記名押印各自そ録保有4東京都架区見町一丁目番号代表取役勅使河原小百合神奈川県市例四5長谷エリカ美咲"
+    },
+    "tool": "contract",
+    "height": 784,
+    "tokens": [
+      "2026-12-14",
+      "2027年1月1日",
+      "2027年12月31日",
+      "600,000円",
+      "2026年12月14日"
+    ],
+    "buttons": [
+      "一覧へ",
+      "ファイル",
+      "元に戻す",
+      "やり直す",
+      "閲覧",
+      "編集",
+      "保存"
+    ],
+    "faces": [
+      [
+        "Office Gothic",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Gothic",
+        "700",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "400",
+        "loaded"
+      ],
+      [
+        "Office Mincho",
+        "700",
+        "loaded"
+      ]
+    ],
+    "body_width": 663.6875,
+    "actual": {
+      "distinguishable": true,
+      "loaded": true,
+      "family": "\"Office Gothic\""
+    }
+  }
+]

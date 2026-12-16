@@ -1,0 +1,17 @@
+{
+  "before": 4277,
+  "after": 4277,
+  "missing": [],
+  "added": [],
+  "changed": [],
+  "before_sha256": "d7772c771963a2940a5b1e617e2f5e8b44c06c21d48c0d25de3d11fae6083201",
+  "after_sha256": "d7772c771963a2940a5b1e617e2f5e8b44c06c21d48c0d25de3d11fae6083201",
+  "baseline112": {
+    "historical_count": 4088,
+    "before_count": 4277,
+    "historical_missing_or_changed": 0,
+    "manifest_sha256": "d7772c771963a2940a5b1e617e2f5e8b44c06c21d48c0d25de3d11fae6083201"
+  },
+  "after_shipment_regression_sha256": "d7772c771963a2940a5b1e617e2f5e8b44c06c21d48c0d25de3d11fae6083201",
+  "after_shipment_regression_count": 4277
+}

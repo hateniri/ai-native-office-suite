@@ -8977,3 +8977,105 @@ GitHubのジョブ注記は、アカウントの支払い失敗または利用�
 | Web入口の試験2期待値と `serves_the_bundled_ui_and_document_model` の1期待値 | 旧製品名・旧ページ題 | 進行管理の回答2に従い「文書の一覧 ｜ JKオフィス」と「JKオフィス」に更新。試験名と残りの操作・主張を維持 |
 
 進行管理の回答3に従い、同梱4テンプレートから作る実ファイルを同じ版のWebと照合する。生成時に設定される文書ID（JMDはヘッダーの `id`、JSHEET・JSLIDEはトップレベルの `id`）と `created_at`・`updated_at` の各値を検証し、残りの全バイトを比較する。業種別パッケージは通常のファイル入力から取り込み、Webの一覧と照合して取り外す。業種別テンプレートに値を入れて文書を作る共通画面・APIは、バッチ未割当の後続となった。決定全文は `target/batch113/QUESTIONS.md` にある。
+
+### 実装した範囲
+
+| 範囲 | 実装と観察結果 |
+| --- | --- |
+| 1　画面とAPI | アプリ内の独自スキームからWebと同じHTTPハンドラーを呼ぶ。入口の一覧、新規作成、編集、保存、テンプレートを共用し、デスクトップ専用の文書命令5件とフォント命令を削除した。作業フォルダーはOSの書類フォルダーに作り、最後の場所を記録する。契約の印影と無効理由を閲覧できる。 |
+| 2　名前と窓 | 表示名は「JKオフィス」、識別子は `jp.co.datavault.office`。窓は1枚、既定1280×800、最小1280×640。文書では題名を窓題に加える。 |
+| 3　PDFと印刷 | メイン実行ファイルの隣に `office-pdf` を同梱。保存先を選んで書き出したPDFと、印刷で一時フォルダーに作ったPDFを、OSの既定ビューアーで開いた。 |
+| 4　OS統合 | ファイル・編集・表示メニュー、ショートカット、関連付け、二重起動、ドロップ、未保存の確認を実装。Macにはアプリメニューとファイルを開くイベントを用意した。 |
+| 5　デスクトップ表示とオフライン | 編集欄の右クリックに4つの編集操作を用意した。本文の選択、外枠の選択抑止、拡大抑止、本番の開発ツール設定を確認。外部接続を切った状態の測定は下表に記載した。 |
+| 6　配布 | Windowsのユーザー単位NSIS、MacのDMG、LinuxのAppImageとdebをCIで作成した。 |
+| 7　現地手順 | 3 OSの配布物と日本語入力について、実機での操作と期待結果を記載した。[デスクトップ確認](docs/DESKTOP_CHECK.md)・[日本語入力確認](docs/IME_CHECK.md) |
+
+### 受け入れ条件の実測
+
+製品版と配布版の両方で全回帰を実行した。両版とも全595件成功。全21工程の開始時の1分負荷を保存した。[製品版の工程](target/batch113/regression/stages.json)・[配布版の全回帰](target/batch113/regression/shipment-summary.json)・[配布版の工程](target/batch113/regression/shipment-stages.json)
+
+| 条件 | 実測結果 |
+| --- | --- |
+| 1　全回帰 | 第112の589件を試験名で照合。成功595件、追加6件、欠落・失敗・無視0件。fmt 3構成の差分0、clippy 6構成の警告0。HTTPスモーク4文書の編集・保存・再送が成功。[集計](target/batch113/regression-summary.json) |
+| 2　デスクトップE2E | 配布実行ファイルの入口題、4道具の作成、編集・保存・別名保存、取り消しとやり直し、4 PDFのCLIとのバイト一致を確認した。署名は印影と状態、無効理由を表示し、押印操作は非表示、署名POSTは405。関連付けと同じ引数、二重起動、未保存の3選択肢、409時の窓保持、再起動で元に戻すが無効になることを確認。[オフラインE2E原票](target/batch113/offline/e2e.json) |
+| 3　オフライン | Linux CIのネットワーク名前空間で有効なインターフェースは `lo` 1個。`strace -f -e trace=connect` の接続要求は AF_INET 780件, AF_UNIX 169件、外部宛て0件。テンプレートの取り込み・一覧照合・取り外しをこの中で1往復した。[接続照合](target/batch113/offline/connections.json) |
+| 4　§5.3 | 実物のWebKitGTKで1280×640と1536×784の内寸を測定。4道具×2寸法の8画面、dev-01とLinux CIは各8画面とも違反0。字体の読込・字幅、金額・日時・折返し・ボタン、プレゼンの矩形を第112の測定関数で確認。[Linux CI](target/batch113/offline/display.json) |
+| 5　Webらしさ | 本番のCargo featuresでdevtoolsの有効化0件。外枠への実右クリックでメニュー0、外枠のuser-selectはnone、本文はtext。編集欄に出るOSの4項目を撮影した。 |
+| 6　配布物 | GitHub Actionsの `workflow_dispatch` を1回実行。4配布物を取得してサイズ・SHA-256を再計算し、展開物中で本文4原本・PDF専用1原本が各1箇所であることとOFL同梱を確認した。[展開検査](target/batch113/packages-verified.json) |
+| 7　名前 | 出荷するUI・設定・実装34ファイル、各OSの配布物メタデータで「文書エディター」「Office Editor」「org.example」の一致は各0。全配布物で識別子・日本語表示名・メイン実行ファイルと隣のPDF sidecarを検査した。 |
+| 8　実画面 | 同一製品版のLinuxで10場面×2寸法を撮影。下表のPNG20枚は寸法・SHA-256を再計算した。[撮影原票](target/batch113/screens/index.json) |
+| 9　現地 | Linux実施済み。OSの操作とFcitx 5＋Mozcの5項目は下記。Macの翔太さんによる記録は未受領のため保留。Windows実機mtw061は第114の対象。[LinuxのOS操作](target/batch113/onsite-linux.json)・[Linuxの入力](target/batch113/onsite-linux-ime.json) |
+| 10　保管と提出 | 保管品前後4,277件、追加・欠落・変更0件。第112で照合した4,088件も全件一致。前後目録SHA-256は `d7772c771963a2940a5b1e617e2f5e8b44c06c21d48c0d25de3d11fae6083201`。配布版はHEAD・origin/main・リモートmainの三者一致、作業ツリーclean。[配布版の照合](target/batch113/ci-base-triple.json)。記録追記コミットの三者一致はpush後の `target/batch113/push-confirmation.json` と提出報告に記録する。[保管品照合](target/batch113/preservation.json) |
+
+追加した試験は、アプリのスキーム・ホスト・起点の限定、署名APIの閲覧専用、作業フォルダーの永続化と起動側の相対パス解決の3件。GUIあり・なしで各3件を実行した。試験名の全リストを[第112版](target/batch113/regression/test-names-112.jsonl)・[第113版](target/batch113/regression/test-names-113.jsonl)に保存した。
+
+### テンプレートとPDFの照合
+
+独自スキームのデスクトップと同じ版のWebを別の作業フォルダーで起動した。新規文書では、26文字の文書IDとUTCの作成・更新日時を各々検証し、同名・同じ拡張子で残りのバイトを照合した。未編集保存では除外項目を設けず、生成直後のファイルと全バイトを比較した。PDFは同じ保存文書をアプリと同梱CLIに渡して全バイトを比較した。表の値は隔離したLinux CIの実行値。
+
+| 道具 | 新規作成の比較対象SHA-256 | 未編集保存 | デスクトップ＝CLIのPDF SHA-256 |
+| --- | --- | --- | --- |
+| JK文章 | `5275db16432c644ca3b8bf679bd6febe113d7cd12062244dad0e1831c5d372fa` | 全バイト一致 | `7ab02b96b7ff3848b1e3ce31835db2dfbd5b540f5e8c72d4aa0fa33851b97518` |
+| JK表計算 | `62f89de0076b4883c15f55ead36ce472156b61618ff0ff0a0119d6433d997e83` | 全バイト一致 | `d2b98d651a2dcf4f2a90ac00faa23a1fee728756fdb9312d7472b4f9c77d2a3a` |
+| JKプレゼン | `15e10d3b04a14401f9c051e4fc24ea62a884395d0ec658b23e498def44ad7a38` | 全バイト一致 | `78ce0b3c32d2cb7454f96b3c9d14b8525422c185b3bfddd424e3492e62658dfd` |
+| JK契約書 | `577ebc62bc742d23abcb21cdd099dce3dbfc5b1dadf7212d6339ace1868106f3` | 全バイト一致 | `66b5b3e59bf09e3d91781668af6be49116c83df543993d8827a90d8ca9952685` |
+
+業種別では、共通のファイル入力から `power-of-attorney.choba-pack`（SHA-256 `55b41f2db68856d47bf3298dafe368528a32dd96a3ad1449d1e7716013670da8`）を取り込んだ。委任状のパッケージとテンプレート定義全体がWebの一覧と一致し、取り外し後は双方0件。デスクトップ専用のインポート処理は追加していない。業種別テンプレートからの文書生成は進行管理の回答3によりバッチ未割当の後続とする。
+
+### 3 OSの配布CI
+
+配布用の版は `46d6b90dddcaace93400ac563fb391f876454ecf`、製品と全回帰・撮影の版は `5486d0801bc59b58e9b9a57d742996ebe5df570a`。この間の差分は `.github/workflows/desktop.yml`、`tests/desktop/display.py`、`tests/desktop/driver.py`、`tests/desktop/run.sh`。配布版の実行ファイルで、Linuxの隔離したE2Eと画面の再測定も成功した。[Desktop 実行49772939809](https://github.com/hateniri/ai-native-office-suite/actions/runs/49772939809)・[ジョブと成果物JSONの原票](target/batch113/hosted-ci.json)
+
+| ジョブ | 成功ステップ | OSの条件でスキップ | 結論 |
+| --- | ---: | ---: | --- |
+| package (macos-15) | 12/18 | 6 | success |
+| package (windows-2022) | 12/18 | 6 | success |
+| package (ubuntu-24.04) | 18/18 | 0 | success |
+
+同じ配布版に対するpushの3ワークフローも全ジョブ成功。[Rust 49771081814](https://github.com/hateniri/ai-native-office-suite/actions/runs/49771081814)・[Display and PDF 49771081786](https://github.com/hateniri/ai-native-office-suite/actions/runs/49771081786)・[Desktop 49771081680](https://github.com/hateniri/ai-native-office-suite/actions/runs/49771081680)
+
+| 形式 | 配布ファイル | バイト | SHA-256 |
+| --- | --- | ---: | --- |
+| nsis | `JKOffice-0.1.0-x86_64-pc-windows-msvc-setup.exe` | 67,161,580 | `a581ff67934b14a7ba1a86f957d4fe57c15bf3da7ee2c74a90bd80c053ceae99` |
+| dmg | `JKOffice-0.1.0-aarch64-apple-darwin.dmg` | 84,987,391 | `d6cdd0484e342e1252b7bab3e83e801dffacaf947efc1fda472f6e821c62e4ff` |
+| appimage | `JKOffice-0.1.0-x86_64-unknown-linux-gnu.AppImage` | 162,912,760 | `cef8b506b57d4b9ada3d336a79951ce4a44c882ca2de508b84cfc583840efe3a` |
+| deb | `JKOffice-0.1.0-x86_64-unknown-linux-gnu.deb` | 87,838,676 | `69aff9eb4f2fa85a5b82f76af8d3ec14484b33d64633072a26f2553916e654e1` |
+
+### Linux現地操作と実画面
+
+dev-01で、専用クローンから作ったdeb（SHA-256 `6c73f80c7e3e9da5f311d299f9ed82b09516ae653b4e433bafb949dab7e19cfd`）をユーザー専用の場所に展開し、同梱のdesktopファイルとMIME定義を専用XDG環境に登録した。3拡張子をOSから開くと各1窓。フォルダー選択後の再起動、実際のファイルのドロップ、未対応拡張子の表示、未保存状態で別文書を開く操作の取り消しを確認した。実際の保存画面でPDFを保存し、「PDFを開く」と「印刷」で既定のMuPDFを起動。別々のパスのPDFのSHA-256は `5e075bbf2fcf0f87c126ab3f391be733ec084761d4a69f0c0d5037562d6065c4` で一致した。
+
+2026-12-16T18:49:38.062+09:00〜18:51:07.534 JST、Fcitx 5.1.19 / Mozc 2.29.5160.102（X11）。候補選択、取り消し、確定、欄内と文書の取り消し・やり直し、保存再表示まで実行。JK文章は「日本語確認」、JK表計算は「日本語」、JKプレゼンは「確認」と保存された。候補操作中は第2スライドに留まった。dev-01のWebKitGTKは非特権環境のため実行補助プログラムの探索先2か所を私有ディレクトリーに移した。ホストCIの検証はディストリビューション標準のWebKitGTKで実施した。
+
+撮影端末はdev-01、製品版は `5486d0801bc59b58e9b9a57d742996ebe5df570a`。PNGの寸法はOS画面全体を表す。通常画面は窓の水平・垂直最大化、再生中はOSの全画面状態を確認し、メニューやダイアログもOS画面に含めた。通常画面のWeb本文内寸は1280×614と1536×739、再生時は1280×640と1536×784。§5.3の8画面は別途、指定された本文内寸で測定した。撮影日はすべて2026-12-16（JST）。
+
+| 画面 | 撮影時刻（JST） | PNG寸法 | SHA-256 |
+| --- | --- | --- | --- |
+| [入口](target/batch113/screens/1280x640-home.png) | 19:09:06.609 | 1280×640 | `bacd54fe3489f179ebd389daa5b5904eeaf9acab34e72409f986d357f35ef00f` |
+| [JK文章](target/batch113/screens/1280x640-document.png) | 19:09:12.027 | 1280×640 | `5ab58956726abd12fc717b4b05e755b35916010a1f54f8c544d725799e716286` |
+| [JK表計算](target/batch113/screens/1280x640-sheet.png) | 19:09:14.957 | 1280×640 | `162b90b080d4bcde983d02ece727429555b8ad25eb54eedcebfce41377d42376` |
+| [JKプレゼン](target/batch113/screens/1280x640-slides.png) | 19:09:27.463 | 1280×640 | `11fbfc54b255733f9162371d342bfa3fdea4cc53e1a64b4aa8de92a08eae10a6` |
+| [JK契約書](target/batch113/screens/1280x640-contract.png) | 19:09:28.641 | 1280×640 | `fb240c3c00deacfa75541cdb5bd596cdefc3422d2113fc9539e07daeda09802f` |
+| [ファイルメニュー](target/batch113/screens/1280x640-native-menu.png) | 19:09:30.552 | 1280×640 | `63f5f564ba813cacf7a00dc416dc3f68058669553b3f060f0a691f89ee9310b3` |
+| [編集欄の右クリック](target/batch113/screens/1280x640-edit-context.png) | 19:09:32.278 | 1280×640 | `954d99c9d0cf85f29f730d53241424ac895114c4c0602ac05f6e3644d13efab1` |
+| [未保存の確認](target/batch113/screens/1280x640-close-confirm.png) | 19:09:34.701 | 1280×640 | `877a98aa7bfce9461ee0ae4c1aebae6a08c6c2f77812fe6f3e891457c000ccb4` |
+| [PDF保存先](target/batch113/screens/1280x640-pdf-chooser.png) | 19:09:38.953 | 1280×640 | `6c2bbd1551f8250c1b0cf91a27beb359088c572c785d6c939f6e35c238e65da3` |
+| [全画面再生](target/batch113/screens/1280x640-fullscreen.png) | 19:09:45.477 | 1280×640 | `1e7dd638d40f62d936945ed65d9866c368d6836ce39a4cc28aef4b0de25f2a6d` |
+| [入口](target/batch113/screens/1536x784-home.png) | 19:09:08.490 | 1536×784 | `994bdf009fde6499a1fb1a168a6e8d8f43acb273f71fc869b8961c6fd16a73f4` |
+| [JK文章](target/batch113/screens/1536x784-document.png) | 19:09:15.627 | 1536×784 | `a70460da00ce0905787495f344e9fac1cfd91b4830082426c57a7bd1b80c1f9a` |
+| [JK表計算](target/batch113/screens/1536x784-sheet.png) | 19:09:19.100 | 1536×784 | `79ae5521f49f6492b3548d3990d644e7b6c9cef10c2e897adcd923a54ebbf433` |
+| [JKプレゼン](target/batch113/screens/1536x784-slides.png) | 19:09:29.237 | 1536×784 | `6bcfe5341ba6ae867a7e7984e278ef6526903183dc2bef1984439e3f2fe6e855` |
+| [JK契約書](target/batch113/screens/1536x784-contract.png) | 19:09:30.232 | 1536×784 | `fc08c598c546682075e229bdd411ee9da5392992c074716c51d3d87a0b4216a5` |
+| [ファイルメニュー](target/batch113/screens/1536x784-native-menu.png) | 19:09:32.148 | 1536×784 | `dbaf4b35faa9dcb05af7de20be1e95794eafadc7fd8ee83d004ec023df8481dc` |
+| [編集欄の右クリック](target/batch113/screens/1536x784-edit-context.png) | 19:09:34.151 | 1536×784 | `dc4cb8423c0af59aa14beefe15d10ad8bdcad2013078af7b87e76e106544e66e` |
+| [未保存の確認](target/batch113/screens/1536x784-close-confirm.png) | 19:09:36.177 | 1536×784 | `b3769202f7bb6a2b3df36b37e2fa4c93e1d3797c022a902bb2bdc44fbfed4cc1` |
+| [PDF保存先](target/batch113/screens/1536x784-pdf-chooser.png) | 19:09:40.158 | 1536×784 | `ed9d4e0033a4258ca655b53ed43a2704339190a03095754571b8eb53570a6fef` |
+| [全画面再生](target/batch113/screens/1536x784-fullscreen.png) | 19:09:47.791 | 1536×784 | `5898caea3209bf9e2b29bc4c32e04398d114982965d0e94a4d1aa4aca8dbe71d` |
+
+### 検証中に修正した点と判定待ち
+
+通常のWebファイル入力をWebKitGTK独自スキームに送る際にストリーム読込が停止したため、選択済みファイルの実バイトと元の種類を共通リクエストに渡すよう修正した。GTKの実ドロップでは主窓のイベントを受けるよう修正した。ホストLinuxで不足していたX11計測ツールとGTKバインディングを追加し、撮影では最大化の実状態と全画面の描画完了を確認した。
+
+Linuxの試行では、ファイル取り込み時にWebKitが終了した実行49761563996、X11照合ツールが足りず失敗した実行49764484606・49766017780を記録した。GTKのアクセシビリティバスが無い旧候補のpush実行49766682924・49769119928は、新しい候補で隔離E2Eの成功を確かめて打ち切った。アクセシビリティサービスを明示したpush実行49769647637は全18ステップ成功。外部宛て0件を確認した。[先行Linux実行](https://github.com/hateniri/ai-native-office-suite/actions/runs/49769647637)
+
+MacのDMGインストール、関連付け、二重起動、未保存確認、日本語入力は、翔太さんの現地記録 `target/batch113/onsite-mac.md` を待つ。第113の状態は**保留・未完了**。独立判定D-013は監督側がoffice-reviewへ依頼する。

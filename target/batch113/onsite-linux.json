@@ -1,0 +1,40 @@
+{
+  "start": "2026-12-16T09:54:22.892057+00:00",
+  "desktop": "Ubuntu 26.04.1 LTS, WebKitGTK 2.52.6, X11",
+  "associations": {
+    "jmd": {
+      "mime": "application/x-jk-jmd",
+      "default": "jk-office.desktop",
+      "windows": 1
+    },
+    "jsheet": {
+      "mime": "application/x-jk-jsheet",
+      "default": "jk-office.desktop",
+      "windows": 1
+    },
+    "jslide": {
+      "mime": "application/x-jk-jslide",
+      "default": "jk-office.desktop",
+      "windows": 1
+    }
+  },
+  "folder_persisted": true,
+  "drop": {
+    "opened": "drop.jmd",
+    "unsupported": ".txt"
+  },
+  "cancel_open_preserved": true,
+  "saved_viewer": {
+    "application": "mupdf-local.desktop",
+    "title": "drop.pdf - 1/1 (100 dpi)",
+    "file": "drop.pdf",
+    "sha256": "5e075bbf2fcf0f87c126ab3f391be733ec084761d4a69f0c0d5037562d6065c4"
+  },
+  "print_viewer": {
+    "application": "mupdf-local.desktop",
+    "title": "drop.pdf - 1/1 (100 dpi)",
+    "file": "drop.pdf",
+    "sha256": "5e075bbf2fcf0f87c126ab3f391be733ec084761d4a69f0c0d5037562d6065c4"
+  },
+  "end": "2026-12-16T09:55:27.948983+00:00"
+}

@@ -1,0 +1,152 @@
+{
+  "commit": "46d6b90dddcaace93400ac563fb391f876454ecf",
+  "stages": [
+    {
+      "stage": "browser",
+      "start_utc": "2026-12-16T10:22:28Z",
+      "end_utc": "2026-12-16T10:22:57Z",
+      "one_minute_load": 14.67,
+      "exit_code": 0
+    },
+    {
+      "stage": "collab-clippy",
+      "start_utc": "2026-12-16T10:16:52Z",
+      "end_utc": "2026-12-16T10:16:53Z",
+      "one_minute_load": 15.7,
+      "exit_code": 0
+    },
+    {
+      "stage": "collab-fmt",
+      "start_utc": "2026-12-16T10:15:07Z",
+      "end_utc": "2026-12-16T10:15:09Z",
+      "one_minute_load": 14.02,
+      "exit_code": 0
+    },
+    {
+      "stage": "collab-test",
+      "start_utc": "2026-12-16T10:15:09Z",
+      "end_utc": "2026-12-16T10:16:52Z",
+      "one_minute_load": 14.02,
+      "exit_code": 0
+    },
+    {
+      "stage": "cross-clippy-desktop",
+      "start_utc": "2026-12-16T10:16:54Z",
+      "end_utc": "2026-12-16T10:16:55Z",
+      "one_minute_load": 15.7,
+      "exit_code": 0
+    },
+    {
+      "stage": "cross-clippy-product",
+      "start_utc": "2026-12-16T10:16:53Z",
+      "end_utc": "2026-12-16T10:16:54Z",
+      "one_minute_load": 15.7,
+      "exit_code": 0
+    },
+    {
+      "stage": "desktop-fmt",
+      "start_utc": "2026-12-16T10:08:55Z",
+      "end_utc": "2026-12-16T10:08:56Z",
+      "one_minute_load": 15.98,
+      "exit_code": 0
+    },
+    {
+      "stage": "desktop-gui-clippy",
+      "start_utc": "2026-12-16T10:15:05Z",
+      "end_utc": "2026-12-16T10:15:06Z",
+      "one_minute_load": 14.46,
+      "exit_code": 0
+    },
+    {
+      "stage": "desktop-gui",
+      "start_utc": "2026-12-16T10:08:56Z",
+      "end_utc": "2026-12-16T10:09:18Z",
+      "one_minute_load": 15.98,
+      "exit_code": 0
+    },
+    {
+      "stage": "desktop-nogui-clippy",
+      "start_utc": "2026-12-16T10:15:06Z",
+      "end_utc": "2026-12-16T10:15:07Z",
+      "one_minute_load": 14.46,
+      "exit_code": 0
+    },
+    {
+      "stage": "desktop-nogui",
+      "start_utc": "2026-12-16T10:14:55Z",
+      "end_utc": "2026-12-16T10:15:05Z",
+      "one_minute_load": 15.7,
+      "exit_code": 0
+    },
+    {
+      "stage": "entrance",
+      "start_utc": "2026-12-16T10:25:11Z",
+      "end_utc": "2026-12-16T10:30:00Z",
+      "one_minute_load": 15.89,
+      "exit_code": 0
+    },
+    {
+      "stage": "http-smoke",
+      "start_utc": "2026-12-16T10:16:34Z",
+      "end_utc": "2026-12-16T10:17:04Z",
+      "one_minute_load": 14.82,
+      "exit_code": 0
+    },
+    {
+      "stage": "product-clippy",
+      "start_utc": "2026-12-16T10:16:34Z",
+      "end_utc": "2026-12-16T10:16:34Z",
+      "one_minute_load": 14.82,
+      "exit_code": 0
+    },
+    {
+      "stage": "product-fmt",
+      "start_utc": "2026-12-16T10:08:57Z",
+      "end_utc": "2026-12-16T10:08:59Z",
+      "one_minute_load": 15.42,
+      "exit_code": 0
+    },
+    {
+      "stage": "product-list",
+      "start_utc": "2026-12-16T10:08:59Z",
+      "end_utc": "2026-12-16T10:09:03Z",
+      "one_minute_load": 15.42,
+      "exit_code": 0
+    },
+    {
+      "stage": "product-release",
+      "start_utc": "2026-12-16T10:09:03Z",
+      "end_utc": "2026-12-16T10:16:34Z",
+      "one_minute_load": 15.71,
+      "exit_code": 0
+    },
+    {
+      "stage": "release-bins",
+      "start_utc": "2026-12-16T10:08:55Z",
+      "end_utc": "2026-12-16T10:08:57Z",
+      "one_minute_load": 15.98,
+      "exit_code": 0
+    },
+    {
+      "stage": "schema-js",
+      "start_utc": "2026-12-16T10:22:27Z",
+      "end_utc": "2026-12-16T10:22:28Z",
+      "one_minute_load": 15.34,
+      "exit_code": 0
+    },
+    {
+      "stage": "service",
+      "start_utc": "2026-12-16T10:08:59Z",
+      "end_utc": "2026-12-16T10:20:31Z",
+      "one_minute_load": 15.42,
+      "exit_code": 0
+    },
+    {
+      "stage": "sheet-grid",
+      "start_utc": "2026-12-16T10:24:07Z",
+      "end_utc": "2026-12-16T10:25:11Z",
+      "one_minute_load": 15.45,
+      "exit_code": 0
+    }
+  ]
+}
