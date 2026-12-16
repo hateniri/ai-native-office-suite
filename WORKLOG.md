@@ -8927,3 +8927,36 @@ GitHubのジョブ注記は、アカウントの支払い失敗または利用�
 製品と実測を提出。GitHubホスト上の3 OS照合は未達。提出コミット・追跡参照・リモートmainの照合原票は `target/batch112/push-verified.json`。独立判定D-013は監督側が office-review に依頼する。
 
 試験・撮影版の三者一致を 2026-12-16T11:40:58+09:00 に確認（`70bc6f96f0008ad1fbeb364c00657c7ad9d1504d`）。作業ツリーはclean。記録追記後の提出版は前掲のpush照合原票に記録する。
+
+### 再判定とホストCIの結果（2026年12月16日）
+
+2026年12月16日15時40分（JST）、office-review は D-013 の再判定で第112を **OK** とした。判定記録は `08138a3`。提出版 `861a959` から再判定までの差分は独立判定書のみだった。[第112独立判定書の再判定節](docs/REVIEW_BATCH112.md)
+
+3 OS照合は `73d7839` に対する `workflow_dispatch` で成功した。Windows Edge、macOS WebKit、Linux Chromium・WebKitの各ジョブで§5.3の機械判定の違反は0件。各ジョブが実物のPDFを5件検査した。画面はmacOSが1440×900を含む12画面、他は8画面。共通の8画面では、全6組で本文幅とはみ出し判定が一致した。[Display and PDF 実行49735316905](https://github.com/hateniri/ai-native-office-suite/actions/runs/49735316905)
+
+再判定記録 `08138a3` のpushでも両ワークフローが成功した。LinuxのChromiumとWebKitは共通の8画面で一致した。[Rust 実行49736530203](https://github.com/hateniri/ai-native-office-suite/actions/runs/49736530203)・[Display and PDF 実行49736530083](https://github.com/hateniri/ai-native-office-suite/actions/runs/49736530083)
+
+| 実行ID | ジョブ | 成功ステップ／全ステップ | 結論 |
+| --- | --- | ---: | --- |
+| `49735316905` | `engines (windows-latest, edge)` | 11/11 | success |
+| `49735316905` | `engines (macos-latest, webkit)` | 11/11 | success |
+| `49735316905` | `engines (ubuntu-24.04, chromium)` | 11/11 | success |
+| `49735316905` | `engines (ubuntu-24.04, webkit)` | 11/11 | success |
+| `49735316905` | `compare` | 6/6 | success |
+| `49736530203` | `test` | 12/12 | success |
+| `49736530083` | `engines (ubuntu-24.04, chromium)` | 11/11 | success |
+| `49736530083` | `engines (ubuntu-24.04, webkit)` | 11/11 | success |
+| `49736530083` | `compare` | 6/6 | success |
+
+両方のDisplay and PDF実行から成果物をダウンロードし、各JSONファイルのバイト列からSHA-256を計算した。[ジョブ明細と成果物の記録](target/batch112/hosted-ci.json)
+
+| 実行ID | 環境 | 成果物内のJSON | SHA-256 |
+| --- | --- | --- | --- |
+| `49735316905` | Windows Edge | `edge.json` | `102afb111ff26b19699958363de54fbeacffc8dc2cfa5412050145adbd3aeba5` |
+| `49735316905` | macOS WebKit | `webkit.json` | `278ea6a628207a5838200f54254318447fed24b085bd0dbf72fd06880296bcc2` |
+| `49735316905` | Linux Chromium | `chromium.json` | `7dbbc33ef0b244582b93ec7cf61fcf091bd5d28378c77e73992ce175b2a43c5e` |
+| `49735316905` | Linux WebKit | `webkit.json` | `5f61ec68f9284561abab34a3094a8f3b48df65f9a2b67864a1cb2b8e14fe0f1f` |
+| `49736530083` | Linux Chromium | `chromium.json` | `3c610d33cad6c693679e74441b09a53ae664fbc67b09bfe6ccbf88082c4795ef` |
+| `49736530083` | Linux WebKit | `webkit.json` | `5f61ec68f9284561abab34a3094a8f3b48df65f9a2b67864a1cb2b8e14fe0f1f` |
+
+3 OS照合の4件は `target/batch112/PUBLISH_RESULT.md` の完全値とも一致した。Linuxの2件は独立判定書の省略表記と末尾が異なるため、上表には取得したJSONの完全値を記載した。
