@@ -8803,3 +8803,127 @@ HTTP側の固定名を単独で検証する旧試験は無かった。`crates/of
 | `the desktop entry opens the sample and evaluates through its commands` | 全呼び出しが文書の4操作と順番も件数も一致 | `current_document → open_sample → evaluate_document → save_document` の順序完全一致。本文フォント4原本を各1回、相互順序不問。合計8件、未知コマンド0件。読込エラー欄は非表示で、見積書サンプルの合計が見える。 |
 
 HTTP経由の404試験に加え、`FontFile::body_file` 自体に対する拒否試験を `crates/office-core/tests/body_fonts.rs` に追加した。試験名は `body_file_accepts_only_the_four_exact_bundled_font_names`。4名を受け付け、未知名・部分字体・大文字小文字の違い・親ディレクトリ成分・パス付きの名前・クエリ付きを拒むことを照合する。
+
+### 製品と仕組み
+
+- 製品機能 `098ef64`、検証を追加した計測版 `70bc6f96f0008ad1fbeb364c00657c7ad9d1504d`。入口の4道具で、本文フォントの登録と `document.fonts.ready` の後に本文を表示する。原本の取得失敗は帯に表示する。文書・シートの外枠と数式欄はOSの字体を使う。
+- 同梱フォントは実行ファイル横の `fonts/` をWebとPDFが共有し、Tauriではリソースの同ディレクトリを読む。5原本（CJKの標準・太字4字体と既存請求書用の部分字体）の全バイト列を、実行ファイルを含む配布ディレクトリで探した。各1か所・先頭位置0。5原本を配布ファイルと照合し、画面で使う4原本はHTTPで受信したバイト列のSHA-256も照合した。
+
+| フォント | SHA-256 | 配布内の個数 |
+| --- | --- | ---: |
+| `NotoSansCJKjp-Regular.otf` | `68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5` | 1 |
+| `NotoSansCJKjp-Bold.otf` | `e53dcb0dcb2922e45d01aae1ebd2f382bb81d4229b18b6b883bd170678af1f76` | 1 |
+| `NotoSerifCJKjp-Regular.otf` | `d9854c7a8ef170b5a7932558856fd64eb8de0b007cd823fed6f9f514ad2803d3` | 1 |
+| `NotoSerifCJKjp-Bold.otf` | `861a2b2c0e24b23745c262be8c3fdef63f12628f0492fb120ee51aa55c503af8` | 1 |
+| `NotoSansJP-Regular.otf` | `dff723ba59d57d136764a04b9b2d03205544f7cd785a711442d6d2d085ac5073` | 1 |
+
+- スライドは形式仕様5.2の配置と、コアの文字サイズ・行間・余白を共有する。標準配置、ファイル独自配置、欄の繰り返しを扱う。PDFは1枚1ページ。通常の行、表の1行、画像を単位として収まりを計算する。Webの `GET /api/pdf/check` とCLIは同じ描画計画を使う。題名を各ページへのUnicodeしおり、デッキ名を文書情報Titleに記録する。
+- 有効な模擬押印があるときの書き出し確認、キャンセルとダウンロード、本文の変更で無効になった印の取り扱いを検証した。Webの押印前後とCLIの通常PDFは同一。確定PDFに関する扱いは前掲の設計決定のとおり。
+- 全画面再生は矢印・クリック・Space、Esc、最後の1枚での停止を実ブラウザーで確認。ノートを再生面から除外した。JKプレゼンの範囲は `docs/PRESENTATION_SCOPE.md` に転記した。
+
+### 回帰と照合
+
+| 構成 | 第111 | 第112成功 | 追加 | 消失 |
+| --- | ---: | ---: | ---: | ---: |
+| product-release | 408 | 412 | 4 | 0 |
+| desktop-gui | 8 | 8 | 0 | 0 |
+| desktop-nogui | 8 | 8 | 0 | 0 |
+| collab-test | 79 | 79 | 0 | 0 |
+| service | 39 | 39 | 0 | 0 |
+| browser | 5 | 5 | 0 | 0 |
+| schema-js | 2 | 2 | 0 | 0 |
+| sheet-grid | 12 | 12 | 0 | 0 |
+| entrance | 24 | 24 | 0 | 0 |
+
+既存 585 件を試験名で照合。合計 589 件成功、失敗0、無視0、消失0。加えた試験は次のとおり。
+
+- `body_file_accepts_only_the_four_exact_bundled_font_names`
+- `empty_hidden_titles_and_unplaced_roles_follow_the_board_and_outline`
+- `slide_images_and_table_rows_are_omitted_as_complete_elements`
+- `http::tests::font_endpoint_only_serves_the_four_exact_bundled_names`
+
+固定先追加後の旧形式ブラウザー回帰5件は全件成功（0失敗、0スキップ）。表計算 12 件、入口 24 件を合わせた既存ブラウザー回帰は 41 件成功。他の.cjsで同じ通信先リストによる失敗は0件。初回は `regression/logs/browser.log`、再実行は `submission/logs/browser.log`。新しいHTTP試験も成功。
+
+模擬Tauriを更新した `sheet-grid.cjs` の再実行は12 / 12件成功。上記のデスクトップ入口の試験と、他の11試験がすべて成功した。実測 `target/batch112/submission/logs/sheet-grid.log`。Rustの直接試験でも4原本と未登録名の拒否を照合した。
+
+今回のIPC試験変更前後で製品の差分は0。実行したWeb・PDF・MCP・検査CLIの4バイナリはSHA-256がすべて一致した。
+
+同じ試験を個別に実行して模擬IPC境界の戻り値を採取した。文書4操作、`body_font` 4回、許可外0回、合計8回。4原本とも実バイト長・SHA-256が上記の配布原本に一致した。起動失敗時の票は `final-run/desktop-command-probe.json`、承認後は `submission/desktop-command-confirmed.json`。
+
+初回の未登録通信を原票の試験別に示す。各原点で前掲の5パスをすべて検出した。件数には再読み込みを含む。
+
+| 試験 | 初回の原点 | 未登録パス数 | 通信回数 | 再実行 |
+| --- | --- | ---: | ---: | --- |
+| `jmd renders asset references and preserves retired blocks across a neighboring edit` | `http://127.0.0.1:41187` | 5 | 10 | 成功 |
+| `jslide renders asset references and preserves retired blocks across a neighboring edit` | `http://127.0.0.1:37475` | 5 | 10 | 成功 |
+| `legacy JSlide embeds remain opaque when saving and editing a neighboring paragraph` | `http://127.0.0.1:34127` | 5 | 10 | 成功 |
+| `imports the published delegation template, displays its source and removes it` | `http://127.0.0.1:41725` | 5 | 5 | 成功 |
+| `shows the reason for a damaged registration and removes it by its stored ID` | `http://127.0.0.1:35881` | 5 | 5 | 成功 |
+
+fmtは製品・デスクトップ・共同編集実験の3構成が差分0バイト。clippyは従来の6構成が警告0。HTTPスモークは4文書で編集・保存と続く未変更保存に成功。実行原票は `target/batch112/regression/verified/`、追加・既存名の明細は `regression-summary.json`。
+
+保管品は前後 4088 項目で全行一致。一覧SHA-256は `3dc60fa3d95cf1a34e96a81d98c808435a87adb6608d90c8e7af749c274f0f96`。工程ごとの開始時1分負荷と待ち時刻は `target/batch112/QUEUE.md`。
+
+### PDF実物の比較
+
+| 原稿 | ページ | 第111 SHA-256 | 第112 SHA-256 | 新旧画像（左が第111） |
+| --- | ---: | --- | --- | --- |
+| document | 1 | `c559579b45f6fd0d2d59006d1f136189ecb42b680bae4509f90ad0b4d7024b09` | `c6f4a89467c3cc44c4cf2e3921c9e6a0b6e9a696d098c834de887c74b6e1a5f7` | `document-01.png` |
+| sheet | 3 | `8926547a0f0454f1629005525bbca0abc6e1be13c490bfb96781f5571498ce4d` | `781c58ea788eb7063561189338ac06dd23b2bad4f71846c65a7051c1b25b0839` | `sheet-01.png`、`sheet-02.png`、`sheet-03.png` |
+| slides | 4 | `2a04c8d5ca56dd276c71db1dfbd98978f802ccbcfe40fbcbd68978ab2441458a` | `e34359811638877800160dc042d9cf4fe0ce291ccf05b80b2b11932eae461809` | `slides-01.png`、`slides-02.png`、`slides-03.png`、`slides-04.png` |
+| contract | 1 | `b9bc49cd1dad2ca0e9b6c5a0201ec77451afb1c8c27ecb77244ffb88639a8d35` | `f354c0abcb757b8ab13fb09af1950a84b461c005a312a22fc35d956ea240724b` | `contract-01.png` |
+
+4原稿の未編集保存は元ファイルと一致。WebとCLIのPDFも各原稿でバイト一致。本文・表・契約書の罫線と見出し背景を無彩色にし、旧2色がPDFの描画命令に残っていないことを検証した。請求書対照の新旧は同一、SHA-256 `20f9ec7bd5797ae763220d23cc65c10f0d7a9a677d1fdc3539c3bbd6eebf9a05`。新旧の全ページ画像は `target/batch112/pdf/final/comparison/`、SHA-256は `target/batch112/pdf/final/comparison.json`。
+
+新旧PDFの9ページを画像で並べ、週次報告の一覧、見積書3ページの表、契約書の記名押印欄で、淡緑の見出しと罫線が灰色に替わったことを確認した。契約書の甲乙欄、氏名、印の場所は読める。提案4枚では、表紙の題名・宛名・日付が表紙配置へ移り、3枚目の比較表は題名の下の本文欄に収まる。別端末の2欄スライドでは、閲覧画面とPDFで左右の拠点名と台数が同じ欄に並ぶ。390×800では入力案内が2行とも読め、合計帯と表の下のシート切り替え帯をそれぞれ確認できる。
+
+製品見本4枚のPDF文字と図形を配置矩形と照合（±1pt）。検証用4枚は各欄に割り当てた文字、PDFのしおり、ノート非出力を確認。収まる原稿と2行以上超える原稿、改行のない英数字、非表示を含む7枚で、画面・コア・PDFから欠ける末尾を照合した。
+
+- `tests/fixtures/display/proposal.jslide`　溢れ []、欄のない内容 []。
+- `tests/fixtures/extensions.jslide`　溢れ []、欄のない内容 []。
+- `tests/fixtures/legacy/embeds.jslide`　溢れ []、欄のない内容 []。
+- `tests/fixtures/proposal.jslide`　溢れ []、欄のない内容 []。
+- `crates/office-web/samples/proposal.jslide`　溢れ []、欄のない内容 []。
+- 生成する異常原稿は `overflow-1-unplaced.jslide` の1枚目、`overflow-7-unplaced.jslide` の1〜7枚目に欄のない非空ブロックを置いた。通常の題名やノートだけでは警告を出さない。
+
+### 画面の機械照合とGitHub Actions
+
+| 実行場所 | エンジン | 画面 | 結果 |
+| --- | --- | --- | --- |
+| dev-01 Linux | chromium 158.0.8127.88 | 1280×640・1536×784、4道具 | 8画面、§5.3の機械判定の違反0件 |
+| dev-01 Linux | webkit 26.0 | 1280×640・1536×784、4道具 | 8画面、§5.3の機械判定の違反0件 |
+
+2エンジンの本文幅を同じ8画面で照合し、幅はすべて実測値が一致。段落ち・ボタンの押下・日付と金額・セル番地・字体・全画面をPlaywrightで測定した。字体は読み込み結果・原本の字形表に加え、Chromiumでは実描画のPostScript名、WebKitでは同梱Faceの状態と字幅を検査した。ブラウザー間の画素比較は行っていない。 `target/batch112/display/`。
+
+- [GitHub Actions push 49700870702](https://github.com/hateniri/ai-native-office-suite/actions/runs/49700870702)。(ubuntu-24.04, webkit) 実行ステップ0件、(ubuntu-24.04, chromium) 実行ステップ0件。
+- [GitHub Actions workflow_dispatch 49700870538](https://github.com/hateniri/ai-native-office-suite/actions/runs/49700870538)。(windows-latest, edge) 実行ステップ0件、(macos-latest, webkit) 実行ステップ0件、(ubuntu-24.04, webkit) 実行ステップ0件、(ubuntu-24.04, chromium) 実行ステップ0件。
+
+GitHubのジョブ注記は、アカウントの支払い失敗または利用上限を理由に起動できなかったと報告。ホストLinux、Windows Edge、macOS WebKitの実測は各0回。Windows・macOSが機械違反0件かは未判定。契約・請求設定は管理側の対応待ち。CI原票は `target/batch112/hosted-ci.json`。
+
+### 別端末からの実画面
+
+撮影端末 `yokohama-gpu-01-ubuntu` から dev-01 の製品へSSH転送して接続。配信されたJSとCSSは専用クローンの原本と照合した。画像は `target/batch112/screens/`、撮影日時・寸法・撮影端末・各ファイルのSHA-256は `target/batch112/screens/capture.json` に記録。並置は左が実際の閲覧画面の板、右が同じ保存版をHTTP出力してPopplerで描画したPDF。全画像の版は `70bc6f96f0008ad1fbeb364c00657c7ad9d1504d`。
+
+| 画像 | 撮影日時（JST） | 内寸 CSS px | SHA-256 |
+| --- | --- | --- | --- |
+| `contract-1280x640.png` | 2026-12-16T11:24:17.117+09:00 | 1280×640 | `5157b476858fa0d677da639388b1cb6203749f73af915e8dff1d0fbc39d2a18a` |
+| `contract-1536x784.png` | 2026-12-16T11:24:51.311+09:00 | 1536×784 | `5ea1c253a6a93d84ece79db55a3a148b288cb4920cd04bbcdfba01da27680a36` |
+| `document-1280x640.png` | 2026-12-16T11:24:09.854+09:00 | 1280×640 | `175fa68cb7a9f85b3e401ff56ffd0228901359eefc4c3191b62663007fe8f6df` |
+| `document-1536x784.png` | 2026-12-16T11:24:29.994+09:00 | 1536×784 | `8b7c0d96adb54676ce865e25f96c2bd312de0d33c85a668a4ef058a50c48924a` |
+| `playback-1280x640.png` | 2026-12-16T11:24:24.163+09:00 | 1280×640 | `ba3c781acbc4b70a46256b9e7a3658f8354bce90c420e87dc42927444647fce3` |
+| `playback-1536x784.png` | 2026-12-16T11:24:55.146+09:00 | 1536×784 | `de160d23ad61d3d579980bfbc7eb1ae3b92d7833279fef52030e090d05927244` |
+| `sheet-1280x640.png` | 2026-12-16T11:24:13.168+09:00 | 1280×640 | `da503183e7d637b25df0508c856bcb3463ec5d7d02fc077f223159fc31c0e817` |
+| `sheet-1536x784.png` | 2026-12-16T11:24:34.606+09:00 | 1536×784 | `685fdf3519d18accee3ac380e55d19d4928f3d82af1273507825b35c124e6d08` |
+| `sheet-390x800.png` | 2026-12-16T11:25:06.902+09:00 | 390×800 | `7977e25ed10435a316f588d295f69b97f828f4073d7c316df85219c040a0cce1` |
+| `slides-1280x640.png` | 2026-12-16T11:24:21.616+09:00 | 1280×640 | `877d5c8c13a2e6e1e24d518ae8a792f335709a2c29e342da20c9243455746f77` |
+| `slides-1536x784.png` | 2026-12-16T11:24:52.347+09:00 | 1536×784 | `7574d692a6ee1c590424022156c1508c223c2817c3d448f2333d6132ce799228` |
+| `slides-pdf-1280x640.png` | 2026-12-16T11:24:23.839+09:00 | 1280×640 | `4eb0e2cb464272751c80569eb1b08ff866cf3a140ffab9a40d612a7c888d4ed7` |
+| `slides-pdf-1536x784.png` | 2026-12-16T11:24:55.011+09:00 | 1536×784 | `8ac819d50db2985af22bdcf7240d0fa063ecaca5fa313bf7a640baad045ba82b` |
+
+390×800ではシート切り替え帯と見出し、合計帯と操作案内の矩形交差0件。各座標は撮影票の `mobile` に記録した。
+
+### 判定状況
+
+製品と実測を提出。GitHubホスト上の3 OS照合は未達。提出コミット・追跡参照・リモートmainの照合原票は `target/batch112/push-verified.json`。独立判定D-013は監督側が office-review に依頼する。
+
+試験・撮影版の三者一致を 2026-12-16T11:40:58+09:00 に確認（`70bc6f96f0008ad1fbeb364c00657c7ad9d1504d`）。作業ツリーはclean。記録追記後の提出版は前掲のpush照合原票に記録する。
