@@ -73,7 +73,9 @@ async function openInBrowser(t, format, input, endpoints = []) {
         assert.equal(response.status(), 200, await response.text());
         await page.locator("#receipt").waitFor();
     };
-    const allowed = ["", "api/document", "app.js", "history.js", "dom.js", "grid.js", "sheets.js", "slides.js", "signing.js", "templates.js", "style.css", ...endpoints].map(p => url + p);
+    const allowed = ["", "api/document", "app.js", "history.js", "dom.js", "grid.js", "sheets.js", "slides.js", "signing.js", "templates.js", "style.css",
+        "fonts.js", "fonts/NotoSansCJKjp-Regular.otf", "fonts/NotoSansCJKjp-Bold.otf",
+        "fonts/NotoSerifCJKjp-Regular.otf", "fonts/NotoSerifCJKjp-Bold.otf", ...endpoints].map(p => url + p);
     t.after(() => assert.deepEqual(requests.filter(request => !allowed.includes(request)), []));
     return {file, page, url, blocks, save};
 }

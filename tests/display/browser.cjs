@@ -63,6 +63,21 @@ function measure(tool) {
     for (const e of visible("#metadata time, .cell-address, .grid td").filter(e=>e.matches("time,.cell-address")||/[0-9],[0-9]{3}/.test(e.textContent))) {
         if (lines(e)!==1) issue.push("途中で改行 "+e.textContent);
     }
+    const tokenRoot = tool === "slides" ? content : at("#document");
+    const walker = document.createTreeWalker(tokenRoot, NodeFilter.SHOW_TEXT);
+    const tokens = [];
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        if (!show(text.parentElement)) continue;
+        const pattern = /(?:\d{4}年)?\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|[¥￥][\d,]+|\d[\d,]*円/g;
+        for (const match of text.data.matchAll(pattern)) {
+            const range = document.createRange();
+            range.setStart(text, match.index);
+            range.setEnd(text, match.index + match[0].length);
+            const rows = new Set([...range.getClientRects()].filter(r => r.width).map(r => Math.round(r.top)));
+            if (rows.size > 1) issue.push("金額・日付の途中で改行 " + match[0]);
+            if (rows.size) tokens.push(match[0]);
+        }
+    }
     const groups = tool==="sheet"?[".sheet-tools",".sheet-tabs"]:tool==="slides"?[".deck-nav"]:[];
     for (const sel of groups) {
         if (!at(sel)) continue;
@@ -73,7 +88,7 @@ function measure(tool) {
     const faces = [...document.fonts].map(f=>[f.family.replace(/['"]/g,""),f.weight,f.status]);
     if (faces.filter(f=>f[2]==="loaded" && /^Office /.test(f[0])).length!==4) issue.push("4字体の読み込み "+JSON.stringify(faces));
     return {tool, width:innerWidth,height:innerHeight, body_width:rect(content).width, toolbar_height:rect(bar).height,
-        issue, fonts, faces, font_selector:bodies[tool], buttons:buttons.map(e=>e.textContent)};
+        issue, fonts, faces, tokens, font_selector:bodies[tool], buttons:buttons.map(e=>e.textContent)};
 }
 
 async function physicalFaces(page, selector) {

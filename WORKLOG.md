@@ -8769,3 +8769,23 @@ yokohama-gpu-01-ubuntuのChrome 158.0.8127.88から、案内のSSH転送を通�
 | --- | --- | --- |
 | `slides_have_distinct_pages_and_no_speaker_notes` | 同名 | 本文欄のみのページから題名とデッキ名を除き、各題名のしおりと飛び先を照合。本文・ルビ・ノートの分離を維持。 |
 | `slide_tables_keep_direct_and_nested_cell_text_on_the_same_slide` | 同名 | 2枚目を本文欄のある配置にして表の2セルを保持。欄外の末尾は原稿に残り、PDFから欠け、コアとCLIが2枚目を通知する。 |
+
+### 固定通信先の追加（Neon・Claude収束、進行管理承認）
+
+初回の `target/batch112/regression/logs/browser.log` で、次の5試験が共通準備部の通信先照合に失敗した。記録された未登録URLは、試験ごとのローカル原点に次の5パスを足したもの。クエリは付いていない。
+
+- `/fonts.js`
+- `/fonts/NotoSansCJKjp-Regular.otf`
+- `/fonts/NotoSansCJKjp-Bold.otf`
+- `/fonts/NotoSerifCJKjp-Regular.otf`
+- `/fonts/NotoSerifCJKjp-Bold.otf`
+
+承認に従い、`crates/office-web/tests/legacy-blocks.cjs` の共通準備部の固定リストだけに5文字列を追加した。照合は原点・パス・クエリを含む完全一致で、未登録の外部URL、未知パス、原稿の任意資産、`/fonts/` 配下の未登録名を引き続き拒む。旧試験の名前・操作・個別の主張は同じ。
+
+- `jmd renders asset references and preserves retired blocks across a neighboring edit`
+- `jslide renders asset references and preserves retired blocks across a neighboring edit`
+- `legacy JSlide embeds remain opaque when saving and editing a neighboring paragraph`
+- `imports the published delegation template, displays its source and removes it`
+- `shows the reason for a damaged registration and removes it by its stored ID`
+
+HTTP側の固定名を単独で検証する旧試験は無かった。`crates/office-web/src/http/tests.rs` に `font_endpoint_only_serves_the_four_exact_bundled_names` を追加し、4原本に200・font/otf、未登録名・PDF専用字体・生の親ディレクトリ成分・符号化した親成分・未登録クエリに404を要求した。

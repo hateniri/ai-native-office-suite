@@ -16,10 +16,10 @@ def compare(files):
                     for w, h in [(1280, 640), (1536, 784)]}
         assert required <= aw.keys() and required <= bw.keys()
         for key in required:
-            assert abs(aw[key] - bw[key]) <= 1, (a["engine"], b["engine"], key, aw[key], bw[key])
+            assert aw[key] == bw[key], (a["engine"], b["engine"], key, aw[key], bw[key])
         assert a["warnings"] == b["warnings"]
         assert a["pdf_geometry"] == b["pdf_geometry"]
-        print(a["platform"], a["engine"], b["platform"], b["engine"], "8 rooms, 0 differences outside tolerance")
+        print(a["platform"], a["engine"], b["platform"], b["engine"], "8 rooms, identical body widths and overflow results")
 
 
 if __name__ == "__main__":

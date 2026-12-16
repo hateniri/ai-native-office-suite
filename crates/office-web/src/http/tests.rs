@@ -81,6 +81,37 @@ fn heading(model: &Value, text: &str) -> Value {
 }
 
 #[test]
+fn font_endpoint_only_serves_the_four_exact_bundled_names() {
+    let sample = Sample::new(REPORT);
+    for name in [
+        "NotoSansCJKjp-Regular.otf",
+        "NotoSansCJKjp-Bold.otf",
+        "NotoSerifCJKjp-Regular.otf",
+        "NotoSerifCJKjp-Bold.otf",
+    ] {
+        let reply = sample.request("GET", &format!("/fonts/{name}"), None);
+        assert_eq!(reply.status, 200, "{name}");
+        assert_eq!(reply.media, "font/otf");
+        assert!(reply.body.starts_with(b"OTTO"));
+    }
+    // Use raw request targets so a client cannot normalize the parent segment
+    // before the server's file-name check sees it.
+    for target in [
+        "/fonts/",
+        "/fonts/unknown.otf",
+        "/fonts/NotoSansJP-Regular.otf",
+        "/fonts/../example.otf",
+        "/fonts/../fonts/NotoSansCJKjp-Regular.otf",
+        "/fonts/sub/../NotoSansCJKjp-Regular.otf",
+        "/fonts/%2e%2e/example.otf",
+        "/fonts/NotoSansCJKjp-Regular.otf?variant=unknown",
+    ] {
+        let reply = sample.request("GET", target, None);
+        assert_eq!(reply.status, 404, "{target}");
+    }
+}
+
+#[test]
 fn removing_an_unknown_pack_returns_404_with_its_id_and_reason() {
     let sample = Sample::new(REPORT);
     let id = "01KBY400000000000000000000";
