@@ -86,8 +86,18 @@ def shots(d, out, size, revision):
     d.ready()
     main = d.window()
     xdo("windowactivate", "--sync", main)
-    xdo("key", "alt+F10")
-    time.sleep(0.35)
+    def maximized():
+        state = subprocess.check_output(
+            ["xprop", "-id", main, "_NET_WM_STATE"], text=True
+        )
+        return all("_NET_WM_STATE_MAXIMIZED_" + axis in state for axis in ("VERT", "HORZ"))
+
+    if not maximized():
+        left, top, client_width, _ = bounds(main)
+        xdo("mousemove", left + client_width // 2, max(1, top - 8),
+            "click", "--repeat", 2, "--delay", 80, 1)
+    until(maximized)
+    d.wait("innerWidth === arguments[0]", width)
 
     def snap(name):
         time.sleep(0.4)
@@ -116,6 +126,7 @@ def shots(d, out, size, revision):
                 width=width,
                 height=height,
                 commit=revision,
+                viewport=d.js("return [innerWidth,innerHeight]"),
                 captured=datetime.now(timezone.utc).isoformat(),
                 sha256=hashlib.sha256(blob).hexdigest(),
             )

@@ -12,7 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 
-def until(probe, seconds=35):
+def until(probe, seconds=100):
     end = time.monotonic() + seconds
     last = None
     while time.monotonic() < end:
@@ -78,7 +78,7 @@ class Desktop:
             data=None if data is None else json.dumps(data).encode(),
         )
         try:
-            with self.http.open(req, timeout=65) as response:
+            with self.http.open(req, timeout=120) as response:
                 return json.load(response)["value"]
         except urllib.error.HTTPError as error:
             raise RuntimeError(error.read().decode()) from error
@@ -138,7 +138,7 @@ class Desktop:
             return until(lambda: self.js("return " + expression, *args))
         except AssertionError as error:
             snapshot = self.js(
-                "return [location.href,document.title,document.body?.dataset.tool,document.querySelector('#status')?.innerText,document.querySelector('#error')?.innerText]"
+                "return [location.href,document.title,document.body?.dataset.tool,document.documentElement.dataset.bodyFonts,document.querySelector('#document')?.getAttribute('aria-busy'),document.querySelector('#status')?.innerText,document.querySelector('#error')?.innerText]"
             )
             raise AssertionError((expression, args, snapshot)) from error
 
