@@ -12,6 +12,9 @@ if [[ ${JK_TEST_DISPLAY:-} != 1 ]]; then
     dbus-run-session -- bash "$0" "$@"
     exit
 fi
+# GTK exposes the native menus and confirmation buttons on the accessibility bus.
+gdbus call --session --timeout 10 --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.a11y.Bus.GetAddress >/dev/null
 openbox > /dev/null 2>&1 &
 wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT
