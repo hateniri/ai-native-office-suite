@@ -57,11 +57,17 @@ interface DesktopCore {
 export const generation = Number(document.querySelector<HTMLMetaElement>('meta[name="jk-workspace"]')?.content);
 export const desktop = generation ? (window as Window & {__TAURI__?:{core:DesktopCore}}).__TAURI__?.core : undefined;
 
-export function workspaceFetch(url:string, options?:RequestInit):Promise<Response> {
+export async function workspaceFetch(url:string, options?:RequestInit):Promise<Response> {
   if (!desktop || !options || (options.method ?? "GET") === "GET") return fetch(url,options);
   const headers = new Headers(options.headers);
   headers.set("X-JK-Workspace",String(generation));
-  return fetch(url,{...options,headers});
+  // A WebKitGTK custom scheme can read a byte body, but cannot stream a File.
+  let body=options.body;
+  if(body instanceof Blob) {
+    if(body.type && !headers.has("Content-Type")) headers.set("Content-Type",body.type);
+    body=await body.arrayBuffer();
+  }
+  return fetch(url,{...options,headers,body});
 }
 
 interface ShellClient {

@@ -24,6 +24,7 @@ struct Session {
     external: VecDeque<PathBuf>,
     serial: u64,
     last_pdf: Option<PathBuf>,
+    fullscreen_before_play: Option<bool>,
     temporary: tempfile::TempDir,
 }
 struct Desktop(Mutex<Session>);
@@ -202,6 +203,31 @@ fn edit_context(window: WebviewWindow, menus: State<menu::Menus>) -> Result<(), 
     window.popup_menu(&menus.edit).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn presentation_window(
+    window: WebviewWindow,
+    state: State<Desktop>,
+    active: bool,
+) -> Result<(), String> {
+    let mut session = state.lock()?;
+    if active && session.fullscreen_before_play.is_none() {
+        let previous = window.is_fullscreen().map_err(|e| e.to_string())?;
+        window.set_fullscreen(true).map_err(|e| e.to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        if let Err(error) = window.hide_menu() {
+            let _ = window.set_fullscreen(previous);
+            return Err(error.to_string());
+        }
+        session.fullscreen_before_play = Some(previous);
+    } else if !active && let Some(previous) = session.fullscreen_before_play {
+        #[cfg(not(target_os = "macos"))]
+        window.show_menu().map_err(|e| e.to_string())?;
+        window.set_fullscreen(previous).map_err(|e| e.to_string())?;
+        session.fullscreen_before_play = None;
+    }
+    Ok(())
+}
+
 fn own(url: &tauri::Url) -> bool {
     let origin = &url[..url::Position::BeforePath];
     origin == DESKTOP_ORIGIN || origin == DESKTOP_WEB_ORIGIN
@@ -248,6 +274,7 @@ fn main() {
                 external,
                 serial: 0,
                 last_pdf: None,
+                fullscreen_before_play: None,
                 temporary: tempfile::tempdir()?,
             })));
             let (menu, items) = menu::build(app.handle())?;
@@ -311,6 +338,7 @@ fn main() {
             save_pdf,
             open_pdf,
             edit_context,
+            presentation_window,
             shell_ready
         ])
         .build(tauri::generate_context!())

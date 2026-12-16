@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import time
+from PIL import Image
 
 from check import FILES, ROOT, api, dirty, native_button, native_item, open_file
 from driver import Desktop, until, xdo
@@ -91,7 +92,21 @@ def shots(d, out, size, revision):
     def snap(name):
         time.sleep(0.4)
         path = out / f"{width}x{height}-{name}.png"
-        subprocess.run(["scrot", "-o", path], check=True)
+
+        def capture():
+            subprocess.run(["scrot", "-o", path], check=True)
+            if name != "fullscreen":
+                return True
+            # A WebKitGTK fullscreen transition can finish painting after
+            # the DOM reports fullscreen. Both measurement screens are wider
+            # than 16:9. Wait for the real player's two dark side margins.
+            with Image.open(path) as shot:
+                return all(
+                    max(shot.convert("RGB").getpixel((x, height // 2))) <= 40
+                    for x in (2, width - 4)
+                )
+
+        until(capture)
         blob = path.read_bytes()
         assert struct.unpack(">II", blob[16:24]) == (width, height), path
         listing.append(
@@ -143,8 +158,16 @@ def shots(d, out, size, revision):
     snap("pdf-chooser")
     xdo("key", "Escape")
     open_file(d, FILES["slides"], "slides")
-    d.click(".deck-play")
+    d.pointer(".deck-play")
     d.wait("!!document.querySelector('.deck-player[open]')")
+    until(
+        lambda: (
+            "_NET_WM_STATE_FULLSCREEN"
+            in subprocess.check_output(
+                ["xprop", "-id", main, "_NET_WM_STATE"], text=True
+            )
+        )
+    )
     snap("fullscreen")
     xdo("key", "Escape")
     (out / f"screens-{width}.json").write_text(

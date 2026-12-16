@@ -1,4 +1,4 @@
-import { element } from "./dom.js";
+import { desktop, element } from "./dom.js";
 const roles = new Map(Object.entries({ title: "題名", subtitle: "副題", body: "本文", left: "左の欄", right: "右の欄", image: "画像" }));
 const roleName = (role) => roles.get(role) ?? role;
 function control(name, click) {
@@ -69,6 +69,8 @@ export class SlidePresenter {
                 this.player.close();
         });
         this.player.addEventListener("close", () => {
+            if (desktop)
+                void desktop.invoke("presentation_window", { active: false }).catch(() => { });
             if (this.fullscreen && document.fullscreenElement)
                 void document.exitFullscreen().catch(() => { });
             this.fullscreen = false;
@@ -155,7 +157,10 @@ export class SlidePresenter {
         this.drawPlayback();
         // Place the modal above the native fullscreen element in the top layer.
         try {
-            if (document.fullscreenEnabled && !document.fullscreenElement) {
+            if (desktop) {
+                await desktop.invoke("presentation_window", { active: true });
+            }
+            else if (document.fullscreenEnabled && !document.fullscreenElement) {
                 await document.documentElement.requestFullscreen();
                 this.fullscreen = true;
             }

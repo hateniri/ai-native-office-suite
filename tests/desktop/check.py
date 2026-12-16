@@ -1,7 +1,6 @@
 """Exercise the installed executable. All files and OS settings belong to this run."""
 
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -208,26 +207,13 @@ def round_trip_pack(d, name, web):
         "document.querySelector('#pack-status').textContent.length>0 || document.querySelector('#pack-list').children.length>0"
     )
     fixture = ROOT / "docs/examples/power-of-attorney.choba-pack"
-    # WebKitGTK's automation session does not implement the W3C upload command
-    # for a custom-scheme window. Supply the original file to the same HTML
-    # picker used on the Web. Its production change handler reads the File and
-    # performs the import, followed by an independent GET from each product.
-    raw = fixture.read_bytes()
-    selected = d.js(
-        """
-        const bytes=Uint8Array.from(atob(arguments[1]),c=>c.charCodeAt(0));
-        const picker=document.querySelector('#pack-file');
-        const transfer=new DataTransfer();
-        transfer.items.add(new File([bytes],arguments[0],{type:'application/octet-stream'}));
-        picker.files=transfer.files;
-        const file=picker.files[0];
-        picker.dispatchEvent(new Event('change',{bubbles:true}));
-        return [file.name, file.size];
-    """,
-        fixture.name,
-        base64.b64encode(raw).decode("ascii"),
+    # The W3C file selection operation supplies the on-disk fixture to the
+    # production HTML input and fires its regular change event.
+    field = d.call(
+        "POST", d.session + "/element", {"using": "css selector", "value": "#pack-file"}
     )
-    assert selected == [fixture.name, len(raw)]
+    key = field["element-6066-11e4-a52e-4f735466cecf"]
+    d.call("POST", d.session + "/element/" + key + "/value", {"text": str(fixture)})
     d.wait("document.querySelector('#pack-list').textContent.includes('委任状')")
     native = api(d, "api/templates")
     assert "01KBY400000000000000000000" in json.dumps(native)
@@ -242,7 +228,9 @@ def round_trip_pack(d, name, web):
     d.wait(
         "document.querySelector('#pack-status').textContent.includes('取り外しました')"
     )
-    assert api(d, "api/templates")["packs"] == []
+    after = api(d, "api/templates")
+    assert after == web.remove_pack(name, same_packs["packs"][0]["pack_id"])
+    assert after["packs"] == []
     return same_packs
 
 
@@ -372,11 +360,16 @@ def window_lifecycle(d, created):
     )
     dirty(d, "再起動の確認")
     close_dialog(d, "保存して閉じる")
+    saved = d.folder / created["document"]
+    until(lambda: "再起動の確認" in saved.read_text())
     until(lambda: not visible_app())
     d.stop()
-    d.start(str(d.folder / created["document"]))
+    d.start(str(saved))
     d.ready("document")
-    assert "再起動の確認" in d.js("return document.querySelector('#blocks').innerText")
+    d.wait(
+        "document.querySelector('#filename').textContent===arguments[0] && document.querySelector('#blocks').innerText.includes('再起動の確認')",
+        saved.name,
+    )
     assert d.js(
         "return document.querySelector('#undo').disabled && document.querySelector('#redo').disabled"
     )

@@ -267,6 +267,8 @@ cargo test --locked --manifest-path "$app"
 cargo test --locked --manifest-path "$app" --no-default-features
 ```
 
+デスクトップ版の入口には、現在のフォルダーのJK文章・JK表計算・JKプレゼン・JK契約書が並びます。配布物にはPDF書き出し用の `office-pdf` と共通のフォントを同梱しています。3OSのインストールと操作は[デスクトップ現地確認](docs/DESKTOP_CHECK.md)、日本語変換の確認は[日本語入力の手順](docs/IME_CHECK.md)を参照してください。
+
 ## ブラウザーで文書・表・スライドを編集する
 
 ### 入口から始める
@@ -326,7 +328,7 @@ cargo run --locked -p office-web -- /tmp/weekly-report.jmd 3000
 cargo run --locked -p office-web -- --sample /tmp/見積書サンプル.jsheet 3000
 ```
 
-手元の表は `office-web -- <ファイル.jsheet>` で開きます。デスクトップ版は「開く」と「見積書サンプル」から選べます。
+手元の表は `office-web -- <ファイル.jsheet>` で開きます。デスクトップ版では「ファイル」の「開く」、または入口のJK表計算から表を選べます。
 
 開くと列見出し（A、B、C…）と行番号のある格子が表示され、そのまま入力できます。シートは下のタブで切り替えます。「明細」の数量や単価を書き換えると、金額と、上に並ぶ小計・消費税額・見積合計が計算し直されます。計算は画面の入力に対して行い、ファイルは「保存」または Ctrl+S（macOS は ⌘+S）まで変わりません。
 

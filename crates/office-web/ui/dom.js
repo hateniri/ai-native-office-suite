@@ -62,12 +62,19 @@ export function nameDialog(dialog, submit) {
 export const toolNames = { document: "JK文章", sheet: "JK表計算", slides: "JKプレゼン", contract: "JK契約書" };
 export const generation = Number(document.querySelector('meta[name="jk-workspace"]')?.content);
 export const desktop = generation ? window.__TAURI__?.core : undefined;
-export function workspaceFetch(url, options) {
+export async function workspaceFetch(url, options) {
     if (!desktop || !options || (options.method ?? "GET") === "GET")
         return fetch(url, options);
     const headers = new Headers(options.headers);
     headers.set("X-JK-Workspace", String(generation));
-    return fetch(url, { ...options, headers });
+    // A WebKitGTK custom scheme can read a byte body, but cannot stream a File.
+    let body = options.body;
+    if (body instanceof Blob) {
+        if (body.type && !headers.has("Content-Type"))
+            headers.set("Content-Type", body.type);
+        body = await body.arrayBuffer();
+    }
+    return fetch(url, { ...options, headers, body });
 }
 export function nativeShell(client) {
     const os = desktop;

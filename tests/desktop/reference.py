@@ -137,3 +137,8 @@ class WebReference:
         web = self.call(base)
         assert web == native
         return web
+
+    def remove_pack(self, name, pack_id):
+        base = "/files/" + quote(name) + "/api/templates"
+        self.call(base + "/packs/" + quote(pack_id), method="DELETE")
+        return self.call(base)
