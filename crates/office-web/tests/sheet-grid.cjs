@@ -332,16 +332,42 @@ test("refused and failed calculations never hide behind an old result", async t 
 
 test("the desktop entry opens the sample and evaluates through its commands", async t => {
     const s = await open(t), {page, url} = s;
+    const fontNames = [
+        "NotoSansCJKjp-Regular.otf", "NotoSansCJKjp-Bold.otf",
+        "NotoSerifCJKjp-Regular.otf", "NotoSerifCJKjp-Bold.otf",
+    ];
+    const documentCommands = ["current_document", "open_sample", "evaluate_document", "save_document"];
     await page.exposeFunction("forward", async (command, args) => {
-        const path = command === "evaluate_document" ? "api/evaluate" : "api/document";
-        const reply = await fetch(url + path, args.request && {method: "POST", body: JSON.stringify(args.request), headers: {"Content-Type": "application/json"}});
-        return {...await reply.json(), selection: 1};
+        switch (command) {
+        case "body_font":
+            assert.ok(fontNames.includes(args.name), "unregistered font: " + args.name);
+            return fs.readFile(path.join(__dirname, "../../office-pdf/assets", args.name), "base64");
+        case "current_document":
+            return null;
+        case "open_sample":
+        case "evaluate_document":
+        case "save_document": {
+            const endpoint = command === "evaluate_document" ? "api/evaluate" : "api/document";
+            const reply = await fetch(url + endpoint, args.request && {
+                method: "POST", body: JSON.stringify(args.request), headers: {"Content-Type": "application/json"},
+            });
+            return {...await reply.json(), selection: 1};
+        }
+        default:
+            throw new Error("unregistered desktop command: " + command);
+        }
     });
     await page.addInitScript(() => {
         window.calls = [];
-        window.__TAURI__ = {core: {invoke: async (command, args) => {
-            window.calls.push(command);
-            return command === "current_document" ? null : window.forward(command, args ?? {});
+        window.__TAURI__ = {core: {invoke: async (command, args = {}) => {
+            window.calls.push({command, name: args.name});
+            const result = await window.forward(command, args);
+            if (command !== "body_font") return result;
+            // Base64 crosses the Playwright binding. The real Tauri command returns an ArrayBuffer.
+            const binary = atob(result);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return bytes.buffer;
         }}};
     });
     await page.reload();
@@ -353,7 +379,14 @@ test("the desktop entry opens the sample and evaluates through its commands", as
     await s.press("Enter");
     await shows(s.cell(1, "F"), "¥105,000");
     await s.save();
-    assert.deepEqual(await page.evaluate(() => window.calls), ["current_document", "open_sample", "evaluate_document", "save_document"]);
+    assert.ok(await page.locator("#error").isHidden());
+    assert.ok(await s.figure("見積合計").isVisible());
+    const calls = await page.evaluate(() => window.calls);
+    const allowedCommands = [...documentCommands, "body_font"];
+    assert.deepEqual(calls.filter(c => !allowedCommands.includes(c.command)), []);
+    assert.equal(calls.length, 8);
+    assert.deepEqual(calls.filter(c => c.command !== "body_font").map(c => c.command), documentCommands);
+    assert.deepEqual(calls.filter(c => c.command === "body_font").map(c => c.name).sort(), [...fontNames].sort());
 });
 
 test("rectangular selection and quoted TSV round-trip across reversed selections and empty rows", async () => {

@@ -8789,3 +8789,17 @@ yokohama-gpu-01-ubuntuのChrome 158.0.8127.88から、案内のSSH転送を通�
 - `shows the reason for a damaged registration and removes it by its stored ID`
 
 HTTP側の固定名を単独で検証する旧試験は無かった。`crates/office-web/src/http/tests.rs` に `font_endpoint_only_serves_the_four_exact_bundled_names` を追加し、4原本に200・font/otf、未登録名・PDF専用字体・生の親ディレクトリ成分・符号化した親成分・未登録クエリに404を要求した。
+
+### デスクトップのフォント呼び出し（Neon・Claude収束、案A承認済み）
+
+`the desktop entry opens the sample and evaluates through its commands` は `sheet-grid.cjs` 12件中の1件。模擬Tauriが新しい読み取りコマンド `body_font` に文書JSONを返し、初期表示で停止した。試験はデスクトップの全呼び出しを文書の4操作と照合する。固定通信先の承認とは対象が異なるため、同梱4原本の取得を個別に検査する案と、デスクトップ本体を静的資産配信にする案を進行管理に照会した。詳細は `target/batch112/QUESTION_DESKTOP_FONT_COMMAND.md`、実測は `target/batch112/final-run/logs/sheet-grid.log`。
+
+実測 `target/batch112/final-run/desktop-command-probe.json` では、`current_document` に続いて `body_font` が4原本の名前で各1回呼ばれ、「読込エラー」「同梱の本文フォントを読み込めません。文書を開き直してください。」と表示された。
+
+進行管理が案Aを承認した。固定5 URLの共通準備部の変更とは別に、先のPDF2件に続く3件目の承認済み既存試験変更である。変更は上記1件の模擬Tauriと末尾主張。模擬は4原本の名前を完全一致で確認してから `crates/office-pdf/assets/` の実バイナリを読み、WebView内の呼び出し元に製品と同じ `ArrayBuffer` を返す。文書のHTTP転送は既知の操作に限定し、許可外のコマンドは例外になる。
+
+| 試験名（新旧同名） | 旧末尾主張 | 承認された末尾主張 |
+| --- | --- | --- |
+| `the desktop entry opens the sample and evaluates through its commands` | 全呼び出しが文書の4操作と順番も件数も一致 | `current_document → open_sample → evaluate_document → save_document` の順序完全一致。本文フォント4原本を各1回、相互順序不問。合計8件、未知コマンド0件。読込エラー欄は非表示で、見積書サンプルの合計が見える。 |
+
+HTTP経由の404試験に加え、`FontFile::body_file` 自体に対する拒否試験を `crates/office-core/tests/body_fonts.rs` に追加した。試験名は `body_file_accepts_only_the_four_exact_bundled_font_names`。4名を受け付け、未知名・部分字体・大文字小文字の違い・親ディレクトリ成分・パス付きの名前・クエリ付きを拒むことを照合する。
