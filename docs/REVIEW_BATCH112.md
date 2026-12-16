@@ -1,6 +1,37 @@
 # 第112バッチ 独立判定（D-013 チェッカー）
 
-## 判定
+## 再判定（2026-12-16 15:40 JST）: **OK**
+
+当初の判定（下の「判定」以下）で未達だった1件だけを確認し直した。この1件が満たされたので、第112は **OK** とする。それ以外の受け入れ条件の結論と、実質の留意3件は、当初の判定のまま変えない。
+
+- **前提**
+  - リポジトリを公開した（翔太さんの承認、2026-12-16 15:29）。これで GitHub Actions の支払いと利用上限による停止が外れた。
+  - 実行した版は `73d7839`。提出版 `861a959` との差分は、この判定書の追加だけで、製品と試験は同じ。
+- **実行**: `Display and PDF` を `workflow_dispatch` で起動した。実行 ID は `49735316905`、06:29:42〜06:35:35 UTC で、結論は success。
+
+| ジョブ | 結論 | ステップ | 照合の結果（ログ） |
+|---|---|---|---|
+| engines (windows-latest, edge) Edge 158.0.4370.61 | success | 11/11 | `edge: 8 rooms, 5 actual PDFs, 0 failures` |
+| engines (macos-latest, webkit) WebKit 26.0 | success | 11/11 | `webkit: 12 rooms, 5 actual PDFs, 0 failures`（1440×900 を含む） |
+| engines (ubuntu-24.04, chromium) Chromium 158.0.8127.88 | success | 11/11 | `chromium: 8 rooms, 5 actual PDFs, 0 failures` |
+| engines (ubuntu-24.04, webkit) WebKit 26.0 | success | 11/11 | `webkit: 8 rooms, 5 actual PDFs, 0 failures` |
+| compare | success | 6/6 | 4エンジンの全6組で `8 rooms, identical body widths and overflow results` |
+
+- **結論**
+  - §5.3 の機械判定は、Linux（Chromium・WebKit）、Windows（Edge）、macOS（WebKit）のすべてで0件だった。
+  - エンジン間の本文の幅と溢れの判定は、すべて一致した。当初の判定が注意としていた、Windows のスクロールバーによる幅の端数差は出なかった。
+  - 本文の同梱フォントの試験も、3つのエンジンで実行して成功した。
+- **成果物の SHA-256**（`gh run download` で取得）
+  - edge.json `102afb11…aeba5`
+  - macOS の webkit.json `278ea6a6…96bcc2`
+  - Linux の chromium.json `7dbbc33e…0e5e`
+  - Linux の webkit.json `5f61ec68…a3f1f`
+- **push の CI**: この判定書の push で動く `Rust` と `Display and PDF` の結果は、`target/batch112/PUBLISH_RESULT.md` に記録する。
+- **確かめていないこと**: 当初の判定と同じ。人の手での操作、Safari の実機、Tauri の実画面、高 DPI での見え方（第114）は確認していない。
+
+---
+
+## 判定（当初、2026-12-16 13:55 JST）
 
 **NG**（受け入れ条件1件が未達。原因は外部要因で、製品の欠陥ではない。実質の留意3件、文言のみの留意0件）
 
