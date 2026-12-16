@@ -12,7 +12,7 @@ import struct
 import subprocess
 import tempfile
 import time
-from PIL import Image
+from PIL import Image, ImageChops
 
 from check import FILES, ROOT, api, dirty, native_button, native_item, open_file
 from driver import Desktop, until, xdo
@@ -86,6 +86,7 @@ def shots(d, out, size, revision):
     d.ready()
     main = d.window()
     xdo("windowactivate", "--sync", main)
+
     def maximized():
         state = subprocess.check_output(
             ["xprop", "-id", main, "_NET_WM_STATE"], text=True
@@ -94,17 +95,22 @@ def shots(d, out, size, revision):
 
     if not maximized():
         left, top, client_width, _ = bounds(main)
-        xdo("mousemove", left + client_width // 2, max(1, top - 8),
-            "click", "--repeat", 2, "--delay", 80, 1)
+        xdo(
+            "mousemove", left + client_width // 2, max(1, top - 8),
+            "click", "--repeat", 2, "--delay", 80, 1,
+        )
     until(maximized)
     d.wait("innerWidth === arguments[0]", width)
 
-    def snap(name):
+    def snap(name, painted=None):
         time.sleep(0.4)
         path = out / f"{width}x{height}-{name}.png"
 
         def capture():
             subprocess.run(["scrot", "-o", path], check=True)
+            if painted:
+                with Image.open(path) as shot:
+                    return painted(shot.convert("RGB"))
             if name != "fullscreen":
                 return True
             # A WebKitGTK fullscreen transition can finish painting after
@@ -132,7 +138,14 @@ def shots(d, out, size, revision):
             )
         )
 
-    snap("home")
+    # The DOM can resize before WebKit has repainted the newly visible right edge.
+    _, top, _, frame_height = bounds(main)
+    view_height, band_colour = d.js(
+        "return [innerHeight,getComputedStyle(document.querySelector('.appbar')).backgroundColor]"
+    )
+    rgb = tuple(map(int, re.findall(r"\d+", band_colour)))
+    header_y = top + frame_height - view_height + 24
+    snap("home", lambda shot: shot.getpixel((width - 24, header_y)) == rgb)
     for tool, name in FILES.items():
         open_file(d, name, tool)
         snap(tool)
@@ -156,21 +169,44 @@ def shots(d, out, size, revision):
     native_button("キャンセル")
     d.click("#save")
     d.wait("!document.querySelector('#receipt').hidden")
+    with tempfile.TemporaryDirectory() as tmp:
+        background_path = Path(tmp) / "editor.png"
+        subprocess.run(["scrot", "-o", background_path], check=True)
+        with Image.open(background_path) as image:
+            editor = image.convert("RGB")
     d.click("#export-pdf")
-    until(
-        lambda: (
-            subprocess.run(
-                ["xdotool", "search", "--onlyvisible", "--name", "^PDF に書き出す$"],
-                capture_output=True,
-            ).returncode
-            == 0
+
+    def chooser_window():
+        result = subprocess.run(
+            ["xdotool", "search", "--onlyvisible", "--name", "^PDF に書き出す$"],
+            capture_output=True, text=True,
         )
-    )
-    snap("pdf-chooser")
+        return result.stdout.splitlines()[0] if result.returncode == 0 else None
+
+    left, top, dialog_width, dialog_height = bounds(until(chooser_window))
+    # Opening the GTK window maps its frame before its filename and path rows
+    # paint. Wait for those rows to replace the editor behind the dialog.
+    region = (left + 12, top + 4, left + dialog_width - 12, top + min(96, dialog_height))
+    before = editor.crop(region)
+
+    def chooser_painted(shot):
+        delta = ImageChops.difference(before, shot.crop(region)).convert("L")
+        return sum(delta.histogram()[2:]) > delta.width * delta.height // 4
+
+    snap("pdf-chooser", chooser_painted)
     xdo("key", "Escape")
+    until(lambda: not chooser_window())
     open_file(d, FILES["slides"], "slides")
-    d.pointer(".deck-play")
-    d.wait("!!document.querySelector('.deck-player[open]')")
+    xdo("windowactivate", "--sync", main)
+
+    def start_player():
+        if d.js("return !!document.querySelector('.deck-player[open]')"):
+            return True
+        d.pointer(".deck-play")
+        time.sleep(0.5)
+        return d.js("return !!document.querySelector('.deck-player[open]')")
+
+    until(start_player)
     until(
         lambda: (
             "_NET_WM_STATE_FULLSCREEN"
