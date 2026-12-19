@@ -14,6 +14,20 @@ DESKTOP = ROOT / "crates/office-desktop"
 SYSTEM = platform.system()
 FORMATS = {"Linux": ("deb", "appimage"), "Darwin": ("dmg",), "Windows": ("nsis",)}
 EXTENSIONS = {"deb": ".deb", "appimage": ".AppImage", "dmg": ".dmg", "nsis": ".exe"}
+# Distribution names: JKOffice-<version>-<os>-<arch>[-setup].<ext> (batch 114).
+PLATFORMS = {
+    ("x86_64-pc-windows-msvc", "nsis"): "windows-x64-setup",
+    ("aarch64-apple-darwin", "dmg"): "macos-aarch64",
+    ("x86_64-unknown-linux-gnu", "deb"): "linux-amd64",
+    ("x86_64-unknown-linux-gnu", "appimage"): "linux-x86_64",
+}
+
+
+def distribution_name(version, host, kind):
+    platform_part = PLATFORMS.get((host, kind))
+    if platform_part is None:
+        raise SystemExit(f"no distribution name for {kind} built on {host}")
+    return f"JKOffice-{version}-{platform_part}{EXTENSIONS[kind]}"
 
 
 def run(args, cwd):
@@ -80,11 +94,7 @@ def build(output, cli):
     files = []
     for kind in formats:
         (original,) = (folder / kind).glob("*" + EXTENSIONS[kind])
-        name = (
-            f"JKOffice-{version}-{host}"
-            + ("-setup" if kind == "nsis" else "")
-            + EXTENSIONS[kind]
-        )
+        name = distribution_name(version, host, kind)
         path = output / name
         shutil.copy2(original, path)
         with path.open("rb") as source:

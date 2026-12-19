@@ -17,6 +17,11 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "display"))
 from font_package import inspect
 
+CONFIG = json.loads(
+    (Path(__file__).resolve().parents[2] / "crates/office-desktop/tauri.conf.json")
+    .read_text(encoding="utf-8")
+)
+
 
 def run(*args, **kwargs):
     return subprocess.check_output(
@@ -45,6 +50,8 @@ def verify(path, tree, kind):
     metadata = []
     if kind == "deb":
         assert run("dpkg-deb", "-f", path, "Package") == "jk-office"
+        assert run("dpkg-deb", "-f", path, "Version") == CONFIG["version"]
+        assert run("dpkg-deb", "-f", path, "Maintainer") == CONFIG["bundle"]["publisher"]
     if kind in ("deb", "appimage"):
         (desktop,) = (
             p
@@ -91,6 +98,8 @@ def verify(path, tree, kind):
         assert info["CFBundleIdentifier"] == expected_id
         assert info.get("CFBundleDisplayName", info["CFBundleName"]) == "JKオフィス"
         assert info["CFBundleExecutable"] == "jk-office"
+        assert info["CFBundleShortVersionString"] == CONFIG["version"]
+        assert info["CFBundleVersion"] == CONFIG["bundle"]["macOS"]["bundleVersion"]
         assert {
             s
             for item in info["CFBundleDocumentTypes"]
