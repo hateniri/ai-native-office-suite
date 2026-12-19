@@ -9079,3 +9079,13 @@ dev-01で、専用クローンから作ったdeb（SHA-256 `6c73f80c7e3e9da5f311
 Linuxの試行では、ファイル取り込み時にWebKitが終了した実行49761563996、X11照合ツールが足りず失敗した実行49764484606・49766017780を記録した。GTKのアクセシビリティバスが無い旧候補のpush実行49766682924・49769119928は、新しい候補で隔離E2Eの成功を確かめて打ち切った。アクセシビリティサービスを明示したpush実行49769647637は全18ステップ成功。外部宛て0件を確認した。[先行Linux実行](https://github.com/hateniri/ai-native-office-suite/actions/runs/49769647637)
 
 MacのDMGインストール、関連付け、二重起動、未保存確認、日本語入力は、翔太さんの現地記録 `target/batch113/onsite-mac.md` を待つ。第113の状態は**保留・未完了**。独立判定D-013は監督側がoffice-reviewへ依頼する。
+
+## 第114-Aバッチ　ベータ版 0.1.0-beta.1 の配布物（Claude Code 実装）
+
+指示書は `target/batch114/INSTRUCTIONS.md`（Neon 決定 `BATCH114_NEON_20261219` を正とし、実測に合わせた補正5点を加えた）。Codex 使用不可の期間のため Claude Code が実装し、判定は別セッションの独立チェッカーが行う。第113の記録と判定には触れていない。
+
+起点は `b6baa91`。製品に入れた変更は配布メタデータだけで、`tauri.conf.json` の版 `0.1.0-beta.1`、発行元 `株式会社VAULT`（第113判定の留意2）、Mac の `CFBundleVersion` `0.1.0.1`。Cargo の版は `0.1.0` のまま。`tools/desktop_package.py` は配布名を `JKOffice-<版>-<os>-<arch>[-setup].<拡張子>` にし、`tests/desktop/package.py` は deb の版と発行元、Mac の2つの版を確かめる。`tools/beta_dist.py` は3ジョブの成果物を各 `packages.json` と照合して集め、`SHA256SUMS.txt` と R2 用の `manifest` を書く。
+
+Desktop の `workflow_dispatch` 実行 `50473618266`（`7927c1c`）は3ジョブとも success。同じコミットの push 実行 Rust・Display and PDF・Desktop も success。dev-01 で集めた4配布物の大きさと SHA-256 は `target/batch114/RECORD.md` の表のとおりで、`sha256sum -c` は4件 OK、deb は `Version: 0.1.0-beta.1`・`Maintainer: 株式会社VAULT`。
+
+ベータ案内文は `docs/BETA_GUIDE.md`。R2 の配置は ZEN（`target/batch114/ZEN_HANDOFF.md`）、製品ページは DVT（`target/batch114/DVT_HANDOFF.md`）へ引き渡した。ベータの後の正式版は `0.1.1` 以上とする（deb の版の並びのため）。
