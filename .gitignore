@@ -4,3 +4,6 @@
 .office-state.sqlite3*
 .office-actors.json
 /crates/office-desktop/binaries/
+
+# Evidence artifacts (screenshots, run logs, records) stay in the working folder, not the repository
+*.log

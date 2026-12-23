@@ -1,3 +1,0 @@
-6c73f80c7e3e9da5f311d299f9ed82b09516ae653b4e433bafb949dab7e19cfd  JKOffice-0.1.0-x86_64-unknown-linux-gnu.deb
-3e5b560673be649b208ea17d0b4a5c8adbb67531711af04e469bce8dd7dff612  installed/usr/bin/jk-office
-b13b0d8a4cefb9b8d8c471ddd784caf86e8d9e10421301842e047a643b44da9d  installed/usr/bin/office-pdf
