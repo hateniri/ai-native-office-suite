@@ -1,0 +1,7 @@
+{"label":"build","started_at":"2026-12-25T13:57:31.371062+00:00","ended_at":"2026-12-25T13:57:31.873628+00:00","rc":0,"load1_before":5.34,"load1_after":5.34,"max_load1":5.34}
+{"label":"jsheet_10-1-1","started_at":"2026-12-25T13:57:31.990365+00:00","ended_at":"2026-12-25T13:57:36.247684+00:00","rc":0,"load1_before":5.34,"load1_after":5.23,"max_load1":5.34}
+{"label":"jsheet_50-1-1","started_at":"2026-12-25T13:57:36.250763+00:00","ended_at":"2026-12-25T13:57:51.023700+00:00","rc":0,"load1_before":5.23,"load1_after":4.96,"max_load1":5.23}
+{"label":"jsheet_50-2-1","started_at":"2026-12-25T13:57:51.026652+00:00","ended_at":"2026-12-25T13:58:05.074503+00:00","rc":0,"load1_before":4.96,"load1_after":4.96,"max_load1":5.12}
+{"label":"jsheet_10-2-1","started_at":"2026-12-25T13:58:05.077583+00:00","ended_at":"2026-12-25T13:58:08.834440+00:00","rc":0,"load1_before":4.96,"load1_after":6.16,"max_load1":6.16}
+{"label":"jsheet_10-3-1","started_at":"2026-12-25T13:58:08.837757+00:00","ended_at":"2026-12-25T13:58:12.594648+00:00","rc":0,"load1_before":6.16,"load1_after":6.16,"max_load1":6.16}
+{"label":"jsheet_50-3-1","started_at":"2026-12-25T13:58:12.598150+00:00","ended_at":"2026-12-25T13:58:27.368895+00:00","rc":0,"load1_before":6.16,"load1_after":5.95,"max_load1":6.31}

@@ -1,0 +1,26 @@
+{
+  "source_commit": "40a66dc9b490311cd638cc7bcc9c86dffda6db3b",
+  "started_at": "2026-12-25T13:55:21Z",
+  "ended_at": "2026-12-25T13:55:57Z",
+  "rc": 0,
+  "passed": [
+    "office-core operations::formula::column_aggregate_tests::an_iferror_cycle_inside_a_column_cannot_poison_another_root",
+    "office-core operations::formula::column_aggregate_tests::cache_separates_tables_columns_and_functions_and_reuses_computed_totals",
+    "office-core operations::formula::column_aggregate_tests::date_dependent_totals_follow_the_current_evaluation_date",
+    "office-core operations::formula::column_aggregate_tests::failed_aggregates_count_and_layout_ranges_are_not_cached",
+    "office-core operations::formula::tests::today_and_dependent_cells_follow_the_date_on_a_later_read",
+    "office-core::forms formula_functions::column_functions::average_divides_by_the_number_of_nonempty_cells_without_rounding",
+    "office-core::forms formula_functions::column_functions::column_functions_validate_the_column_and_propagate_computed_cell_errors",
+    "office-core::forms formula_functions::column_functions::count_includes_zero_and_negative_numbers_and_skips_empty_cells",
+    "office-core::forms formula_functions::column_functions::counta_counts_empty_strings_zero_and_false_but_skips_null",
+    "office-core::forms formula_functions::column_functions::lookup_compares_numeric_keys_exactly_in_the_first_column",
+    "office-core::forms formula_functions::column_functions::lookup_reads_the_matched_row_and_preserves_the_return_cells_type_and_precision",
+    "office-core::forms formula_functions::column_functions::lookup_reports_an_unresolved_reference_when_no_row_matches",
+    "office-core::forms formula_functions::column_functions::lookup_returns_the_first_equal_key_in_stored_row_order",
+    "office-core::forms formula_functions::column_functions::max_returns_a_negative_maximum_and_null_when_all_values_are_empty",
+    "office-core::forms formula_functions::column_functions::min_ignores_null_and_compares_exact_numbers",
+    "office-core::forms formula_functions::column_functions::table_only_evaluation_resolves_local_columns_and_lookup_table_names",
+    "office-core::forms formula_functions::layout_rectangles_include_the_edges_and_evaluate_sparse_cells_and_formulas",
+    "office-core::forms formula_functions::reading_neighbors_cannot_change_iferror_results_after_a_cycle"
+  ]
+}

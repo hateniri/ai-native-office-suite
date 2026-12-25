@@ -1,0 +1,22 @@
+[
+  {
+    "case": "jsheet_10",
+    "scale_percent": 10,
+    "seed": 11520261225,
+    "rows": 1000,
+    "columns": 20,
+    "formulas": 2000,
+    "input_bytes": 689866,
+    "sha256": "25d78afffd1be58b8ebbef53eafcff4a83320c20bd46250fca2eab091fdd2326"
+  },
+  {
+    "case": "jsheet_50",
+    "scale_percent": 50,
+    "seed": 11520261225,
+    "rows": 5000,
+    "columns": 20,
+    "formulas": 10000,
+    "input_bytes": 3442378,
+    "sha256": "00abc5e700b1c6fe54aaa3ae56bba7ce6ffb32781d46136e291720aaeee4404b"
+  }
+]
