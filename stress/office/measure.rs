@@ -39,6 +39,7 @@ pub struct Sample {
     started: chrono::DateTime<chrono::Utc>,
     timer: Instant,
     before: f64,
+    start_rss_bytes: u64,
     cancel: Option<mpsc::Sender<()>>,
 }
 
@@ -52,6 +53,7 @@ impl Sample {
             }
             thread::sleep(Duration::from_secs(5));
         };
+        let start_rss_bytes = memory("VmRSS:");
         let started = chrono::Utc::now();
         let timer = Instant::now();
         let cancel = (timeout > 0).then(|| {
@@ -73,6 +75,7 @@ impl Sample {
             started,
             timer,
             before,
+            start_rss_bytes,
             cancel,
         }
     }
@@ -82,6 +85,7 @@ impl Sample {
         let peak = memory("VmHWM:");
         let row = json!({
             "case": self.id, "phase": self.phase, "seconds": seconds,
+            "start_rss_bytes": self.start_rss_bytes,
             "peak_rss_bytes": peak, "output_bytes": bytes, "load1_before": self.before,
             "load1_after": load(), "commit": env::var("OFFICE_STRESS_COMMIT").unwrap(),
             "started_at": self.started, "details": details
