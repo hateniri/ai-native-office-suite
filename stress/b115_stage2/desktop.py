@@ -25,6 +25,35 @@ def load():
     return os.getloadavg()[0]
 
 
+def runner_info():
+    def field(text, name):
+        for line in text.splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == name and value.strip():
+                return value.strip()
+        raise ValueError(f"Missing runner field: {name}")
+
+    cpu = subprocess.check_output(["lscpu"], text=True, env=dict(os.environ, LC_ALL="C"))
+    model = field(cpu, "Model name")
+    cores = int(subprocess.check_output(["nproc"], text=True))
+    total, unit = field(Path("/proc/meminfo").read_text(), "MemTotal").split()
+    memory = int(total)
+    if cores <= 0 or memory <= 0 or unit != "kB":
+        raise ValueError("Invalid runner nproc or MemTotal")
+    return dict(model_name=model, nproc=cores, mem_total_kb=memory)
+
+
+def summarize(rows):
+    opens = [r["seconds"] for r in rows if r["phase"] == "open"]
+    edits = [r["seconds"] for r in rows if r["phase"] == "edit"]
+    if len(opens) != 3 or len(edits) != 3:
+        raise ValueError("Expected three valid Desktop trials")
+    over = sum(t > 5 for t in edits)
+    return dict(open_median_seconds=median(opens), edit_median_seconds=median(edits),
+                edit_over_5s_count=over, edit_over_5s_fraction=over / len(edits),
+                edit_max_seconds=max(edits))
+
+
 def processes():
     result = {}
     for name in os.listdir("/proc"):
@@ -180,6 +209,7 @@ def main():
     binary = Path(sys.argv[1]).resolve(strict=True)
     out = Path(sys.argv[2]).resolve() / "b115"
     out.mkdir()
+    runner = runner_info()
     commit = subprocess.check_output(["git", "-C", ROOT, "rev-parse", "HEAD"], text=True).strip()
     data = sheet(10_000)
     ledger = json.loads((Path(__file__).parent / "records/inputs.json").read_text())
@@ -197,17 +227,23 @@ def main():
                 time.sleep(5)
             attempt += 1
             result, check = run(binary, data, before, after, out, series, attempt, commit)
+            check["runner"] = runner
+            if check["valid"]:
+                rows.extend(result)
+                if series == 3:
+                    check["summary"] = summarize(rows)
             write(out / "checks.jsonl", check)
             print("B115-D", json.dumps(check), flush=True)
             for row in result:
                 write(out / ("measurements.jsonl" if check["valid"] else "invalid.jsonl"), row)
             if check["valid"]:
-                rows.extend(result)
                 break
-    times = [median(r["seconds"] for r in rows if r["phase"] == phase) for phase in ("open", "edit")]
-    print("B115-D medians", times, flush=True)
-    if times[0] > 60 or times[1] > 5:
-        sys.exit("Desktop timing threshold exceeded")
+    summary = check["summary"]
+    print("B115-D summary", json.dumps(summary), flush=True)
+    if summary["open_median_seconds"] > 60:
+        sys.exit("D1 opening median exceeded 60 seconds")
+    if summary["edit_max_seconds"] > 10:
+        sys.exit("D2′ edit exceeded 10 seconds")
 
 
 if __name__ == "__main__":
