@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日本向け AI ネイティブ オフィススイート（開発中）</title>
+<style>
+  body { font-family: sans-serif; margin: 0; color: #1c2b26; background: #f4f6f4; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.9rem; line-height: 1.4; }
+  h2 { margin-top: 2.4em; border-bottom: 2px solid #20503c; padding-bottom: .3em; }
+  figure { margin: 1em 0; }
+  figure img { max-width: 100%; border: 1px solid #c9d4cd; background: #fff; }
+  figcaption { font-weight: bold; margin-bottom: .4em; }
+  .note { background: #fff; border: 1px solid #c9d4cd; padding: 12px 16px; }
+  .badge { display: inline-block; background: #20503c; color: #fff; padding: 2px 10px; border-radius: 999px; font-size: .85rem; }
+  table { border-collapse: collapse; background: #fff; }
+  th, td { border: 1px solid #c9d4cd; padding: 6px 10px; text-align: left; }
+  code { word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <p><span class="badge">開発中・随時リリース w2026-W52-b115b（2026-12-26）</span></p>
+  <h1>文章・表計算・プレゼンを、Microsoft Office に頼らずに扱う、無料のオフィススイート</h1>
+  <p>日本向けの AI ネイティブなオフィススイートです。全体名は「JKオフィス」です。文章、表計算、プレゼンテーションを扱います。この版（0.1.0-beta.1 まで）は Apache-2.0 で提供した版で、その許諾は存続します。次の版以降は、ソースを公開せず独自の利用規約（全機能無料・業務利用可、提供者は株式会社VAULT）へ移すことが決まっています（2026-12-20 決定）。</p>
+  <p>大きな特徴は、人間が画面で操作する道具であると同時に、AI が同じ中核を直接操作できることです。文書の読み書き、体裁の整え、承認、電子署名までを、AI と人間が同じ仕組みの上で扱えます。中心の操作は「情報を入れて、整える」。内容さえ揃っていれば、綺麗な形の文書になります。</p>
+
+  <h2>目指すところ</h2>
+  <ul>
+    <li>現場に掛かるコストを限りなくゼロにすること。外国のソフトウェアの奴隷にならないこと</li>
+    <li>完成水準の物差し: マクロを使わない Microsoft Office 利用者が、日常の文書・表・スライド・PDF・署名の仕事をそのまま移して「無料ならこれでいい」と思える作り込みにすること（バージョン1は2027年6月頃が目標）</li>
+    <li>使用感は乗り換え元に似せて迷わせない一方で、インボイス対応の帳票、記名押印、和暦や日付の扱い、日本語の組版など、日本の商習慣と書式が最初からの前提として入っていること</li>
+    <li>現行版はここで出し切り、次版は道具ごとに別々のアプリを別の場所で、文章から1個ずつ仕上げること（2026-12-21〜25 の決定）</li>
+  </ul>
+
+  <h2>今回の到達点（w2026-W52-b115b、随時リリース）</h2>
+  <p>今回の版は、第115-Bバッチ完了分（大きなデータと上限の確認）まで、独立チェッカーの再判定 OK が出た状態です。大きな文書や画像を読み込むときの上限が入りました。表は1表20,000行まで、セルは合計400,000まで、スライドは1,000枚まで、画像は1枚5,000万画素まで・合計4億画素までで、上限を超えたものは、実測の値と上限とファイル名を示して断ります。全規模のデータ（10,000行×20列の表、100枚のスライド、10万字と大きな画像4枚）と、上限ちょうど・上限超えの境界も実測し、元ファイルが壊れないことを確認しました。画面の変更はありませんが、画面はこの版で撮り直しています。</p>
+  <p>正直な留保も書いておきます。デスクトップ版で大きな表を編集したときの反映時間は、当初の物差し（中央値5秒以内）では実行ごとにばらついて満たせませんでした。物差しを「全試行10秒以内」に改めたうえで、18試行すべてが10秒以内（最長6.989秒）となり判定 OK になりましたが、製品の速さ自体は変わっておらず、反映には約4〜7秒かかります。第113バッチ（デスクトップ版の仕上げ）そのものも、独立チェッカーの3回目判定で NG のままです。Mac の実機で、編集欄の Cmd+Z が効かなかったこと、ファイルメニューが灰色だったこと、プレゼンのファイルの関連付けが未実施だったことの3点が理由で、この3点は現行版では直さず、新しい文章の道具（次版）の確認項目へ移しました。なお、第114-Bの Mac 実機照合では、残件のうち2件も一緒に試すことが決まっています。</p>
+  <p>版番号について: タグ w2026-W52-b115 は第115-A分で既に発行済みのため、この第115-B完了分は末尾に b を付けた w2026-W52-b115b として出します。既存の b115 リリースは変更していません。</p>
+  <ul>
+    <li>到達したバッチ: 第115-Bバッチ完了（独立チェッカー再判定 OK、2026-12-26 04:51。判定対象は `574994d`、判定の記録は `a222892`）</li>
+    <li>テスト: これまでの試験595件の名前が欠けも改名もなく残っていることを確認し、全件成功。耐久の追加分103件も再実行して全件成功。デスクトップの時間測定は6実行・18試行すべて10秒以内（最長6.989秒）で、最終コミットの CI 3本（Rust、Display and PDF、Desktop）もすべて成功</li>
+    <li>コミット数: 535件（タグ w2026-W52-b115b の対象コミット時点。前回の随時版 w2026-W52-b115 の対象から23件）</li>
+    <li>ベータ配布物: この版では作り直していません。第115-Bの上限の仕組みは配布物に入る中核の変更なので、配布物を出す前に 0.1.0-beta.2 としての取り直しと照合（第114-B第0部）が必須です</li>
+  </ul>
+  <p>変更履歴は <a href="https://github.com/hateniri/ai-native-office-suite/releases/tag/w2026-W52-b115b">リリースノート w2026-W52-b115b</a> を見てください。</p>
+
+  <h2>実画面（この版を実際に起動して撮影）</h2>
+  <figure>
+    <figcaption>文書（.jmd）— 週次報告を開いた画面</figcaption>
+    <img src="assets/ui-doc.png" alt="文書を開いた画面">
+  </figure>
+  <figure>
+    <figcaption>表計算（.jsheet）— 請求書の明細と帳票レイアウト</figcaption>
+    <img src="assets/ui-sheet.png" alt="表計算の画面">
+  </figure>
+  <figure>
+    <figcaption>プレゼン（.jslide）— 提案資料のスライド</figcaption>
+    <img src="assets/ui-slide.png" alt="プレゼンの画面">
+  </figure>
+  <figure>
+    <figcaption>整える操作の前後 — 左: 閲覧（前）／右: 編集して保存した後（保存した文書のハッシュが表示される）</figcaption>
+    <img src="assets/ui-doc-before.png" alt="編集前の閲覧画面">
+    <img src="assets/ui-edit-after.png" alt="編集して保存した後の画面">
+  </figure>
+  <figure>
+    <figcaption>PDF 出力 — 文書から生成した PDF の1ページ目</figcaption>
+    <img src="assets/ui-pdf.png" alt="生成した PDF の1ページ目">
+  </figure>
+  <p class="note">正直な現状: 「整える」専用ボタンはまだ無く、保存時の正規化として中核側に入っています。署名は L1（簡易）のみで、L2・L3 は接続口だけです。PDF への画像の描画と印影の表示はまだありません。配布物は未署名で、最初に開くときに警告が出ます。</p>
+
+  <h2>意見とバグ報告</h2>
+  <p>リポジトリは公開済みです。バグ報告は <a href="https://github.com/hateniri/ai-native-office-suite/issues">GitHub の Issues</a> で受け付けます。意見・要望用の Discussions はまだ有効化していないため準備中です。リポジトリ: <a href="https://github.com/hateniri/ai-native-office-suite">hateniri/ai-native-office-suite</a>（Public）。</p>
+
+  <h2>マニュアル</h2>
+  <p>使い方と既知の制限は、リポジトリの <code>docs/MANUAL.md</code>（この版に合わせて毎週更新）にあります。ベータ版の入れ方と開き方は <code>docs/BETA_GUIDE.md</code> にあります。</p>
+</main>
+</body>
+</html>
