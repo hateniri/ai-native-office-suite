@@ -1,0 +1,41 @@
+{
+  "matched": 595,
+  "sha256": "a484128d3b9a215ecb56835b1c98a71df3e4ef2f3f3e9e05837b9dbc961a706f",
+  "missing": 0,
+  "renamed": 0,
+  "failed": 0,
+  "ignored": 0,
+  "suites": {
+    "product-release": 412,
+    "desktop-gui": 11,
+    "desktop-nogui": 11,
+    "collab-test": 79,
+    "service": 39,
+    "browser": 5,
+    "schema-js": 2,
+    "sheet-grid": 12,
+    "entrance": 24
+  },
+  "separately_counted_f1": [
+    [
+      "unittests src/lib.rs",
+      "office_core",
+      "operations::formula::column_aggregate_tests::an_iferror_cycle_inside_a_column_cannot_poison_another_root"
+    ],
+    [
+      "unittests src/lib.rs",
+      "office_core",
+      "operations::formula::column_aggregate_tests::cache_separates_tables_columns_and_functions_and_reuses_computed_totals"
+    ],
+    [
+      "unittests src/lib.rs",
+      "office_core",
+      "operations::formula::column_aggregate_tests::date_dependent_totals_follow_the_current_evaluation_date"
+    ],
+    [
+      "unittests src/lib.rs",
+      "office_core",
+      "operations::formula::column_aggregate_tests::failed_aggregates_count_and_layout_ranges_are_not_cached"
+    ]
+  ]
+}
