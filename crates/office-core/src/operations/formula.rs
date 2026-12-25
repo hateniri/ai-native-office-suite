@@ -107,9 +107,19 @@ enum Scope<'a> {
     Layout(&'a LayoutSheet),
 }
 
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum ColumnAggregate {
+    Sum,
+    Average,
+    Min,
+    Max,
+    CountA,
+}
+
 pub struct Evaluator<'a> {
     book: Option<&'a SheetFile>,
     cache: HashMap<Key, Scalar>,
+    column_totals: HashMap<(Id, Id, ColumnAggregate), Scalar>,
     active: HashSet<Key>,
     saw_cycle: bool,
     local_date: fn() -> NaiveDate,
@@ -123,6 +133,7 @@ impl<'a> Evaluator<'a> {
         Self {
             book,
             cache: HashMap::new(),
+            column_totals: HashMap::new(),
             active: HashSet::new(),
             saw_cycle: false,
             local_date: || Local::now().date_naive(),
@@ -133,6 +144,12 @@ impl<'a> Evaluator<'a> {
     fn today(&mut self) -> Scalar {
         let date = self.evaluation_date.get_or_insert_with(self.local_date);
         Scalar::Stored(Value::String(date.to_string()))
+    }
+
+    // IFERROR can turn a cycle into a value that depends on the active root.
+    // A later root can also be evaluated on a different local date.
+    fn cacheable(&self) -> bool {
+        !self.saw_cycle && self.evaluation_date.is_none()
     }
 
     fn formula(&mut self, key: &Key, scope: Scope<'a>, formula: &str) -> Result<Scalar> {
@@ -154,10 +171,7 @@ impl<'a> Evaluator<'a> {
         self.active.remove(key);
         match result {
             Ok(value) => {
-                // An IFERROR fallback reached through a cycle can depend on which
-                // cell was already active. Recompute it for the next root cell.
-                // A later root can also be evaluated on a different local date.
-                if !self.saw_cycle && self.evaluation_date.is_none() {
+                if self.cacheable() {
                     self.cache.insert(key.clone(), value.clone());
                 }
                 Ok(value)
@@ -391,6 +405,9 @@ pub fn display_text(value: &Value, pattern: &str) -> Option<String> {
 pub fn computed_rows(table: &TableSheet) -> Result<Vec<Row>> {
     Evaluator::with_book(None).rows(table)
 }
+
+#[cfg(test)]
+mod column_aggregate_tests;
 
 #[cfg(test)]
 mod tests {

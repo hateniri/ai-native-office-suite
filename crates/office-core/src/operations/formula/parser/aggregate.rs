@@ -90,14 +90,29 @@ impl<'b> Parser<'_, '_, 'b> {
             count += 1;
             Ok(())
         };
-        match self.evaluator.range_column(self.scope, name) {
+        let key = match self.evaluator.range_column(self.scope, name) {
             Ok((table, col)) => {
                 if op != "COUNTA" && !numeric_column(col) {
                     return Err(mismatch());
                 }
+                let key = match op {
+                    "SUM" => Some(ColumnAggregate::Sum),
+                    "AVERAGE" => Some(ColumnAggregate::Average),
+                    "MIN" => Some(ColumnAggregate::Min),
+                    "MAX" => Some(ColumnAggregate::Max),
+                    "COUNTA" => Some(ColumnAggregate::CountA),
+                    _ => None,
+                }
+                .map(|kind| (table.id, col.id, kind));
+                if let Some(key) = key
+                    && let Some(value) = self.evaluator.column_totals.get(&key)
+                {
+                    return Ok(value.clone());
+                }
                 for row in &table.rows {
                     collect(self.evaluator.row_value(table, row, col)?)?;
                 }
+                key
             }
             Err(column_error) => {
                 let Some((layout, area)) = self.evaluator.layout_range(self.scope, name)? else {
@@ -106,9 +121,10 @@ impl<'b> Parser<'_, '_, 'b> {
                 for cell in area {
                     collect(self.evaluator.layout_value(layout, cell)?)?;
                 }
+                None
             }
-        }
-        match op {
+        };
+        let result = match op {
             "SUM" => limit(total),
             "AVERAGE" if count == 0 => {
                 Err(error("div_by_zero", "平均の対象となる数値がありません。"))
@@ -116,7 +132,13 @@ impl<'b> Parser<'_, '_, 'b> {
             "AVERAGE" => limit(total / BigInt::from(count)),
             "MIN" | "MAX" => extreme.map_or(Ok(Scalar::Stored(Value::Null)), limit),
             _ => Ok(Scalar::Number(BigRational::from_integer(count.into()))),
+        }?;
+        if let Some(key) = key
+            && self.evaluator.cacheable()
+        {
+            self.evaluator.column_totals.insert(key, result.clone());
         }
+        Ok(result)
     }
 
     fn lookup_name(&mut self) -> Result<String> {
