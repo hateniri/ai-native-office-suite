@@ -11,6 +11,7 @@ pub mod model;
 pub mod operations;
 pub mod pack;
 mod package;
+mod resource_limits;
 pub mod snapshot;
 #[cfg(all(feature = "stress-hooks", debug_assertions))]
 pub mod stress_hooks;

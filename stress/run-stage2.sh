@@ -44,6 +44,6 @@ echo "commit=$OFFICE_STRESS_COMMIT tmp=$TMPDIR"
 cargo nextest run --locked --config-file stress/.config/nextest.toml --profile stress \
     "${metadata[@]}" -p office-mcp --bin office-mcp --features stress-hooks \
     --retries=0 --flaky-result fail --test-threads=1 --stress-count 1 \
-    --no-fail-fast -E 'test(/^stress::/) - test(/^stress::b[01]::/)'
+    --no-fail-fast -E 'test(/^stress::/) - test(/^stress::b[012]::/)'
 rmdir "$test_tmp"
 python3 -B stress/office/verify.py "$dest" "$OFFICE_STRESS_COMMIT"

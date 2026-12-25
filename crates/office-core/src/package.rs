@@ -125,20 +125,30 @@ fn copy_member(
     zip: &mut ZipArchive<Cursor<&[u8]>>,
     path: &str,
     limit: u64,
+    prior: u64,
     dest: &mut impl Write,
 ) -> Result<u64, LoadError> {
     let file = zip.by_name(path).map_err(|e| at(path, e))?;
-    let too_large = || {
+    let too_large = |n: u64| {
+        let kind = if prior == 0 {
+            "展開後サイズ"
+        } else {
+            "展開後合計サイズ"
+        };
         at(
             path,
-            format!("uncompressed data exceeds the {limit}-byte limit"),
+            format!(
+                "{kind} {} B、上限 {} B (uncompressed byte limit)",
+                prior.saturating_add(n),
+                prior + limit
+            ),
         )
     };
     if file.size() > limit {
-        return Err(too_large());
+        return Err(too_large(file.size()));
     }
     let n = std::io::copy(&mut file.take(limit + 1), dest).map_err(|e| at(path, e))?;
-    if n > limit { Err(too_large()) } else { Ok(n) }
+    if n > limit { Err(too_large(n)) } else { Ok(n) }
 }
 
 fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError> {
@@ -175,6 +185,7 @@ fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError>
         &mut zip,
         "manifest.json",
         limits.manifest.min(limits.total),
+        0,
         &mut manifest_bytes,
     )?;
     let mut budget = limits.total - used;
@@ -213,6 +224,7 @@ fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError>
         manifest_extra: manifest.extra,
         ..Default::default()
     };
+    let mut images = crate::resource_limits::Images::default();
     for member in manifest.files {
         let path = &member.path;
         if !permitted_member(path, main) || !remaining.remove(path) {
@@ -224,10 +236,16 @@ fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError>
             budget
         };
         let mut data = Vec::new();
-        budget -= copy_member(&mut zip, path, limit, &mut data)?;
+        let prior = if limit == budget {
+            limits.total - budget
+        } else {
+            0
+        };
+        budget -= copy_member(&mut zip, path, limit, prior, &mut data)?;
         if !format!("{:x}", Sha256::digest(&data)).eq_ignore_ascii_case(&member.sha256) {
             return Err(at(path, "SHA-256 differs from manifest"));
         }
+        images.check(path, &data)?;
         if !member.extra.is_empty() {
             contents.member_extra.insert(path.clone(), member.extra);
         }
@@ -259,8 +277,14 @@ pub(crate) fn source_main(bytes: &[u8], format: Format) -> Result<Cow<'_, [u8]>,
     }
     let mut zip = ZipArchive::new(Cursor::new(bytes)).map_err(|e| SaveError(e.to_string()))?;
     let mut main = Vec::new();
-    copy_member(&mut zip, format.main_file(), DEFAULT_LIMITS.main, &mut main)
-        .map_err(|e| SaveError(e.to_string()))?;
+    copy_member(
+        &mut zip,
+        format.main_file(),
+        DEFAULT_LIMITS.main,
+        0,
+        &mut main,
+    )
+    .map_err(|e| SaveError(e.to_string()))?;
     Ok(Cow::Owned(main))
 }
 

@@ -238,9 +238,10 @@ fn checking_references_covers_slide_notes_attachments_and_rich_cells() {
             .map(|issue| issue.location)
             .collect();
         assert_eq!(paths, expected);
-        doc.package_mut()
-            .files
-            .insert(PNG.into(), Arc::from([42u8]));
+        doc.package_mut().files.insert(
+            PNG.into(),
+            Arc::from(members(IMAGE_PACKAGE).remove(PNG).unwrap()),
+        );
         assert!(
             validate(&load(&packed(&doc)).unwrap())
                 .iter()

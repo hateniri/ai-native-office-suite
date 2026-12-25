@@ -227,6 +227,7 @@ pub(crate) fn decode(text: &str, value: Value) -> Result<Document, LoadError> {
     }
     serde_json::from_value::<Version>(value["format_version"].clone())
         .map_err(|e| error(text, "/format_version", e))?;
+    crate::resource_limits::structure(text, format, &value)?;
     check_structure(&value).map_err(|(path, msg)| error(text, &path, msg))?;
     match format {
         Format::Jsheet => typed_at(&value).map(Document::Sheet),
