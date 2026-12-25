@@ -112,6 +112,8 @@ pub fn enroll(db: &Connection, e: &Envelope) -> Result<()> {
     Ok(())
 }
 pub fn save(db: &Connection, e: &Envelope) -> Result<()> {
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    office_core::stress_hooks::reach("signing-checked");
     db.execute(
         "INSERT INTO signing_envelopes(id,workflow_id,finalized_id,state) VALUES(?1,?2,?3,?4)
         ON CONFLICT(id) DO UPDATE SET state=excluded.state",

@@ -1,3 +1,7 @@
+#[cfg(all(test, debug_assertions, feature = "stress-hooks"))]
+#[path = "../../../stress/office/mod.rs"]
+mod stress;
+
 mod actor;
 mod plugins;
 mod read;

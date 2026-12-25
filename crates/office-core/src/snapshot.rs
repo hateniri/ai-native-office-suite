@@ -111,6 +111,8 @@ struct Pending {
 #[cfg(unix)]
 pub fn directory_lock(parent: &Path) -> io::Result<File> {
     let f = File::open(parent)?;
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    crate::stress_hooks::reach("directory-enter");
     f.lock()?;
     Ok(f)
 }
@@ -588,6 +590,8 @@ fn publish(
             )?;
         }
         let result = check().and_then(|()| {
+            #[cfg(all(feature = "stress-hooks", debug_assertions))]
+            crate::stress_hooks::reach("publish-checked");
             let published = if creating {
                 temp.persist_noclobber(&target)
             } else {

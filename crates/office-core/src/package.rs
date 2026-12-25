@@ -148,6 +148,28 @@ fn read_with_limits(bytes: &[u8], limits: Limits) -> Result<Document, LoadError>
         .and_then(|i| bytes.get(i..))
         .ok_or_else(|| at("ZIP", "invalid central directory offset"))?;
     check_directory(start, zip.len())?;
+    // The ZIP reader indexes by the central directory. Require the local
+    // header of every member to identify the same input before decoding it.
+    for index in 0..zip.len() {
+        let file = zip.by_index_raw(index).map_err(|e| at("ZIP", e))?;
+        let path = file.name();
+        let header = |offset: u64, min: usize| {
+            usize::try_from(offset)
+                .ok()
+                .and_then(|i| bytes.get(i..))
+                .filter(|h| h.len() >= min)
+                .ok_or_else(|| at(path, "truncated ZIP header"))
+        };
+        let local = header(file.header_start(), 30)?;
+        let central = header(file.central_header_start(), 46)?;
+        let len = usize::from(u16::from_le_bytes([local[26], local[27]]));
+        if local.get(30..30 + len) != Some(file.name_raw()) {
+            return Err(at(path, "local and central ZIP member names differ"));
+        }
+        if local[8..10] != central[10..12] {
+            return Err(at(path, "local and central ZIP compression methods differ"));
+        }
+    }
     let mut manifest_bytes = Vec::new();
     let used = copy_member(
         &mut zip,

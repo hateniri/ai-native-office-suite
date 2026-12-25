@@ -12,6 +12,8 @@ pub mod operations;
 pub mod pack;
 mod package;
 pub mod snapshot;
+#[cfg(all(feature = "stress-hooks", debug_assertions))]
+pub mod stress_hooks;
 mod validation;
 
 pub use edit::{

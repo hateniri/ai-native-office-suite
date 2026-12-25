@@ -1287,6 +1287,7 @@ dependencies = [
  "num-bigint",
  "office-core",
  "office-pdf",
+ "office-web",
  "rmcp",
  "rusqlite",
  "rustix",

@@ -256,6 +256,8 @@ fn register(db: &Connection, root: &Path, args: Value) -> Result<Value> {
         return Err(rejected(duplicate_plugin(), Some(id)));
     }
     let generation = Uuid::new_v4().to_string();
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    office_core::stress_hooks::reach("plugin-checked");
     let inserted = db.execute("INSERT INTO plugins(id,manifest,generation,source) VALUES(?1,?2,?3,NULL)
         ON CONFLICT(id) DO UPDATE SET manifest=excluded.manifest,generation=excluded.generation,source=NULL
         WHERE plugins.manifest IS NULL", params![id,raw.to_string(),generation]).map_err(db_error)?;
@@ -486,6 +488,8 @@ fn unregister(db: &Connection, actor: &Actor, args: Value) -> Result<Value> {
 }
 
 pub fn manage(root: &Path, actor: &Actor, method: &str, args: Value) -> Result<Value> {
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    office_core::stress_hooks::reach("plugin-enter");
     let mut db = open(root, true)?.expect("write creates the registry");
     let mut tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+stress-hooks = ["office-core/stress-hooks"]
+
 [dependencies]
 http = "1"
 base64 = "0.22"

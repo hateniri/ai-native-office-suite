@@ -4,7 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+stress-hooks = ["dep:office-web", "office-web/stress-hooks", "office-core/stress-hooks"]
+
 [dependencies]
+office-web = { path = "../office-web", optional = true }
 office-core = { path = "../office-core" }
 office-pdf = { path = "../office-pdf" }
 base64 = "0.22"

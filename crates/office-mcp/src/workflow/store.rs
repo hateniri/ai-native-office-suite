@@ -173,6 +173,8 @@ pub fn save(
     let raw = serde_json::to_string(state).map_err(db_error)?;
     let mut seq = sequence(tx, state.workflow_id)?;
     if seq == 0 {
+        #[cfg(all(feature = "stress-hooks", debug_assertions))]
+        office_core::stress_hooks::reach("workflow-checked");
         tx.execute(
             "INSERT INTO workflow_checkpoints(id,source,state) VALUES(?1,?2,?3)",
             params![

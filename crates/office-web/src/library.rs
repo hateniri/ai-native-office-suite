@@ -213,6 +213,8 @@ impl Library {
         let name = format!("{stem}.{extension}");
         let path = self.directory.join(&name);
         let _lock = office_core::snapshot::directory_lock(&self.directory)?;
+        #[cfg(all(feature = "stress-hooks", debug_assertions))]
+        office_core::stress_hooks::reach("library-checked");
         let mut file = fs::File::create_new(&path).map_err(|e| match e.kind() {
             ErrorKind::AlreadyExists => Error::new(
                 409,

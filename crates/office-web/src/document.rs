@@ -396,6 +396,8 @@ impl Editor {
     }
 
     fn replace(&self, bytes: &[u8], original: &[u8]) -> Result<(), Error> {
+        #[cfg(all(feature = "stress-hooks", debug_assertions))]
+        office_core::stress_hooks::reach("editor-checked");
         let mut snapshot =
             office_core::snapshot::Snapshot::open(&self.path, false).map_err(|err| {
                 // The library can rename or trash a document after the initial revision check.

@@ -155,6 +155,8 @@ fn transfer(from: &Path, name: &str, to: &Path, new: &str) -> Result<(), Error> 
     if regular(&dst)? || regular(&new_record)? {
         return Err(conflict());
     }
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    office_core::stress_hooks::reach("transfer-checked");
     link(&src, &dst)?;
     if signed {
         if let Err(e) = link(&old_record, &new_record) {

@@ -1,7 +1,7 @@
-# 第115-A 第1段階　異常入力台帳と耐久試験の準備
+# 第115-A　異常入力台帳と耐久試験
 
 旧第115（一般配布）は D-047 により廃止。第115を耐久試験に再割り当てした。
-この段階で確認するのは、入力の定義と生成バイトの再現性まで。製品への接続、反復・競合試験、製品修正は台帳の独立判定を待つ。[作業報告](REPORT.md) に起点、導入版、負荷と実測値を記録した。
+[第1段階](REPORT.md) で台帳と生成バイトの再現性を確認した。第2段階の製品への接続、反復と競合の試験は [office/](office/) にまとめた。
 
 ## 台帳の読み方
 
@@ -34,7 +34,7 @@
 | `/api/document` | 8 MiB | 種バイトの SHA-256 を基準版にした無編集 JSON と空白。200 で原本不変 | 413 |
 | `/api/templates/packs/example.choba-pack` | 512 MiB | 0 埋め。転送を通過し、パック形式の検査で 422 | 413 |
 
-## 再現手順
+## 第1段階の再現手順
 
 Linux、Rust（edition 2024）、cargo-nextest **0.9.131**、台帳照合用の Python 3.11 以上（標準ライブラリのみ）を使う。ルートの通常回帰・CI とは別の Cargo ワークスペース。試験ターゲット `catalog` は feature `stress` が必要で、無視指定は使わない。
 
@@ -67,4 +67,32 @@ CARGO_BUILD_JOBS=4 cargo run --quiet --locked --release -p stress-gen -- cut 0 j
 
 第91の判定書 `REVIEW_BATCH91.md` §4 とコミット `ea4b233` を照合した。修正は `office-mcp` の `plugins/store.rs` にある `open(write=true)` で SQLite のロック待機を30秒にしたもの。第91の差分に `snapshot.rs` は含まれない。
 
-現行の文書保存は `office-web` の `document.rs` にある `Editor::save`（Web は `save_web`）から `saved_view`、`replace` を経て、`office-core` の `snapshot.rs` にある `Snapshot::open`、`commit`、`publish` へ進む。関連箇所は `directory_lock`、SQLite の `save_receipt`、`Library`（`library.rs` と `library/files.rs`）、MCP の `plugins/store.rs`、`workflow/store.rs`、`signing/store.rs`。この補記は履歴確認のみで、競合試験は含めていない。
+現行の文書保存は `office-web` の `document.rs` にある `Editor::save`（Web は `save_web`）から `saved_view`、`replace` を経て、`office-core` の `snapshot.rs` にある `Snapshot::open`、`commit`、`publish` へ進む。関連箇所は `directory_lock`、SQLite の `save_receipt`、`Library`（`library.rs` と `library/files.rs`）、MCP の `plugins/store.rs`、`workflow/store.rs`、`signing/store.rs`。第2段階の試験と対応する箇所は下表のとおり。
+
+| 試験名 | 先行処理を止める箇所 | 再開条件 |
+|---|---|---|
+| plugins | ID の重複検査後、INSERT 前 | 別の登録が書込用 DB を開こうとする |
+| workflow | チェックポイントの初回保存、INSERT 前 | 別の開始要求がディレクトリのロックを取りに来る |
+| signing | 対象 PDF と要求を検査後、封筒の INSERT 前 | 別の準備要求が署名 DB を開こうとする |
+| library_copy | Library の新規書込、ロック取得後 | 別の複製が同じディレクトリをロックしようとする |
+| library_rename | 転送先の確認後、リンク前 | 別の改名が同じディレクトリをロックしようとする |
+| editor_save | 編集元の版を確認後、置換前 | 競合する保存が成功する |
+| snapshot_publish | publish の最終確認後、persist 前 | 別の保存が同じディレクトリをロックしようとする |
+| save_pdf_read | publish の最終確認後、persist 前 | PDF 出力担当が完全な版を読み込み、描画に移る |
+| process_save | 子の編集元の版を確認後、置換前 | 別の子が保存を確定する |
+
+## 第2段階の再現手順
+
+第1段階と同じ Linux、Python、cargo-nextest と負荷ゲートを使う。ルートの開発用依存とフォントが必要。製品をビルドする前に1分負荷16未満を5分間隔で2回確認する。
+
+```sh
+CARGO_BUILD_JOBS=2 ./stress/run-stage2.sh
+```
+
+[実行スクリプト](run-stage2.sh) は生成器を別ワークスペースでビルドし、製品側で `office-mcp` の `stress-hooks` を有効にする。試験は debug assertions を有効にした test プロファイル専用。フックにも同じ条件を付け、通常の回帰と release から外す。製品側から接続部を読み込むため、生成器の依存や台帳に製品のパスは入らない。
+
+- nextest 0.9.131 の stress プロファイルで `--retries=0 --flaky-result fail --test-threads=1 --stress-count 1` を使う。回数は試験関数内で固定し、同一プロセスでの増加と毎回新しい場所での競合を区別する。
+- 異常入力88件は1件1プロセス。生成と SHA-256 照合を先に行い、製品の読込・拒否または保存と保持検査を計時する。HTTP は実際の要求をファイルから `serve_one` に流す。既存の原本とパック DB は前後のファイル一覧とハッシュを照合する。
+- 反復は各形式1プロセスで100回。10回ごとに PDF を出力する。毎回、自プロセスの VmRSS と VmHWM、FD 数、作業フォルダーの残りを記録する。MB は 1,000,000 バイト。
+- 競合はバリアとシード115由来の0〜5 msの遅延を併用する。各8並列で1,000回、登録3種はさらに32並列で各100回。プロセス間は独立した子8個を維持し、毎回新しい作業フォルダーと DB を開いて200回。見張りは1回10秒。先行処理がロックを持つ区間では競合側のロック取得開始を待つ。勝者や順序は固定しない。
+- 1分負荷が16以上なら計時前に待機する。各回の前後の負荷を含む JSON Lines を `target/batch115a/stage2/measurements.jsonl` に記録する。[集計](office/verify.py) は前後どちらかが16以上の記録、欠番、重複、台帳との不一致、規定値超過で失敗する。再測定時は空の `OFFICE_STRESS_DIR` を指定する。オフラインで Cargo のメタデータを事前に作る場合は、同じ作業ツリーの `cargo metadata --locked --format-version 1 --features office-mcp/stress-hooks` の出力を `OFFICE_STRESS_METADATA` に指定する。

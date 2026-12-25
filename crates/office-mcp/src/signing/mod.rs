@@ -166,6 +166,8 @@ pub fn prepare(ws: &Workspace, actor: &Actor, name: &str, args: &Value) -> Resul
     check_revision(args, target.revision, &target.document_hash)?;
     let resource = target.finalized_id;
     let req = Request::bound(name, actor, args, format!("finalized:{resource}"), resource);
+    #[cfg(all(feature = "stress-hooks", debug_assertions))]
+    office_core::stress_hooks::reach("signing-enter");
     let mut db =
         store::open(ws, true, true)?.ok_or_else(|| db_error("署名保管先がありません。"))?;
     let tx = db
