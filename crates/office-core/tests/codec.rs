@@ -886,14 +886,15 @@ fn package(
 ) -> Vec<u8> {
     let digest = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
     let asset = "assets/01J9Z3K7Q8M2N4P6R8T0V2X4Z0.png";
+    let png: &[u8] = include_bytes!("../../../tests/display/rectangle.png");
     let manifest = json!({"format":kind,"format_version":"1.0","main":name,
-        "files":[{"path":name,"sha256":digest(input)},{"path":asset,"sha256":digest(b"asset")}]});
+        "files":[{"path":name,"sha256":digest(input)},{"path":asset,"sha256":digest(png)}]});
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let opts = SimpleFileOptions::default().compression_method(method);
     for (path, data) in [
         (name, input),
         ("manifest.json", &bytes(&manifest)),
-        (asset, if damage { b"other" } else { b"asset" }),
+        (asset, if damage { b"other" } else { png }),
     ] {
         zip.start_file(path, opts).unwrap();
         zip.write_all(data).unwrap();
