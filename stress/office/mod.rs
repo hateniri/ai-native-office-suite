@@ -1,5 +1,6 @@
 //! The opt-in adapter exercises the real application in private workspaces.
 mod b0;
+mod b1;
 mod inputs;
 mod measure;
 mod processes;

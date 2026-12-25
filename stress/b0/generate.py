@@ -77,16 +77,16 @@ def sheet(n):
     return encode(dict(format="jsheet", format_version="1.0", id=uid(1), meta=META, sheets=[table]))
 
 
-def slides(n):
+def slides(n, *, pixels=(320, 180), body_width=1760):
     layout = dict(name="report", placeholders=[
         dict(role="title", box=dict(x=80, y=50, w=1760, h=130)),
-        dict(role="body", box=dict(x=80, y=210, w=1760, h=800)),
+        dict(role="body", box=dict(x=80, y=210, w=body_width, h=800)),
     ])
     assets, pages = {}, []
     for i in range(n):
         k = 100 + 5 * i
         name = f"assets/{uid(k + 4)}.png"
-        assets[name] = png(320, 180, i)
+        assets[name] = png(*pixels, i)
         # Divider is the native line shape, drawn by Flow::rule.
         items = [dict(id=uid(k + 1), type="paragraph", content=[dict(t="text", text=f"配送先 {i + 1} の計画")]),
                  dict(id=uid(k + 2), type="divider"),

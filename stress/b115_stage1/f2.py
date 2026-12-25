@@ -30,7 +30,7 @@ def sheets(inputs):
     return entries
 
 
-def run_trials(out, cases, generator, selector):
+def run_trials(out, cases, generator, selector, **options):
     command = b0.prepare(out, selector)
     b0.quiet()
     with tempfile.TemporaryDirectory(prefix="stage1-", dir=out) as tmp:
@@ -42,7 +42,7 @@ def run_trials(out, cases, generator, selector):
         for index in range(3):
             for case in (cases if index % 2 == 0 else reversed(cases)):
                 attempt = 1
-                while not b0.trial(out, root, case, index + 1, command, attempt):
+                while not b0.trial(out, root, case, index + 1, command, attempt, **options):
                     print(f"{case} invalidated by load", flush=True)
                     attempt += 1
         assert {p.name for p in root.iterdir()} == {"tmp", "inputs", "audit"}

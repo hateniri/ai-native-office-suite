@@ -45,7 +45,7 @@ fn edits(ext: &str) -> Vec<FileEdit> {
 
 // Linux clear_refs=5 resets the process high-water mark to its current RSS.
 // A previous phase's transient allocations must not count as the next peak.
-fn start(name: &str, phase: &'static str) -> (Sample, u64) {
+pub(super) fn start(name: &str, phase: &'static str) -> (Sample, u64) {
     fs::write("/proc/self/clear_refs", b"5\n").unwrap();
     let rss = memory("VmRSS:");
     (Sample::begin(name, phase, 0), rss)

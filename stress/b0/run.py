@@ -53,7 +53,7 @@ def gate(out):
             time.sleep(300)
 
 
-def invoke(out, label, argv, env):
+def invoke(out, label, argv, env, observe=None):
     quiet()
     path = out / label
     readings = [load1()]
@@ -62,6 +62,8 @@ def invoke(out, label, argv, env):
         proc = subprocess.Popen(argv, env=env, stdout=f, stderr=subprocess.STDOUT)
         while proc.poll() is None:
             readings.append(load1())
+            if observe is not None:
+                observe(label, env)
             time.sleep(0.25)
     readings.append(load1())
     # Save the process exit status before inspecting any result.
@@ -75,7 +77,7 @@ def invoke(out, label, argv, env):
     return record
 
 
-def trial(out, scratch, case, series, command, attempt):
+def trial(out, scratch, case, series, command, attempt, *, suite="b0", phases=PHASES, observe=None):
     label = f"{case}-{series}-{attempt}"
     log = out / f"{label}.jsonl"
     audit = scratch / "audit"
@@ -83,9 +85,9 @@ def trial(out, scratch, case, series, command, attempt):
     assert not any(temp.iterdir()) and not any(audit.iterdir())
     env = dict(os.environ, TMPDIR=str(temp), B0_INPUTS=str(scratch / "inputs"),
                B0_AUDIT=str(audit), OFFICE_STRESS_LOG=str(log))
-    result = invoke(out, label, command + ["-E", f"test(=stress::b0::{case})"], env)
+    result = invoke(out, label, command + ["-E", f"test(=stress::{suite}::{case})"], env, observe)
     rows = list(map(json.loads, log.read_text().splitlines()))
-    assert [row["phase"] for row in rows] == PHASES
+    assert [row["phase"] for row in rows] == phases
     check_path = audit / f"{case}.json"
     check = json.loads(check_path.read_text())
     check_path.unlink()
@@ -122,7 +124,7 @@ def prepare(out, selector):
               "-p", "office-mcp", "--bin", "office-mcp", "--features", "stress-hooks"]
     if metadata := os.getenv("OFFICE_STRESS_METADATA"):
         common += ["--cargo-metadata", metadata]
-    # Finish building before measuring. A fresh process runs each five-phase case.
+    # Finish building before measuring. A fresh process runs each case.
     invoke(out, "build", ["cargo", "nextest", "list", *common, "-E", selector],
            os.environ)
     command = ["cargo", "nextest", "run", *common, "--retries=0", "--flaky-result", "fail",
