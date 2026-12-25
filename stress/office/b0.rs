@@ -107,7 +107,7 @@ fn check_edit(doc: &Document, scale: usize) {
     }
 }
 
-fn measure(name: &str) {
+pub(super) fn measure(name: &str) {
     let (ext, scale) = name.split_once('_').unwrap();
     let scale: usize = scale.parse().unwrap();
     let input = PathBuf::from(env::var_os("B0_INPUTS").unwrap()).join(format!("{name}.{ext}"));
@@ -218,7 +218,14 @@ fn measure(name: &str) {
     } else {
         0
     };
-    let check = json!({"alt_labels":alt_labels,"case":name,"pages":actual_pages,"images":image_pages.len(),
+    let assets: std::collections::BTreeMap<_, _> = doc
+        .package()
+        .into_iter()
+        .flat_map(|p| &p.files)
+        .map(|(k, v)| (k, digest(v)))
+        .collect();
+    assert_eq!(digest(&fs::read(input).unwrap()), request.base_revision);
+    let check = json!({"assets":assets,"alt_labels":alt_labels,"case":name,"pages":actual_pages,"images":image_pages.len(),
         "image_pages":image_pages,"input_sha256":request.base_revision,"saved_sha256":expected,
         "pdf_sha256":digest(&pdf),"content_hash":hash});
     let audit = PathBuf::from(env::var_os("B0_AUDIT").unwrap());
