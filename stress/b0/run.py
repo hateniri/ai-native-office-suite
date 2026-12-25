@@ -101,7 +101,7 @@ def trial(out, scratch, case, series, command, attempt):
     return valid
 
 
-def main():
+def prepare(out, selector):
     if not __debug__:
         sys.exit("Python assertions required")
     os.chdir(ROOT)
@@ -116,7 +116,6 @@ def main():
                       CARGO_PROFILE_DEV_DEBUG="0",
                       OFFICE_STRESS_COMMIT=subprocess.check_output(["git", "rev-parse", "HEAD"],
                                                                    text=True).strip())
-    out = Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=False)
     gate(out)
     common = ["--locked", "--config-file", "stress/.config/nextest.toml", "--profile", "stress",
@@ -124,10 +123,16 @@ def main():
     if metadata := os.getenv("OFFICE_STRESS_METADATA"):
         common += ["--cargo-metadata", metadata]
     # Finish building before measuring. A fresh process runs each five-phase case.
-    invoke(out, "build", ["cargo", "nextest", "list", *common, "-E", "test(/^stress::b0::/)"],
+    invoke(out, "build", ["cargo", "nextest", "list", *common, "-E", selector],
            os.environ)
     command = ["cargo", "nextest", "run", *common, "--retries=0", "--flaky-result", "fail",
                "--test-threads=1", "--stress-count", "1", "--no-fail-fast"]
+    return command
+
+
+def main():
+    out = Path(sys.argv[1]).resolve()
+    command = prepare(out, "test(/^stress::b0::/)")
     quiet()
     with tempfile.TemporaryDirectory(prefix="b0-", dir=out) as td:
         scratch = Path(td)
