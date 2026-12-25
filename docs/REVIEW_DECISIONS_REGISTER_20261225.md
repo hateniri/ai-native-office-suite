@@ -19,8 +19,8 @@
 
 | # | 項目 | 結論 | 実測 |
 |---|---|---|---|
-| 1 | 変更ファイルは `docs/DECISIONS.md` だけ | 満たす | `git show --stat 4cccf6a` は `docs/DECISIONS.md | 118 +++…`、1 file changed。`git diff --name-only 114fda9 4cccf6a` も同じ1件 |
-| 2 | 追加のみ（118行追加・0行削除） | 満たす | `git diff --numstat 114fda9 4cccf6a` は `118	0	docs/DECISIONS.md`。hunk は `@@ -416,0 +417,118 @@` の1つだけで、旧ファイル416行の末尾の後ろに入っている |
+| 1 | 変更ファイルは `docs/DECISIONS.md` だけ | 満たす | `git show --stat 4cccf6a` は `docs/DECISIONS.md` の1件で、118行の追加（1 file changed, 118 insertions）。`git diff --name-only 114fda9 4cccf6a` も同じ1件 |
+| 2 | 追加のみ（118行追加・0行削除） | 満たす | `git diff --numstat 114fda9 4cccf6a` は 追加118・削除0。hunk は `@@ -416,0 +417,118 @@` の1つだけで、旧ファイル416行の末尾の後ろに入っている |
 | 3 | 見出し D-001〜D-054 の54件 | 満たす | `^## D-[0-9]{3} ` の行の先頭の番号を数えた。新版は54件、重複0、`D-001`〜`D-054` の連番と完全一致。旧版は42件で、`D-042` まで連番 |
 | 4 | D-043〜D-054 の本文が正本と一致 | 満たす | 下の「本文の照合」 |
 | 5 | D-001〜D-042 の本文に変更が無い | 満たす | 旧版（57,233 B、SHA-256 `7e5599c505dedb02e1775473bb6cbf17954db92ee2a77cddb56cb63ad6031b45`、末尾は改行）が、新版（77,157 B、534行）の先頭 57,233 B とバイト単位で一致した（`cmp`）。既存部分は1バイトも変わっていない |
