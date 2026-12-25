@@ -1,0 +1,157 @@
+# 第115-A 異常入力台帳。旧第115（一般配布）は D-047 により廃止。
+
+[[case]]
+id = "pack-magic"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "magic" }
+sha256 = "a091eda998555acbadc553ffd1b49562746aaf29f4e33bd8d8dc97ca5b3bb2d7"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP マジックが不正"
+
+[[case]]
+id = "pack-tail"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "tail" }
+sha256 = "75d83e92b9630b1dd2b3f56befb6ac9cdb5f88325337b550a2a378eb02455a5d"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP の終端が途中で切れている"
+
+[[case]]
+id = "pack-missing"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "missing" }
+sha256 = "53a4a4731f9c571e7c04a7b043d1f4ed11efe6a5218bf2b3cc8897336c255a82"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "必須の目録がない"
+
+[[case]]
+id = "pack-kind"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "kind" }
+sha256 = "8a9575f8afd1650200e818a697fffa3a84c294af9d6affcf09f9e8eba11e1303"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "業種パック以外の kind"
+
+[[case]]
+id = "pack-missing-file"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "missing-file" }
+sha256 = "a97b4444320924e7c00f52c95a93f9194b2233c118f81594aca2a71e79a342ae"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録にある様式本体がない"
+
+[[case]]
+id = "pack-digest"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "digest" }
+sha256 = "dd0fdb936ed93fd983411e0d40be51e44ea31a6aebe610ab78d853facf6bc8c0"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "様式のハッシュが不一致"
+
+[[case]]
+id = "pack-unlisted"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "unlisted" }
+sha256 = "9882f4115194a51a6e2ad0c588ecd6924b42dc072b2f17a2d381114322827654"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "未記載の AI 指示書"
+
+[[case]]
+id = "pack-path"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "path" }
+sha256 = "ecf58fa2ed8f7a930732b6ab466deaec617b222c3e2e64153dc5250f306b41b1"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "収録パスが許可リスト外"
+
+[[case]]
+id = "pack-executable"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "executable" }
+sha256 = "65e4bb757c3394947a8ac8ae0dff2cb96f731096be7c389acec2e0d789231420"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "通常メンバーに実行ビット"
+
+[[case]]
+id = "pack-local-name"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "local-name" }
+sha256 = "c656f54ce8f358440fe2d860bfda7fae89b3326c677ee84334bc31eab0ad93c3"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ローカルヘッダーの名前が中央目録と異なる"
+
+[[case]]
+id = "pack-manifest-limit"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "manifest-limit" }
+sha256 = "34debb21f007b5094ece2b3bf4aad056b039466ca2e8842bbb6727a3a14f2fb7"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録が展開後 1 MiB + 1 バイト"
+
+[[case]]
+id = "pack-payload-limit"
+entry = "pack.import"
+generator = "pack"
+seed = 0
+params = { source = "choba-pack", variant = "payload-limit" }
+sha256 = "99a6d4d89b5562bf2e94a33fdddbf7889564c256391d6af6a57b8a9549f8d329"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "収録物が展開後 64 MiB + 1 バイト"

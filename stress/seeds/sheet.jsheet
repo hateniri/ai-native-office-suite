@@ -1,0 +1,21 @@
+{
+  "format": "jsheet",
+  "format_version": "1.0",
+  "id": "01KBY400000000000000000102",
+  "meta": {
+    "title": "試作表",
+    "language": "ja-JP",
+    "created_at": "2026-12-25T00:00:00Z",
+    "updated_at": "2026-12-25T00:00:00Z"
+  },
+  "sheets": [{
+    "id": "01KBY400000000000000000103",
+    "kind": "layout",
+    "name": "試算",
+    "grid": {"columns": 2, "rows": 2},
+    "cells": [
+      {"ref": "A1", "value": "sample"},
+      {"ref": "B1", "value": 2}
+    ]
+  }]
+}

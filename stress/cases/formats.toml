@@ -1,0 +1,313 @@
+# 第115-A 異常入力台帳。旧第115（一般配布）は D-047 により廃止。
+
+[[case]]
+id = "jmd-empty"
+entry = "core.jmd"
+generator = "empty"
+seed = 0
+params = { source = "jmd" }
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "0 バイトの入力"
+
+[[case]]
+id = "jmd-random"
+entry = "core.jmd"
+generator = "random"
+seed = 11501
+params = { source = "jmd", bytes = 4096 }
+sha256 = "94cfcad770102e35656f284988837f4feadcc2a7af021409250ccdead96d7e2e"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "固定シードのバイト列"
+
+[[case]]
+id = "jmd-magic"
+entry = "core.jmd"
+generator = "magic"
+seed = 11511
+params = { source = "jmd", bytes = 256 }
+sha256 = "0f089be24c2ba60366e2bb68f224136d0fe730d3c40aaeb866b5651e1a86b880"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP の先頭 4 バイトとランダム列のみ"
+
+[[case]]
+id = "jmd-cut-10"
+entry = "core.jmd"
+generator = "cut"
+seed = 0
+params = { source = "jmd", percent = 10 }
+sha256 = "ed5316fb69b23d3ec287e33cbe0e82569cf081d2a9aab5c2554f03d6b38243d0"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 10% だけを残す"
+
+[[case]]
+id = "jmd-cut-25"
+entry = "core.jmd"
+generator = "cut"
+seed = 0
+params = { source = "jmd", percent = 25 }
+sha256 = "10b975f74d0337b52b73a9794caf242c9c0896c1793f35a4bf80c3090bcf8aa8"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 25% だけを残す"
+
+[[case]]
+id = "jmd-cut-50"
+entry = "core.jmd"
+generator = "cut"
+seed = 0
+params = { source = "jmd", percent = 50 }
+sha256 = "0b0d7d6241b23b886742e84114355ec8671edd74e7a1d16ba9f62d34264e18a1"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 50% だけを残す"
+
+[[case]]
+id = "jmd-cut-90"
+entry = "core.jmd"
+generator = "cut"
+seed = 0
+params = { source = "jmd", percent = 90 }
+sha256 = "9739d3d82a3a5a697b71481b2fcb0f872e2c22fa5e47b6801dcac19b1c7ccf87"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 90% だけを残す"
+
+[[case]]
+id = "jmd-drop-last"
+entry = "core.jmd"
+generator = "drop_last"
+seed = 0
+params = { source = "jmd" }
+sha256 = "4d74b3057c33ff616a36b5a16408cea675bd81b8bf9f713e113516028443beef"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "末尾の LF のみ欠落。本文・値・ID は保持し、保存時の改行補完を許す"
+
+[[case]]
+id = "jsheet-empty"
+entry = "core.jsheet"
+generator = "empty"
+seed = 0
+params = { source = "jsheet" }
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "0 バイトの入力"
+
+[[case]]
+id = "jsheet-random"
+entry = "core.jsheet"
+generator = "random"
+seed = 11502
+params = { source = "jsheet", bytes = 4096 }
+sha256 = "b1b41d8a54e253acbb86575ec3d124ac6c14954560d72a23fc0bda8072aa77e2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "固定シードのバイト列"
+
+[[case]]
+id = "jsheet-magic"
+entry = "core.jsheet"
+generator = "magic"
+seed = 11512
+params = { source = "jsheet", bytes = 256 }
+sha256 = "bc468a08373781f8f0a9f1c86118de42cf9843690a8a4700a68bdae964e893ff"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP の先頭 4 バイトとランダム列のみ"
+
+[[case]]
+id = "jsheet-cut-10"
+entry = "core.jsheet"
+generator = "cut"
+seed = 0
+params = { source = "jsheet", percent = 10 }
+sha256 = "3a450c2e4a8aca81b5849fd152ec9ee8becfa3d118895fa2790b5700bd1807fb"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 10% だけを残す"
+
+[[case]]
+id = "jsheet-cut-25"
+entry = "core.jsheet"
+generator = "cut"
+seed = 0
+params = { source = "jsheet", percent = 25 }
+sha256 = "cb38b4c3a744853db02f998b8c211ff4247f1269cfb591b7c76180c071fabf84"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 25% だけを残す"
+
+[[case]]
+id = "jsheet-cut-50"
+entry = "core.jsheet"
+generator = "cut"
+seed = 0
+params = { source = "jsheet", percent = 50 }
+sha256 = "87a285c2a9ba203bb245a0bbe4d150e25fcb04b0aecb644a94792a0332291db2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 50% だけを残す"
+
+[[case]]
+id = "jsheet-cut-90"
+entry = "core.jsheet"
+generator = "cut"
+seed = 0
+params = { source = "jsheet", percent = 90 }
+sha256 = "3005955b85e3589b728c0cd0a14d39ab16bac62f897362754056c24065c741d0"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 90% だけを残す"
+
+[[case]]
+id = "jsheet-drop-last"
+entry = "core.jsheet"
+generator = "drop_last"
+seed = 0
+params = { source = "jsheet" }
+sha256 = "ac5a1cd663fafdbb9ceb7315f1bc0571694b0b765ae683dcbd315a05c0294140"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "末尾の LF のみ欠落。本文・値・ID は保持し、保存時の改行補完を許す"
+
+[[case]]
+id = "jslide-empty"
+entry = "core.jslide"
+generator = "empty"
+seed = 0
+params = { source = "jslide" }
+sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "0 バイトの入力"
+
+[[case]]
+id = "jslide-random"
+entry = "core.jslide"
+generator = "random"
+seed = 11503
+params = { source = "jslide", bytes = 4096 }
+sha256 = "ceec0e1f0f65b527653757add0dd077f26b028cb27ea1af7b1940ab3fd3f25b2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "固定シードのバイト列"
+
+[[case]]
+id = "jslide-magic"
+entry = "core.jslide"
+generator = "magic"
+seed = 11513
+params = { source = "jslide", bytes = 256 }
+sha256 = "c2380ed71453332408967c83c956098a15c96ed77f5d8d3a4d1bfae4c8cc64d5"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP の先頭 4 バイトとランダム列のみ"
+
+[[case]]
+id = "jslide-cut-10"
+entry = "core.jslide"
+generator = "cut"
+seed = 0
+params = { source = "jslide", percent = 10 }
+sha256 = "040bb46d5edc3219090699d404fbfcf41cfe10fd67181c8149899d43fd8ffc81"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 10% だけを残す"
+
+[[case]]
+id = "jslide-cut-25"
+entry = "core.jslide"
+generator = "cut"
+seed = 0
+params = { source = "jslide", percent = 25 }
+sha256 = "b26450468bf877130a765ccae1931063beff24ac3fdaa8b2108164887d2f0363"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 25% だけを残す"
+
+[[case]]
+id = "jslide-cut-50"
+entry = "core.jslide"
+generator = "cut"
+seed = 0
+params = { source = "jslide", percent = 50 }
+sha256 = "f1908c5f22ebeae7d2a223316847462a347b9c341bed51dd3d75a625421bceef"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 50% だけを残す"
+
+[[case]]
+id = "jslide-cut-90"
+entry = "core.jslide"
+generator = "cut"
+seed = 0
+params = { source = "jslide", percent = 90 }
+sha256 = "9e08a9c345374d1ab7c548cae5c72220c7912ea53759c1e5df206a23f7af4e60"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "種文書の先頭 90% だけを残す"
+
+[[case]]
+id = "jslide-drop-last"
+entry = "core.jslide"
+generator = "drop_last"
+seed = 0
+params = { source = "jslide" }
+sha256 = "61b71a7e3e77864683acdf86623fcb53c05ce23c3b8a733d99ef5063021313a8"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "末尾の LF のみ欠落。本文・値・ID は保持し、保存時の改行補完を許す"

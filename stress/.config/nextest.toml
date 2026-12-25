@@ -1,0 +1,4 @@
+[profile.stress]
+retries = 0
+test-threads = 1
+flaky-result = "fail"

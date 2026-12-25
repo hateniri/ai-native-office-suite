@@ -1,0 +1,169 @@
+# 第115-A 異常入力台帳。旧第115（一般配布）は D-047 により廃止。
+
+[[case]]
+id = "http-document-below"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", body_bytes = 8388607 }
+sha256 = "65b0a81853cca919f0a591c5b6766ce52b5b52eccdbcf75e1997b1a31446a362"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 200
+check = "本文 8388607 バイト。有効な無編集要求。元文書と版を保持"
+
+[[case]]
+id = "http-document-at"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", body_bytes = 8388608 }
+sha256 = "7de8c7d3d6be0421a11816b01ae8047b1ba1bafe92e29133fe076e300c1b9f51"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 200
+check = "本文 8388608 バイト。有効な無編集要求。元文書と版を保持"
+
+[[case]]
+id = "http-document-over"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", body_bytes = 8388609 }
+sha256 = "eb21d3ed6c7692e6d980f20332afe6b2125b75437c3168c39c13e6c975e0f9d2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 413
+check = "本文 8388609 バイト。本文長で拒否"
+
+[[case]]
+id = "http-pack-below"
+entry = "http.pack"
+generator = "http"
+seed = 0
+params = { source = "pack", body_bytes = 536870911 }
+sha256 = "121e58a08249e916923610a4d6bc92f6cfc589ea7f02fbead187435d13e8e071"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 1280
+http_status = 422
+check = "本文 536870911 バイト。転送上限内。パックの形式検査で拒否"
+
+[[case]]
+id = "http-pack-at"
+entry = "http.pack"
+generator = "http"
+seed = 0
+params = { source = "pack", body_bytes = 536870912 }
+sha256 = "49239f4f96152cf24a76f6da989b24c16eaad7983c6ad0803a35730d5074b76b"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 1280
+http_status = 422
+check = "本文 536870912 バイト。転送上限内。パックの形式検査で拒否"
+
+[[case]]
+id = "http-pack-over"
+entry = "http.pack"
+generator = "http"
+seed = 0
+params = { source = "pack", body_bytes = 536870913 }
+sha256 = "2b7a1ef7fd9698c56146327a00ac16a747f3c1d0b0f2d205aa1dd27a57606d1e"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 1280
+http_status = 413
+check = "本文 536870913 バイト。本文長で拒否"
+
+[[case]]
+id = "http-document-malformed"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "malformed" }
+sha256 = "e8669c805eba891f4df09a24666fca9c3f48bfc8633c9062d44fac66fc4602b5"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 400
+check = "JSON が閉じていない"
+
+[[case]]
+id = "http-document-short"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "short" }
+sha256 = "0925c941d590329dfa1286122e1b8cfc236279d33ebf7dc04b2dd3228cc8e7f6"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 400
+check = "本文が通知長より短い"
+
+[[case]]
+id = "http-document-media"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "media" }
+sha256 = "c2d1fdc20a25759df396f235e3e5efc43c7a8ff7f4240122c34666d9da994048"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 415
+check = "JSON 以外のメディア型"
+
+[[case]]
+id = "http-document-stale"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "stale" }
+sha256 = "392a6fcae461f008b4d9d34de6a9abf423a0c813199fe6da3572d781d557e4b2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 409
+check = "一致しない基準版"
+
+[[case]]
+id = "http-document-missing-length"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "missing-length" }
+sha256 = "824d0bfd8072b1002c1cc8f91aefbbd41703946f9078d01b52ac5f0fed4ac795"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 411
+check = "本文長の通知がない"
+
+[[case]]
+id = "http-document-duplicate-length"
+entry = "http.document"
+generator = "http"
+seed = 0
+params = { source = "document", variant = "duplicate-length" }
+sha256 = "b3501eed9f1bc2935884e9b5b9c18182f08351338bd4743692dfe5514d5b389f"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+http_status = 400
+check = "本文長が重複"

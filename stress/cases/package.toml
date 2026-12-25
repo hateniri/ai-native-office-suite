@@ -1,0 +1,209 @@
+# 第115-A 異常入力台帳。旧第115（一般配布）は D-047 により廃止。
+
+[[case]]
+id = "zip-duplicate"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "duplicate" }
+sha256 = "53e70012148973d4c6ca296ea8046b81a7e4913441fc08d43612a7ec37d20bd3"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ZIP の同名メンバーが 2 件"
+
+[[case]]
+id = "zip-no-manifest"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "no-manifest" }
+sha256 = "d32788e8ab7561c265af162945b856eb869b3ba637672aaef2e11abd9a36acb2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "manifest.json がない"
+
+[[case]]
+id = "zip-bad-utf8"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "bad-utf8" }
+sha256 = "88cde6a125f3099ab26121a275978a88a9daa9feaf542358100c4fe48d59c16a"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "manifest.json が不正 UTF-8"
+
+[[case]]
+id = "zip-no-main"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "no-main" }
+sha256 = "ed888cd9c251ed721ed59f0a77ff2dfc7248ab2f9f6fe13813e2d35c6f2e673f"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "主ファイルがない"
+
+[[case]]
+id = "zip-main-name"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "main-name" }
+sha256 = "3aa5dd5b901231cfe1eed1fb1f8e860fef3f061d300bade100e4654872252475"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "形式と主ファイル名が不一致"
+
+[[case]]
+id = "zip-version"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "version" }
+sha256 = "847596894eeab07b8f1f43783ffdf9a50a8e29b74fe319613b9b043534e69008"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録と主ファイルで版が不一致"
+
+[[case]]
+id = "zip-digest"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "digest" }
+sha256 = "8385569debdb6bfa738b4965c00c869b968b5d0140bb7b6a15a6469a9640cdd0"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "主ファイルの SHA-256 が目録と不一致"
+
+[[case]]
+id = "zip-unlisted"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "unlisted" }
+sha256 = "042b627cd496b2a5f3f0a94e15abdac3d4f8badafab3e618eb7862123268b048"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録外のメンバーがある"
+
+[[case]]
+id = "zip-repeated"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "repeated" }
+sha256 = "1e89b8bec33274d2948e4b53376785762a233de1fb62f1eb936472493e369061"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録が同じファイルを 2 回参照"
+
+[[case]]
+id = "zip-parent"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "parent" }
+sha256 = "2fbea8384d113cd0a0e69b109306bf6377d5122c9728a5b3815b479b8f9da8ae"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録と ZIP に親ディレクトリを含むパス"
+
+[[case]]
+id = "zip-manifest-limit"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "manifest-limit" }
+sha256 = "0ac793146fa00c9645537edc45cb826a0b6e3f805d647a9340b490638a926bf0"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録が展開後 1 MiB + 1 バイト"
+
+[[case]]
+id = "zip-main-limit"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "main-limit" }
+sha256 = "1133ab04b35ed88107641e9e26b137a07d11b98881b5e1e7d62559c6b82a19e2"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "主ファイルが展開後 64 MiB + 1 バイト"
+
+[[case]]
+id = "zip-total-limit"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "total-limit" }
+sha256 = "c82e0e8afa1f535dbd12b32a898ab44d40dc8873374af5349a6b914837471a08"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "目録・本文・メタデータの展開後合計が 256 MiB + 1 バイト"
+
+[[case]]
+id = "zip-local-name"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "local-name" }
+sha256 = "6258dfd5bab558e1c861729031472da883a5ca284c9a9904a5395916d81777d6"
+expected = "reject"
+guard = "new"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "先頭のローカルヘッダーと中央目録でファイル名が異なる"
+
+[[case]]
+id = "zip-local-method"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "local-method" }
+sha256 = "45030d6c2bc40416c452a7f81e9fd6396d85f452765cabec8c2e8328967f37e5"
+expected = "reject"
+guard = "new"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "先頭のローカルヘッダーと中央目録で圧縮方式が異なる"
+
+[[case]]
+id = "zip-metadata"
+entry = "core.package"
+generator = "package"
+seed = 0
+params = { source = "jmd", variant = "metadata" }
+sha256 = "c1aa1a2b7b2a374a4d3caf1a3e115f5b6dc660200bf513d564fb3e0f0302b8de"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "未知の目録フィールドとメタデータの生バイトを保持"

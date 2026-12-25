@@ -1,0 +1,321 @@
+# 第115-A 異常入力台帳。旧第115（一般配布）は D-047 により廃止。
+
+# 保存経路の照合メモ（異常入力の件数には含めない）
+# 第91の修正 ea4b233 は plugins/store.rs の open(write=true) におけるロック待機。
+# 文書保存は Editor::save → saved_view → replace → Snapshot::open → commit → publish。
+# 両者の根拠と現行の対象は README.md に記載。ここでは競合を実行しない。
+
+[[case]]
+id = "jmd-bom"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "bom" }
+sha256 = "3bfc1bbe644417fb4a684fb9eefe2c7434571c1469e7244c3ccd6444a6a81c52"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "先頭に UTF-8 BOM"
+
+[[case]]
+id = "jmd-nul"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "nul" }
+sha256 = "8bfe9201004ceb3d058b406a794ea3e1131f30ed971de01625f5d7d64ac269fd"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "本文に NUL"
+
+[[case]]
+id = "jmd-utf8"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "utf8" }
+sha256 = "f30ce46535b4f64d0daea0be2a579af9330a38eff295e3eff84e57347a0e10dd"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "本文に不正な UTF-8"
+
+[[case]]
+id = "jmd-wrong-format"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "wrong-format" }
+sha256 = "a9b27d46be1250fc0e674b04a7cf6fe17fd7ed6690ee538bcdf21b998d6e4340"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "YAML ヘッダーが表計算を指定"
+
+[[case]]
+id = "jmd-bad-id"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "bad-id" }
+sha256 = "d2d08460ec9adcf56443db7548d261f6983790660e00068205382dc94aed9128"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "文書 ID が不正"
+
+[[case]]
+id = "jmd-bad-date"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "bad-date" }
+sha256 = "9bc3dd81638b780c017aeab7f4018cefcb0d94b613e0e1fd69d1b77ead6d899d"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "日時が暦上存在しない"
+
+[[case]]
+id = "jmd-plugin"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "plugin" }
+sha256 = "02e3a3e8f9ef7e10217599fe02ffa93e06cd291b836c9b4d5a0b81213f185bcf"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "拡張名が空のディレクティブ"
+
+[[case]]
+id = "jmd-extra"
+entry = "core.jmd"
+generator = "text"
+seed = 0
+params = { source = "jmd", variant = "extra" }
+sha256 = "a99fd13c85bf50b6d063668d8426ed27a1160ea8848857c02bf36e65c85e8205"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "未知のヘッダーと本文を保持"
+
+[[case]]
+id = "jsheet-duplicate"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "duplicate" }
+sha256 = "b69f866027c5b4f572c2a8197564151a13511663d3ab2fed479e352d576791a9"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "同じ JSON キーが 2 回出現"
+
+[[case]]
+id = "jsheet-nfc"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "nfc" }
+sha256 = "16314f4148abb278281256d20c8bb9ffd18e69929120365289fe0eccb7741dac"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "正規化後に重複するキー"
+
+[[case]]
+id = "jsheet-control"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "control" }
+sha256 = "42879f19a6659281d99372bb9346a4f6e425073e9e83578285a131f184432663"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "エスケープを復号すると制御文字"
+
+[[case]]
+id = "jsheet-depth"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "depth" }
+sha256 = "c285532cd0b8a5ba11e295b9ab4f15c4cfdc4c2f4c2d7f38f1dfafea437dca54"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "拡張属性に JSON 配列 512 段"
+
+[[case]]
+id = "jsheet-long"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "long" }
+sha256 = "3dd4170012711525663bea077ea18ab121d36401bb8970bf58ba625be67f3ae8"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "1 MiB + 1 バイトのセル文字列を省略せず保持"
+
+[[case]]
+id = "jsheet-version"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "version" }
+sha256 = "9a44d7487dba6e4bb40e59bc384c8b4365f1458f0e677dce3636328cf8ad444e"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "版番号の構文違反"
+
+[[case]]
+id = "jsheet-grid"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "grid" }
+sha256 = "7a098c65d0cbdb23ff190939c4884b98d647ce428417c7b70c817eb19b28e6ac"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "グリッドの列数が負数"
+
+[[case]]
+id = "jsheet-missing-value"
+entry = "core.jsheet"
+generator = "text"
+seed = 0
+params = { source = "jsheet", variant = "missing-value" }
+sha256 = "cadbb953823a66116771f2888d5da99ff3be637a9cf3df2d01225c8c70fab71e"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "セルに必須の値がない"
+
+[[case]]
+id = "jslide-size"
+entry = "core.jslide"
+generator = "text"
+seed = 0
+params = { source = "jslide", variant = "size" }
+sha256 = "95b587b5ca51d4abc116116bfe631c08adcd9dba5c5e653929d45f15add9c517"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "幅がゼロ"
+
+[[case]]
+id = "jslide-missing-notes"
+entry = "core.jslide"
+generator = "text"
+seed = 0
+params = { source = "jslide", variant = "missing-notes" }
+sha256 = "3aa41a5a3efd772ae38fc45d9d29f307d633cc951e0b169b96e4ca90aaf8c0e8"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "スライドに必須のノートがない"
+
+[[case]]
+id = "jslide-type"
+entry = "core.jslide"
+generator = "text"
+seed = 0
+params = { source = "jslide", variant = "type" }
+sha256 = "6dc63c0ff4c038bcd957cb2333e0e64b9fe103a1076bec1efb027dd7822f6811"
+expected = "reject"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "ブロックの拡張名が空"
+
+[[case]]
+id = "jslide-extra"
+entry = "core.jslide"
+generator = "text"
+seed = 0
+params = { source = "jslide", variant = "extra" }
+sha256 = "a5c0749ef036e1a8cd3914759551c0438739601cda6fd8ff43779b28b327cbab"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "未知ブロックの ID と独自属性・内容を保持"
+
+[[case]]
+id = "jslide-xml"
+entry = "core.jslide"
+generator = "text"
+seed = 0
+params = { source = "jslide", variant = "xml" }
+sha256 = "1d663cf101fbda634d4efdd708052b04dcdd3e7ba72323d053c10c57edb3a031"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+check = "XML 風の 512 段の文字列を通常のテキストとして保持"
+
+[[case]]
+id = "formula-cycle"
+entry = "core.jsheet"
+generator = "formula"
+seed = 0
+params = { source = "jsheet", variant = "cycle" }
+sha256 = "a69a2408596e585559546b94ecd57619a8637f1dfb20240b89e2129d514fdece"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+evaluation = "reject"
+check = "A1 自身を参照。式を保持し、A1 の評価時に位置付きで停止"
+
+[[case]]
+id = "formula-depth"
+entry = "core.jsheet"
+generator = "formula"
+seed = 0
+params = { source = "jsheet", variant = "depth" }
+sha256 = "67bc10ba16a38a98f357f3193c1f69842eaa85e3d9c917a73ee93119cd1f1265"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+evaluation = "reject"
+check = "括弧 64 段で深さ上限に到達。式を保持し、A1 の評価時に位置付きで停止"
+
+[[case]]
+id = "formula-over"
+entry = "core.jsheet"
+generator = "formula"
+seed = 0
+params = { source = "jsheet", variant = "over" }
+sha256 = "ae369b80dd396e6ffb0adbac6e5251a43b826572a3b4371aca7df6871d8a7911"
+expected = "accept_preserve"
+guard = "existing"
+timeout_seconds = 5
+rss_limit_mib = 512
+evaluation = "reject"
+check = "括弧 65 段で深さ上限超過。式を保持し、A1 の評価時に位置付きで停止"
