@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from evidence import HERE, OUT, read
 
-DESKTOP = HERE / "desktop"
+DESKTOPS = (HERE / "desktop", HERE / "desktop-ci")
 C = HERE / "regression"
 
 
@@ -22,7 +22,7 @@ def check_fields(folder, count):
         assert row["case"] and row["phase"] and re.fullmatch("[0-9a-f]{40}", row["commit"])
         assert datetime.fromisoformat(row["started_at"]).tzinfo
         assert row["output_bytes"] >= 0 and row["seconds"] > 0 and row["peak_rss_bytes"] > 0
-        assert row["start_rss_bytes"] > 0 or (folder == DESKTOP and row["phase"] == "open"
+        assert row["start_rss_bytes"] > 0 or (folder in DESKTOPS and row["phase"] == "open"
                                               and row["start_rss_bytes"] == 0)
         for key in ["load1_before", "load1_after"]:
             assert 0 <= row[key] < 16
@@ -31,11 +31,11 @@ def check_fields(folder, count):
     return rows
 
 
-def desktop():
+def desktop(folder):
     ledger = json.loads((OUT / "inputs.json").read_text())
     s1, = [r for r in ledger if r["case"] == "jsheet_100"]
-    rows = check_fields(DESKTOP, 9)
-    checks = [v for v in read(DESKTOP / "checks.jsonl") if v["valid"]]
+    rows = check_fields(folder, 9)
+    checks = [v for v in read(folder / "checks.jsonl") if v["valid"]]
     assert [v["series"] for v in checks] == [1, 2, 3]
     assert len({r["commit"] for r in rows}) == len({v["saved_sha256"] for v in checks}) == 1
     for v in checks:
@@ -52,8 +52,9 @@ def desktop():
             assert r["case"] == "desktop_s1" and r["commit"] == v["commit"]
             assert r["details"]["attempt"] == v["attempt"] and r["details"]["max_load1"] == v["load1_max"]
     times = {p: median(r["seconds"] for r in rows if r["phase"] == p) for p in ("open", "edit", "save_reopen")}
-    print("Desktop", times, "RSS", max(v["group_peak_bytes"] for v in checks))
-    assert times["open"] <= 60 and times["edit"] <= 5
+    print(folder.name, times, "RSS", max(v["group_peak_bytes"] for v in checks))
+    return [f"{folder.name} {case} NG ({times[phase]} > {limit} s)"
+            for case, phase, limit in [("D1", "open", 60), ("D2", "edit", 5)] if times[phase] > limit]
 
 
 def regression():
@@ -90,6 +91,8 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("Python assertions required")
     check_fields(OUT, 117)
-    desktop()
+    faults = [msg for folder in DESKTOPS for msg in desktop(folder)]
     regression()
-    print("C7 117 + 9 + 8888 = 9014 measurement rows")
+    print("C7 117 + 18 + 8888 = 9023 measurement rows")
+    if faults:
+        sys.exit("\n".join(faults))
