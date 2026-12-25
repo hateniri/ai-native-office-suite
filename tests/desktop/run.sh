@@ -20,6 +20,8 @@ wm=$!
 trap 'kill "$wm" 2>/dev/null || true' EXIT
 if [[ -n ${JK_CONNECT_TRACE:-} ]]; then
     strace -f -s 240 -e trace=connect -o "$JK_CONNECT_TRACE" /usr/bin/python3 -B "$root/tests/desktop/check.py" "$@"
+    # Run after the regular E2E, on the same extracted deb without strace overhead.
+    /usr/bin/python3 -B "$root/stress/b115_stage2/desktop.py" "$@"
 else
     /usr/bin/python3 -B "$root/tests/desktop/check.py" "$@"
 fi
