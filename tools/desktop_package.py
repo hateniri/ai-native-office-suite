@@ -89,7 +89,13 @@ def build(output, cli):
         DESKTOP,
     )
     folder = target(DESKTOP) / host / "release/bundle"
+    collect_packages(folder, output, host, formats)
+
+
+def collect_packages(folder, output, host, formats):
     version = json.loads((DESKTOP / "tauri.conf.json").read_text())["version"]
+    commit = os.environ.get("GITHUB_SHA") or "local"
+    run_id = os.environ.get("GITHUB_RUN_ID") or "local"
     output.mkdir(parents=True, exist_ok=True)
     files = []
     for kind in formats:
@@ -100,7 +106,15 @@ def build(output, cli):
         with path.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         files.append(
-            dict(format=kind, name=name, bytes=path.stat().st_size, sha256=digest)
+            dict(
+                format=kind,
+                name=name,
+                bytes=path.stat().st_size,
+                sha256=digest,
+                version=version,
+                commit=commit,
+                run_id=run_id,
+            )
         )
     (output / "packages.json").write_text(json.dumps(files, indent=2) + "\n")
     print(json.dumps(files, indent=2))

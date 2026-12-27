@@ -1,17 +1,18 @@
 """Gather the Desktop workflow artifacts into one beta distribution folder.
 
-Each artifact folder holds the packages of one job and its packages.json (sizes
-and SHA-256 computed on the runner).  This copies exactly the four beta files,
-checks them against those records, and writes SHA256SUMS.txt and manifest.json
-for the R2 upload (batch 114).
+Check all four packages against the provenance, sizes and SHA-256 recorded by
+the jobs. Publish the folder with SHA256SUMS.txt and its sibling manifest only
+after all checks pass.
 """
 
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = "https://dl.datavault.co.jp/jkoffice"
@@ -29,22 +30,24 @@ def sha256(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def gather(output, folders, run_id, commit):
+def assemble(output, folders, run_id, commit):
     version = json.loads(
         (ROOT / "crates/office-desktop/tauri.conf.json").read_text(encoding="utf-8")
     )["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+-beta\.[1-9]\d*", version):
         raise SystemExit(f"not a beta version: {version}")
     expected = {f"JKOffice-{version}-{suffix}": kind for suffix, kind in KINDS.items()}
-    output.mkdir(parents=True, exist_ok=True)
-    if any(output.iterdir()):
-        raise SystemExit(f"{output} is not empty; a published version is never overwritten")
+    provenance = dict(version=version, commit=commit, run_id=run_id)
+    output.mkdir()
     found = {}
     for folder in folders:
-        for record in json.loads((folder / "packages.json").read_text()):
+        for record in json.loads((folder / "packages.json").read_text(encoding="utf-8")):
             name = record["name"]
             if name not in expected or name in found:
                 raise SystemExit(f"unexpected or repeated package: {name}")
+            for field, value in provenance.items():
+                if not value or record.get(field) != value:
+                    raise SystemExit(f"{name}: missing or mismatched {field} in packages.json")
             if record["format"] != expected[name][0]:
                 raise SystemExit(f"{name} is recorded as {record['format']}")
             target = output / name
@@ -84,18 +87,47 @@ def gather(output, folders, run_id, commit):
             cache_control=CACHE,
         )
     )
-    manifest = dict(version=version, commit=commit, actions_run=run_id, objects=objects)
-    (output.parent / f"{output.name}.manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(json.dumps(manifest, indent=2, ensure_ascii=False))
+    return dict(version=version, commit=commit, actions_run=run_id, objects=objects)
+
+
+def require_unused(path):
+    if os.path.lexists(path):
+        raise SystemExit(f"{path} already exists; refusing to overwrite")
+
+
+def gather(output, folders, run_id, commit):
+    manifest = output.parent / f"{output.name}.manifest.json"
+    require_unused(output)
+    require_unused(manifest)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".partial-") as temp:
+        staged = Path(temp) / "dist"
+        data = assemble(staged, folders, run_id, commit)
+        text = json.dumps(data, indent=2, ensure_ascii=False)
+        staged_manifest = Path(temp) / "dist.manifest.json"
+        staged_manifest.write_text(text + "\n", encoding="utf-8")
+
+        # Linking the complete manifest claims this name exclusively, even if
+        # another gather passed the initial checks at the same time.
+        manifest.hardlink_to(staged_manifest)
+        try:
+            require_unused(output)
+            staged.rename(output)
+        except BaseException:
+            if manifest.samefile(staged_manifest):
+                manifest.unlink()
+            raise
+    print(text)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="empty folder for the five R2 files")
+    parser.add_argument("output", type=Path, help="new folder for the five R2 files")
     parser.add_argument("artifacts", type=Path, nargs="+", help="Desktop artifact folders")
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--commit", required=True)
     args = parser.parse_args()
-    gather(args.output.resolve(), [f.resolve() for f in args.artifacts], args.run_id, args.commit)
+    try:
+        gather(args.output.absolute(), args.artifacts, args.run_id, args.commit)
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error))
