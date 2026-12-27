@@ -211,6 +211,20 @@ Linux 2形式とも `jk-office` の `DT_NEEDED` は15件、`office-pdf` は4件�
 
 起点 `ef00258f99c4b4553984b41bb7340a92ff7d6f5e` からの対象は `docs/LICENSE_FACTCHECK_20261227.md` の追加1件。`git diff --cached --name-status` と `git diff --cached --check` で検査し、報告書以外のパスを対象にした `git diff --cached --exit-code` でも差分0を確認した。`LICENSE`、`README.md`、`Cargo.toml`、`crates/` を含む既存ファイルの変更はない。
 
+### 報告書のpush後に行った確認
+
+報告書本体をmainにpushし、`git fetch origin main` 後の 2026-12-27T08:05:58Z に次の値を実測した。
+
+| 照合先 | コミット |
+| --- | --- |
+| HEAD | `9e22be4f4ca2b34cf34a7516ecf4c274a391be6f` |
+| origin/main | `9e22be4f4ca2b34cf34a7516ecf4c274a391be6f` |
+| リモート main（`git ls-remote`） | `9e22be4f4ca2b34cf34a7516ecf4c274a391be6f` |
+
+三者一致。`git diff --name-status ef00258 9e22be4` は `A  docs/LICENSE_FACTCHECK_20261227.md` の1行。`git diff --check` の起点からの検査、報告書を除外した `git diff --exit-code` はともに終了値0で、作業ツリーはクリーンだった。
+
+本節は上記の実測後、同じ報告書だけに追記した。追記後の最終コミットと三者の再照合結果は完了報告に記載する。
+
 ## 付録A　配布物を展開した全ファイル
 
 パッケージ内の相対パスを記載した。通常ファイルの先頭の数値はバイト数。リンクはリンク先を併記し、リンク先のファイルを再計上していない。ディレクトリ自体は数に含めない。AppImage のうち `usr/share/doc/` 以下の111件は、各ファイルのライセンス表示と併せて付録Bにまとめた。
